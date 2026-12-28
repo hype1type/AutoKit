@@ -23,6 +23,13 @@ import { readFlow } from './boardFlow'
 import { bundleDia, trunkWidth } from './boardMetrics'
 import { pinsOfSet } from './pinTable'
 import { routeOrthogonal, type OrthoBox } from '../orthoRoute'
+import {
+  defaultBundlePortId,
+  isBundlePortLinkTarget,
+  normalizeBundlePortRows,
+  type BundlePortRow,
+  type BundlePortSide
+} from './bundlePorts'
 import { BOARD_CONN_PAD, BOARD_CONN_W, BOARD_HEADER_H, BOARD_ROW_H } from '../schematicBoardKeys'
 
 export interface SchematicPoint {
@@ -155,6 +162,33 @@ export interface SchematicFloat {
   h: number
 }
 
+export interface SchematicBundlePort {
+  /** 独立命名空间：port-xxxx。 */
+  id: string
+  key: string
+  connectorId: string
+  connectorKey: string
+  name: string
+  side: BundlePortSide
+  offset: number
+  /** 默认出线口：跟随接插件出线方向，不可手动删除。 */
+  auto: boolean
+  x: number
+  y: number
+  /** 图纸绘制关系：只指向可见的分支点 / 并接点 key。 */
+  links: string[]
+}
+
+export interface SchematicBundlePortLink {
+  id: string
+  portId: string
+  portKey: string
+  connectorKey: string
+  targetKey: string
+  points: SchematicPoint[]
+  mid: SchematicPoint
+}
+
 export interface SchematicNodeSummary {
   key: string
   kind: 'connector' | 'branch' | 'splice' | 'ground' | 'float'
@@ -226,6 +260,9 @@ export interface HarnessSchematicBoard {
   splices: SchematicSplice[]
   grounds: SchematicGround[]
   floats: SchematicFloat[]
+  /** 线束图 / 布局层出线口；不进入孔位表、导线端点或电气统计。 */
+  bundlePorts: SchematicBundlePort[]
+  bundlePortLinks: SchematicBundlePortLink[]
   nodes: SchematicNodeSummary[]
   edges: SchematicEdge[]
   /** 兼容原工作台字段：与 edges 同源。 */
@@ -246,6 +283,8 @@ export interface HarnessBoardLayout {
   spliceAnchors?: Record<string, string>
   /** 人工指定/切换的出线方向覆盖（接插件 key → 方向）；缺省为自动判定。 */
   exits?: Record<string, SchematicExitSide>
+  /** 图纸层出线口（默认出线口只在有改名 / 连线等定制时落盘，额外出线口始终落盘）。 */
+  bundlePorts?: BundlePortRow[]
 }
 
 export interface SchematicBuildOptions {
@@ -253,6 +292,7 @@ export interface SchematicBuildOptions {
   positions?: Record<string, SchematicPoint>
   spliceAnchors?: Record<string, string>
   exits?: Record<string, SchematicExitSide>
+  bundlePorts?: BundlePortRow[]
   grounds?: GroundRow[]
   linkStyle?: 'elbow' | 'diagonal'
 }
@@ -289,9 +329,11 @@ export function normalizeHarnessBoardLayout(raw: unknown): HarnessBoardLayout {
       }
     }
   }
-  return Object.keys(exits).length > 0
-    ? { positions, spliceAnchors, exits }
-    : { positions, spliceAnchors }
+  const bundlePorts = normalizeBundlePortRows((raw as { bundlePorts?: unknown }).bundlePorts)
+  const result: HarnessBoardLayout = { positions, spliceAnchors }
+  if (Object.keys(exits).length > 0) result.exits = exits
+  if (bundlePorts.length > 0) result.bundlePorts = bundlePorts
+  return result
 }
 
 // 接插件尺寸与原理图接插件共用同一套常量，保证线束图 / 原理图外观一致。
@@ -371,6 +413,32 @@ function simplifyPoints(points: SchematicPoint[]): SchematicPoint[] {
   }
   out.push(dedup[dedup.length - 1])
   return out
+}
+
+/** 图纸层出线口连线：按出线口方向伸出一小段，再正交折到分支点 / 并接点中心。 */
+function bundlePortLinkPoints(
+  port: { x: number; y: number; side: BundlePortSide },
+  target: { x: number; y: number }
+): SchematicPoint[] {
+  const stub = 16
+  const dx = port.side === 'left' ? -1 : port.side === 'right' ? 1 : 0
+  const dy = port.side === 'up' ? -1 : port.side === 'down' ? 1 : 0
+  const lead = { x: port.x + dx * stub, y: port.y + dy * stub }
+  const raw: SchematicPoint[] =
+    port.side === 'left' || port.side === 'right'
+      ? [
+          { x: port.x, y: port.y },
+          lead,
+          { x: target.x, y: lead.y },
+          { x: target.x, y: target.y }
+        ]
+      : [
+          { x: port.x, y: port.y },
+          lead,
+          { x: lead.x, y: target.y },
+          { x: target.x, y: target.y }
+        ]
+  return simplifyPoints(raw)
 }
 
 function midpointAlong(points: SchematicPoint[]): SchematicPoint {
@@ -1556,6 +1624,69 @@ export function buildHarnessSchematicBoard(
     visibleEdgeByKey.set(seg.id, edge)
   }
 
+  // ── 出线口（图纸 / 布局层，不进电气模型） ─────────────────────────────
+  const bundlePorts: SchematicBundlePort[] = []
+  const bundlePortLinks: SchematicBundlePortLink[] = []
+  const linkTargets = new Map<string, SchematicPoint>()
+  for (const branch of branches) linkTargets.set(branch.key, { x: branch.x, y: branch.y })
+  for (const splice of splices) linkTargets.set(splice.key, { x: splice.x, y: splice.y })
+  const portRows = options.bundlePorts ?? []
+  for (const house of houses) {
+    const houseRows = portRows.filter((row) => row.connector === house.id)
+    const defaultId = defaultBundlePortId(house.id)
+    const defaultRow = houseRows.find((row) => row.id === defaultId)
+    const entries: { id: string; auto: boolean; row?: BundlePortRow }[] = [{ id: defaultId, auto: true, row: defaultRow }]
+    for (const row of houseRows) {
+      if (row.id === defaultId) continue
+      entries.push({ id: row.id, auto: false, row })
+    }
+    for (const entry of entries) {
+      const row = entry.row
+      const side: BundlePortSide = entry.auto ? house.exitSide : (row?.side ?? house.exitSide)
+      const offset = entry.auto ? 0 : Math.max(-400, Math.min(400, Math.round(row?.offset ?? 0)))
+      let x = house.portX
+      let y = house.portY
+      if (!entry.auto) {
+        if (side === 'left' || side === 'right') {
+          x = side === 'left' ? house.x : house.x + house.w
+          y = Math.max(house.y + 8, Math.min(house.y + house.h - 8, house.cy + offset))
+        } else {
+          x = Math.max(house.x + 8, Math.min(house.x + house.w - 8, house.cx + offset))
+          y = side === 'up' ? house.y : house.y + house.h
+        }
+      }
+      const links = [...new Set((row?.links ?? []).filter((key) => isBundlePortLinkTarget(key)))]
+      const port: SchematicBundlePort = {
+        id: entry.id,
+        key: `port:${entry.id}`,
+        connectorId: house.id,
+        connectorKey: house.key,
+        name: row?.name?.trim() || '出线口',
+        side,
+        offset,
+        auto: entry.auto,
+        x,
+        y,
+        links
+      }
+      bundlePorts.push(port)
+      for (const targetKey of links) {
+        const target = linkTargets.get(targetKey)
+        if (target === undefined) continue
+        const points = bundlePortLinkPoints(port, target)
+        bundlePortLinks.push({
+          id: `${port.id}->${targetKey}`,
+          portId: port.id,
+          portKey: port.key,
+          connectorKey: house.key,
+          targetKey,
+          points,
+          mid: midpointAlong(points)
+        })
+      }
+    }
+  }
+
   // ── 导线路径 ───────────────────────────────────────────────────────
   const adjacency = new Map<string, { edge: SchematicEdge; other: string }[]>()
   for (const edge of edges) {
@@ -1985,6 +2116,8 @@ export function buildHarnessSchematicBoard(
     splices,
     grounds,
     floats,
+    bundlePorts,
+    bundlePortLinks,
     nodes,
     edges,
     runs: edges,

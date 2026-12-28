@@ -236,6 +236,54 @@ describe('线束图画板工作台', () => {
     expect(vi.mocked(uiExtraSet)).toHaveBeenLastCalledWith('harness-board-layout-v2:h-1', null)
   })
 
+  it('接插件检查器可新增 / 删除出线口，并作为版面数据保存', async () => {
+    fakeResizeObserver()
+    vi.mocked(uiExtraSet).mockClear()
+    const wrapper = mount(HarnessBoardWorkbench, {
+      props: { harnessId: 'h-1' },
+      global: { stubs }
+    })
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+
+    const houseRow = wrapper.findAll('.hb-left .hb-row').find((b) => b.text().includes('HX01'))!
+    await houseRow.trigger('click')
+    await nextTick()
+    await nextTick()
+    expect(wrapper.findAll('.bp-card')).toHaveLength(1)
+    expect(wrapper.find('.bp-note').text()).toContain('不进孔位表')
+    // 查看态出线口只读，和出线方向一样进入结构编辑后才可新增 / 删除 / 连线
+    expect(wrapper.find('.bp-add').exists()).toBe(false)
+    expect((wrapper.find('.bp-field input').element as HTMLInputElement).disabled).toBe(true)
+    expect(wrapper.find('.bp-link-add').exists()).toBe(false)
+
+    const editBtn = wrapper.findAll('button').find((b) => b.text() === '结构编辑')!
+    await editBtn.trigger('click')
+    await nextTick()
+    expect(wrapper.find('.bp-add').exists()).toBe(true)
+    await wrapper.find('.bp-add').trigger('click')
+    await flushPromises()
+    await nextTick()
+    expect(wrapper.findAll('.bp-card')).toHaveLength(2)
+    const saved = vi.mocked(uiExtraSet).mock.calls.at(-1)
+    expect(saved?.[0]).toBe('harness-board-layout-v2:h-1')
+    const payload = saved?.[1] as { bundlePorts?: { id: string; connector: string; name: string; links: string[] }[] }
+    expect(payload.bundlePorts).toHaveLength(1)
+    expect(payload.bundlePorts?.[0]).toMatchObject({
+      id: 'port-c-1-2',
+      connector: 'c-1',
+      name: '出线口 2',
+      links: []
+    })
+
+    await wrapper.find('.bp-del').trigger('click')
+    await flushPromises()
+    await nextTick()
+    expect(wrapper.findAll('.bp-card')).toHaveLength(1)
+    expect(vi.mocked(uiExtraSet)).toHaveBeenLastCalledWith('harness-board-layout-v2:h-1', null)
+  })
+
   it('点击分支点：检查器显示上下级思维导图，且上下级与相关信息只在结构编辑里可改', async () => {
     fakeResizeObserver()
     vi.mocked(harnessTree).mockResolvedValueOnce({
