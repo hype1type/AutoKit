@@ -279,6 +279,7 @@ node .\node_modules\vue-tsc\bin\vue-tsc.js --noEmit
 
 ## 相关文档
 
+- [`docs/user-guide.md`](docs/user-guide.md)：面向 Windows / Android 用户的 AutoKit 使用指南（安装注册、各业务模块操作、备份同步与平台差异）
 - [`AGENTS.md`](AGENTS.md)：开发规范、分层、数据安全与验证流程
 - [`docs/platform-scope.md`](docs/platform-scope.md)：Windows / Android 平台边界与 Android 实现
 - [`docs/harness-model.md`](docs/harness-model.md)：线束数据模型契约
