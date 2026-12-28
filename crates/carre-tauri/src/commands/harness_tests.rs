@@ -429,6 +429,7 @@ fn device_doc_carries_symbol_and_pin_bindings() {
             functional: carre_core::harness::DeviceFunctional {
                 kind: "relay".into(),
                 box_id: String::new(),
+                fuse_id: String::new(),
                 ports: vec![
                     carre_core::harness::FunctionalPort {
                         id: "86".into(),
@@ -1296,6 +1297,7 @@ fn functional_definition_is_validated_and_saved() {
     row.functional = carre_core::harness::DeviceFunctional {
         kind: "relay".into(),
         box_id: String::new(),
+        fuse_id: String::new(),
         ports: vec![
             carre_core::harness::FunctionalPort {
                 id: "86".into(),
@@ -1365,6 +1367,7 @@ fn pin_binding_rejects_unknown_port_on_save() {
             functional: carre_core::harness::DeviceFunctional {
                 kind: "relay".into(),
                 box_id: String::new(),
+                fuse_id: String::new(),
                 ports: vec![
                     carre_core::harness::FunctionalPort {
                         id: "86".into(),
@@ -1435,6 +1438,7 @@ fn pins_inherit_connector_device_until_port_is_bound() {
             functional: carre_core::harness::DeviceFunctional {
                 kind: "relay".into(),
                 box_id: String::new(),
+                fuse_id: String::new(),
                 ports: vec![
                     carre_core::harness::FunctionalPort {
                         id: "86".into(),

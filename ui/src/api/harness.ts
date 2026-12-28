@@ -406,6 +406,8 @@ export interface DeviceFunctional {
   kind: string
   /** 仅 `fuseBox`：绑定的配电盒 id（`power.json` 的 `DistributionBox.id`）。 */
   boxId?: string
+  /** 仅 `fuse`：绑定的电源分配页保险丝 id（`PowerDoc.fuses[].fuse.id`）；空 = 仅原理图示意。 */
+  fuseId?: string
   ports: FunctionalPort[]
   links: RelayLink[]
   positions: SwitchPosition[]

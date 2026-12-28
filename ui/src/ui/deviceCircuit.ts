@@ -207,6 +207,7 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
       functionalKind: kind,
       functionalLabel: kind ? functionalKindLabel(kind) : '未定义功能',
       boxId: (fn?.boxId ?? '').trim() || undefined,
+      fuseId: kind === 'fuse' ? (fn?.fuseId ?? '').trim() || undefined : undefined,
       ports,
       internalEdges,
       boundCount: ports.filter((port) => port.bound).length,
@@ -568,6 +569,49 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
     }
     rail.fuseIds.push(fuse.id)
     railsMap.set(railKey, rail)
+  }
+
+  // 保险丝器件 ↔ 电源页真实保险丝绑定：解析后双向挂上，供器件原理图卡片展示。
+  const fuseById = new Map(fuses.map((fuse) => [fuse.id, fuse]))
+  const fuseOwners = new Map<string, CircuitDevice>()
+  for (const device of devices) {
+    if (device.functionalKind !== 'fuse') continue
+    const fuseId = (device.fuseId ?? '').trim()
+    if (!fuseId) {
+      addIssue(
+        'warn',
+        '保险丝器件未绑定电源页保险丝',
+        `${device.tag} 未绑定：仅作原理图示意，不参与电源分配；去器件页选择对应保险丝后，额定 / 上游 / 配电盒槽位以电源页为准，并能在 A3 图纸 / 泳道里落到保险丝节点。`,
+        device.id
+      )
+      continue
+    }
+    const fuse = fuseById.get(fuseId)
+    if (!fuse) {
+      addIssue(
+        'error',
+        '器件绑定的保险丝不存在',
+        `${device.tag} 绑定的保险丝「${fuseId}」在电源页里找不到；请重新选择保险丝或清空绑定。`,
+        device.id
+      )
+      continue
+    }
+    const owner = fuseOwners.get(fuseId)
+    if (owner && owner.id !== device.id) {
+      addIssue(
+        'error',
+        '保险丝被多个器件绑定',
+        `${fuse.code || fuse.id} 已经绑定器件 ${owner.tag}，又被 ${device.tag} 绑定；一条保险丝只能绑定一台保险丝器件。`,
+        device.id
+      )
+      continue
+    }
+    fuseOwners.set(fuseId, device)
+    device.boundFuseId = fuse.id
+    device.boundFuseCode = fuse.code || fuse.id
+    device.boundFuseRating = fuse.rating
+    device.boundFuseBoxCode = fuse.boxCode
+    device.boundFuseSlot = fuse.slot
   }
 
   const rails: CircuitRail[] = []

@@ -7,7 +7,7 @@
 import { computed } from 'vue'
 import { Delete, Plus } from '@element-plus/icons-vue'
 
-import type { BoxRow, DeviceFunctional, FunctionalPort } from '../../api/harness'
+import type { BoxRow, DeviceFunctional, FunctionalPort, FuseRow } from '../../api/harness'
 import {
   FUNCTIONAL_KINDS,
   PORT_ROLES,
@@ -30,6 +30,10 @@ const props = defineProps<{
   boxes?: BoxRow[]
   /** 已被其他器件绑定的盒体：boxId → 占用它的器件 id。 */
   boxOwners?: Record<string, string>
+  /** 当前项目电源分配里的保险丝（`fuse` 绑定下拉用）。 */
+  fuses?: FuseRow[]
+  /** 已被其他器件绑定的保险丝：fuseId → 占用它的器件 id。 */
+  fuseOwners?: Record<string, string>
   /** 当前器件 id（新器件为空）；自己的绑定可选，别人占用的禁用。 */
   deviceId?: string
 }>()
@@ -57,6 +61,41 @@ function boxDisabled(box: BoxRow): boolean {
 function syncBoxId(next: string): void {
   const copy = cloneFunctional(value.value)
   copy.boxId = (next ?? '').trim()
+  commit(copy)
+}
+
+const fuseOptions = computed(() => props.fuses ?? [])
+const currentFuseId = computed(() => (value.value.fuseId ?? '').trim())
+const currentFuse = computed(() => fuseOptions.value.find((fuse) => fuse.id === currentFuseId.value) ?? null)
+const fuseMissing = computed(() => !!currentFuseId.value && !currentFuse.value)
+const boundFuseBox = computed(() => {
+  const fuse = currentFuse.value
+  if (!fuse?.boxId) return null
+  return (props.boxes ?? []).find((box) => box.id === fuse.boxId) ?? null
+})
+
+function fuseRating(fuse: FuseRow): string {
+  if (fuse.ratingMa === null) return '额定未填'
+  return `${Math.round(fuse.ratingMa / 100) / 10} A`
+}
+
+function fuseLabel(fuse: FuseRow): string {
+  const code = (fuse.code || fuse.id).trim()
+  const box = fuse.boxId ? (props.boxes ?? []).find((item) => item.id === fuse.boxId) : null
+  const placement = box
+    ? `${box.code || box.id}${fuse.slot ? ` · 槽 ${fuse.slot}` : ''}`
+    : fuse.place || '未进盒'
+  return `${code} · ${fuseRating(fuse)} · ${placement}`
+}
+
+function fuseDisabled(fuse: FuseRow): boolean {
+  const owner = (props.fuseOwners ?? {})[fuse.id]
+  return !!owner && owner !== (props.deviceId ?? '')
+}
+
+function syncFuseId(next: string): void {
+  const copy = cloneFunctional(value.value)
+  copy.fuseId = (next ?? '').trim()
   commit(copy)
 }
 
@@ -482,7 +521,52 @@ function syncPair(positionIndex: number, pairIndex: number, side: 0 | 1, next: s
         </div>
       </div>
 
-      <!-- 保险丝 / 负载 / 电源 / 控制器 / 传感器 / 二极管：对外端口 + 端口角色 -->
+      <!-- 保险丝：绑定电源分配页已经建好的真实保险丝（一条保险丝只对应一台器件） -->
+      <div v-else-if="value.kind === 'fuse'" class="section-card">
+        <div class="section-head">
+          <b>绑定电源页保险丝</b>
+          <span class="note">绑定后额定 / 上游 / 配电盒槽位以电源页为准；一条保险丝只能绑一台器件</span>
+          <span class="push">
+            <button type="button" class="btn sm" @click="emit('open-power')">去电源页</button>
+          </span>
+        </div>
+        <div class="box-bind-row">
+          <el-select
+            :model-value="currentFuseId"
+            class="box-select"
+            clearable
+            filterable
+            placeholder="选择电源页里已建的保险丝"
+            @update:model-value="syncFuseId"
+          >
+            <el-option
+              v-for="fuse in fuseOptions"
+              :key="fuse.id"
+              :label="fuseDisabled(fuse) ? `${fuseLabel(fuse)}（已被其他器件绑定）` : fuseLabel(fuse)"
+              :value="fuse.id"
+              :disabled="fuseDisabled(fuse)"
+            />
+          </el-select>
+          <span v-if="!fuseOptions.length" class="box-bind-hint">
+            电源页还没有保险丝：先去「电源分配 / 接地」建一条保险丝，再回来绑定。
+          </span>
+          <span v-else-if="fuseMissing" class="box-bind-hint warn">
+            当前绑定的保险丝已经不存在，请重新选择或清空。
+          </span>
+          <span v-else-if="!currentFuseId" class="box-bind-hint">
+            未绑定：仅原理图示意，不参与电源分配，也不会在 A3 图纸 / 泳道里落到保险丝节点。
+          </span>
+        </div>
+        <div v-if="currentFuse" class="fuse-bind-detail">
+          <span class="fuse-chip">编号 {{ currentFuse.code || currentFuse.id }}</span>
+          <span class="fuse-chip">额定 {{ fuseRating(currentFuse) }}</span>
+          <span v-if="currentFuse.kind" class="fuse-chip">{{ currentFuse.kind }}</span>
+          <span class="fuse-chip">{{ boundFuseBox ? `配电盒 ${boundFuseBox.code || boundFuseBox.id}${currentFuse.slot ? ` · 槽 ${currentFuse.slot}` : ''}` : currentFuse.place || '未进盒' }}</span>
+          <span class="fuse-chip">上游 {{ currentFuse.upstream || (currentFuse.upstreamPort ? currentFuse.upstreamPort : '未填') }}</span>
+        </div>
+      </div>
+
+      <!-- 负载 / 电源 / 控制器 / 传感器 / 二极管：对外端口 + 端口角色 -->
       <div v-else class="section-card">
         <div class="section-head">
           <b>行为定义</b>

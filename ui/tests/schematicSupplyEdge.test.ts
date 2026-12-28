@@ -46,4 +46,84 @@ describe('A3 原理图显式电源边', () => {
     const fuseNode = board.nodes.find((node) => node.key === 'fuse:f-1')
     expect(fuseNode?.name).toContain('BAT1.B+')
   })
+
+  it('保险丝器件按 fuseId 落到电源页保险丝节点，不再按位号字符串匹配', () => {
+    const harness: HarnessDoc = {
+      id: 'h-2', code: 'HX-2', name: '保险丝绑定', remark: '', drawings: [],
+      progress: { connectors: 2, missingPins: 0, pinsWithoutSignal: 0, blankPins: 0, reservedPins: 0 },
+      connectors: [
+        { id: 'c-1', code: 'X1', name: '电源插头', deviceId: 'd-src', role: '插头', model: 'M1', cavities: 2, mate: '', pinMap: '', sheets: [], remark: '' },
+        { id: 'c-2', code: 'X2', name: '负载插头', deviceId: 'd-load', role: '插头', model: 'M2', cavities: 2, mate: '', pinMap: '', sheets: [], remark: '' }
+      ],
+      pins: [
+        { connector: 'c-1', configs: { 标准: [pin('1', { signal: 'KL30', kind: '电源', deviceId: 'd-src', devicePort: 'B+' })] } },
+        { connector: 'c-2', configs: { 标准: [pin('1', { signal: 'LOAD', deviceId: 'd-load', devicePort: 'PWR' })] } }
+      ]
+    }
+    const wires: WireDoc = {
+      wires: [],
+      splices: [], stats: { total: 0, noWire: 0, noLength: 0, noLengthSrc: 0, dangling: 0, duplicateNo: 0 }, history: []
+    }
+    const power: PowerDoc = {
+      fuses: [{ fuse: { id: 'f-1', code: 'F01', ratingMa: 10000, kind: '片式', upstream: 'BAT', place: '', remark: '' }, members: [], loadMa: 0, chain: ['F01'], sourceText: '常电 BAT', overload: false }],
+      grounds: [], boxes: [], barePower: [], bareGround: [], problems: [], notes: [], unreadable: []
+    }
+    const baseDevices: DeviceRow[] = [
+      {
+        id: 'd-src', tag: 'BAT1', name: '蓄电池', category: '电源', systemTag: '', location: '', coord: '', remark: '',
+        functional: { kind: 'source', ports: [{ id: 'B+', name: '正极', role: 'supply' }], links: [], positions: [] }
+      },
+      {
+        id: 'd-fuse', tag: 'FU1', name: '片式保险丝', category: '保险丝', systemTag: '', location: '', coord: '', remark: '',
+        functional: {
+          kind: 'fuse',
+          fuseId: 'f-1',
+          ports: [
+            { id: 'IN', name: '输入', role: 'in' },
+            { id: 'OUT', name: '输出', role: 'out' }
+          ],
+          links: [],
+          positions: []
+        }
+      },
+      {
+        id: 'd-load', tag: 'L1', name: '负载', category: '负载', systemTag: '', location: '', coord: '', remark: '',
+        functional: { kind: 'load', ports: [{ id: 'PWR', name: '供电输入', role: 'supply' }], links: [], positions: [] }
+      }
+    ]
+    const logicalWires = [
+      { id: 'lw-1', code: 'LW1', fromDevice: 'd-src', fromPort: 'B+', toDevice: 'd-fuse', toPort: 'IN', remark: '' },
+      { id: 'lw-2', code: 'LW2', fromDevice: 'd-fuse', fromPort: 'OUT', toDevice: 'd-load', toPort: 'PWR', remark: '' }
+    ]
+    const board = buildBoardModel({ harness, wires, power, devices: baseDevices, logicalWires })
+    expect(board.nodes.some((node) => node.key === 'fuse:f-1')).toBe(true)
+    const edge1 = board.links.find((link) => link.id === 'logical:lw-1')
+    expect(edge1?.from.nodeKey).toBe('conn:c-1')
+    expect(edge1?.to.nodeKey).toBe('fuse:f-1')
+    const edge2 = board.links.find((link) => link.id === 'logical:lw-2')
+    expect(edge2?.from.nodeKey).toBe('fuse:f-1')
+    expect(edge2?.to.nodeKey).toBe('conn:c-2')
+    expect(board.issues.some((issue) => issue.id === 'logical:lw-1:endpoint')).toBe(false)
+
+    // 同理：位号碰巧等于保险丝编号但未绑定，不应偷偷按字符串匹配
+    const wrongTag: DeviceRow[] = baseDevices.map((device) => {
+      if (device.id !== 'd-fuse') return device
+      const fn = device.functional ?? { kind: '', ports: [], links: [], positions: [] }
+      return {
+        ...device,
+        tag: 'F01',
+        functional: {
+          kind: 'fuse',
+          fuseId: '',
+          ports: fn.ports ?? [],
+          links: fn.links ?? [],
+          positions: fn.positions ?? []
+        }
+      }
+    })
+    const unbound = buildBoardModel({ harness, wires, power, devices: wrongTag, logicalWires })
+    expect(unbound.links.some((link) => link.id === 'logical:lw-1')).toBe(false)
+    const endpointIssue = unbound.issues.find((issue) => issue.id === 'logical:lw-1:endpoint')
+    expect(endpointIssue?.detail).toContain('还没绑定电源页保险丝')
+  })
 })

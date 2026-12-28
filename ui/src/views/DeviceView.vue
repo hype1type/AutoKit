@@ -21,6 +21,7 @@ import {
   type DeviceConnRow,
   type DeviceDoc,
   type DeviceRow,
+  type FuseRow,
   type LogicalWireRow,
   type MateRow
 } from '../api/harness'
@@ -75,12 +76,24 @@ const connectorTotal = computed(() =>
 const symbols = ref<SymbolDef[]>(BUILTIN_SYMBOLS)
 /** 电源分配页的配电盒（`fuseBox` 器件绑定下拉用）。 */
 const powerBoxes = ref<BoxRow[]>([])
+/** 电源分配页的真实保险丝（`fuse` 器件绑定下拉用）。 */
+const powerFuses = ref<FuseRow[]>([])
 /** boxId → 占用它的器件 id（一只盒最多一台器件绑定）。 */
 const boxOwners = computed<Record<string, string>>(() => {
   const out: Record<string, string> = {}
   for (const row of rows.value) {
     const boxId = (row.functional?.boxId ?? '').trim()
     if (boxId) out[boxId] = row.id
+  }
+  return out
+})
+/** fuseId → 占用它的器件 id（一条保险丝最多一台保险丝器件绑定）。 */
+const fuseOwners = computed<Record<string, string>>(() => {
+  const out: Record<string, string> = {}
+  for (const row of rows.value) {
+    if ((row.functional?.kind ?? '').trim() !== 'fuse') continue
+    const fuseId = (row.functional?.fuseId ?? '').trim()
+    if (fuseId) out[fuseId] = row.id
   }
   return out
 })
@@ -171,19 +184,21 @@ async function fetchAndSelect(keepId: string): Promise<void> {
   }
 }
 
-async function loadBoxes(): Promise<void> {
+async function loadPowerRefs(): Promise<void> {
   try {
     const doc = await harnessPower()
     powerBoxes.value = doc.boxes ?? []
+    powerFuses.value = (doc.fuses ?? []).map((item) => item.fuse)
   } catch {
     powerBoxes.value = []
+    powerFuses.value = []
   }
 }
 
 async function refreshFromServer(keepId = activeId.value): Promise<void> {
   busy.value = true
   try {
-    await Promise.all([fetchAndSelect(keepId), loadSymbols(), loadBoxes()])
+    await Promise.all([fetchAndSelect(keepId), loadSymbols(), loadPowerRefs()])
   } catch (err) {
     toastError(err, '读器件')
   } finally {
@@ -515,6 +530,8 @@ watch(
             :device-name="draft.name.trim() || '未命名器件'"
             :boxes="powerBoxes"
             :box-owners="boxOwners"
+            :fuses="powerFuses"
+            :fuse-owners="fuseOwners"
             :device-id="draft.id"
             @open-power="openPowerPage"
           />

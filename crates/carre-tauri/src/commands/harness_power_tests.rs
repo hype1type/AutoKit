@@ -439,6 +439,7 @@ fn fuse_box_device_binds_power_box_and_blocks_delete_until_unbound() {
         functional: carre_core::harness::DeviceFunctional {
             kind: "fuseBox".into(),
             box_id: box_id.into(),
+            fuse_id: String::new(),
             ports: vec![carre_core::harness::FunctionalPort {
                 id: "B+".into(),
                 name: "电池正".into(),
@@ -621,4 +622,68 @@ fn device_doc_derives_electrical_info_from_bound_pins() {
     let _ = remove_device(PROJECT, &device.id);
     let _ = delete(PROJECT, &harness_id);
     clear_power();
+}
+
+#[test]
+fn fuse_device_binds_power_fuse_and_delete_is_blocked() {
+    let _guard = root();
+    clear_power();
+    let doc = save_power(PROJECT, vec![fuse_row("F01", Some(10000), "BAT")], vec![]).expect("存保险丝");
+    let fuse_id = doc.fuses[0].fuse.id.clone();
+    let make = |tag: &str, fuse_id: &str| DeviceRow {
+        id: String::new(),
+        tag: tag.into(),
+        name: "保险丝器件".into(),
+        category: "保险丝".into(),
+        system_tag: "电源".into(),
+        location: String::new(),
+        coord: String::new(),
+        functional: carre_core::harness::DeviceFunctional {
+            kind: "fuse".into(),
+            fuse_id: fuse_id.into(),
+            ports: vec![
+                carre_core::harness::FunctionalPort {
+                    id: "IN".into(),
+                    name: "输入".into(),
+                    role: "in".into(),
+                    slot: String::new(),
+                },
+                carre_core::harness::FunctionalPort {
+                    id: "OUT".into(),
+                    name: "输出".into(),
+                    role: "out".into(),
+                    slot: String::new(),
+                },
+            ],
+            links: vec![],
+            positions: vec![],
+            ..Default::default()
+        },
+        symbol_id: String::new(),
+        remark: String::new(),
+    };
+
+    let device = save_device(PROJECT, make("KF-FUSE-1", &fuse_id)).expect("绑定保险丝");
+    assert_eq!(device.functional.fuse_id, fuse_id, "绑定要能读回");
+
+    let duplicate = save_device(PROJECT, make("KF-FUSE-2", &fuse_id)).unwrap_err();
+    assert!(duplicate.contains("F01") && duplicate.contains("KF-FUSE-1"), "{duplicate}");
+
+    let missing = save_device(PROJECT, make("KF-FUSE-3", "f-9999")).unwrap_err();
+    assert!(missing.contains("不存在"), "{missing}");
+
+    // 未绑定 = 仅原理图示意，可以正常保存
+    let schematic_only = save_device(PROJECT, make("KF-FUSE-4", "")).expect("未绑定也能存");
+    let _ = remove_device(PROJECT, &schematic_only.id);
+
+    // 被器件绑定的保险丝不能直接删
+    let err = save_power_with_boxes(PROJECT, vec![], vec![], vec![]).unwrap_err();
+    assert!(err.contains("KF-FUSE-1"), "{err}");
+    assert!(err.contains("解绑"), "{err}");
+
+    let mut unbound = device.clone();
+    unbound.functional.fuse_id.clear();
+    save_device(PROJECT, unbound).expect("解绑");
+    save_power_with_boxes(PROJECT, vec![], vec![], vec![]).expect("解绑后才能删保险丝");
+    remove_device(PROJECT, &device.id).expect("清理器件");
 }

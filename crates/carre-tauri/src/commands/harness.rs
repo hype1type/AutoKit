@@ -603,8 +603,9 @@ pub fn save_device(project: &str, row: DeviceRow) -> CmdResult<DeviceRow> {
         Some(slot) => *slot = device.clone(),
         None => candidate.push(device.clone()),
     }
-    let boxes = harness::load_power(project.trim()).boxes;
-    let binding = harness::box_binding_problems(&candidate, &boxes);
+    let power = harness::load_power(project.trim());
+    let mut binding = harness::box_binding_problems(&candidate, &power.boxes);
+    binding.extend(harness::fuse_binding_problems(&candidate, &power.fuses));
     if !binding.is_empty() {
         return Err(bad(problems_message(&binding)));
     }
@@ -621,6 +622,7 @@ pub fn device_doc(project: &str) -> CmdResult<DeviceDoc> {
     problems.extend(harness::device_problems(&book, &devices));
     let power = harness::load_power(project.trim());
     problems.extend(harness::box_binding_problems(&devices, &power.boxes));
+    problems.extend(harness::fuse_binding_problems(&devices, &power.fuses));
     let wires = harness::load_logical_wires(project.trim());
     problems.extend(harness::logical_wire_problems(&wires, &devices));
     let (groups, orphans) = harness::device_groups(&book, &devices);

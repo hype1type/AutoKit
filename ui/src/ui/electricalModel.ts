@@ -257,6 +257,30 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
     return key
   }
 
+  // 保险丝器件绑定电源页保险丝：把它的 IN / OUT 功能端口与那条真实保险丝的虚拟端子并网，
+  // 让物理孔位、电源链路与器件原理图说的是同一条保险丝，而不是两套表达。
+  for (const device of devices) {
+    const fn = device.functional
+    if (fn?.kind !== 'fuse') continue
+    const fuseId = (fn.fuseId ?? '').trim()
+    if (!fuseId || !fuseMap.has(fuseId)) continue
+    const ports = fn.ports ?? []
+    const inPort = ports.find((port) => (port.role ?? '').trim() === 'in') || ports[0]
+    const outPort =
+      ports.find((port) => (port.role ?? '').trim() === 'out') ||
+      ports.find((port) => port.id !== inPort?.id)
+    if (inPort?.id) {
+      const key = devicePortKey(device.id, inPort.id)
+      touch(key)
+      union(key, touch(fuseTerminalKey(fuseId, 'IN')))
+    }
+    if (outPort?.id) {
+      const key = devicePortKey(device.id, outPort.id)
+      touch(key)
+      union(key, touch(fuseTerminalKey(fuseId, 'OUT')))
+    }
+  }
+
   // 显式逻辑导线：两端都是已定义的器件端口时，直接并网并留下 touched，
   // 这样即使端口没绑孔位，也会形成一条可被器件原理图看到的连接。
   for (const wire of input.logicalWires ?? []) {

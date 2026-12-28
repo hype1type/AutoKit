@@ -1101,3 +1101,70 @@ describe('电源链路结构化上游端口', () => {
     expect(circuit.fuses[0].upstreamLabel).toBe('BAT1.B+')
   })
 })
+
+describe('保险丝器件与电源页保险丝绑定', () => {
+  const fuseDevice = (fuseId?: string) =>
+    miniDevice('d-fuse', 'FU1', {
+      kind: 'fuse',
+      fuseId,
+      ports: [
+        { id: 'IN', name: '输入', role: 'in' },
+        { id: 'OUT', name: '输出', role: 'out' }
+      ],
+      links: [],
+      positions: []
+    })
+
+  it('绑定后 IN / OUT 与真实保险丝虚拟端子并网，并展示电源页字段', () => {
+    const power = miniPower()
+    power.fuses[0].fuse.boxId = 'b-1'
+    power.fuses[0].fuse.slot = '3'
+    power.boxes = [{ id: 'b-1', code: 'IP-1', name: '仪表板保险丝盒', supply: 'BAT', remark: '' }]
+    const electrical = buildElectricalModel({
+      harness: miniHarness(),
+      wires: emptyWireDoc,
+      power,
+      devices: [fuseDevice('f-1')]
+    })
+    const inNet = electrical.nets.find((net) =>
+      net.endpoints.some((ep) => ep.key === 'fuse:f-1:IN')
+    )
+    const outNet = electrical.nets.find((net) =>
+      net.endpoints.some((ep) => ep.key === 'fuse:f-1:OUT')
+    )
+    expect(inNet?.endpoints.some((ep) => ep.key === 'port:d-fuse:IN')).toBe(true)
+    expect(outNet?.endpoints.some((ep) => ep.key === 'port:d-fuse:OUT')).toBe(true)
+
+    const circuit = buildDeviceCircuit(electrical)
+    const device = circuit.devices.find((item) => item.id === 'd-fuse')!
+    expect(device.boundFuseId).toBe('f-1')
+    expect(device.boundFuseCode).toBe('F01')
+    expect(device.boundFuseRating).toBe('10A')
+    expect(device.boundFuseBoxCode).toBe('IP-1')
+    expect(device.boundFuseSlot).toBe('3')
+    expect(circuit.issues.some((issue) => issue.title === '保险丝器件未绑定电源页保险丝')).toBe(false)
+  })
+
+  it('未绑定只算原理图示意，绑定悬空明确报错', () => {
+    const unbound = buildDeviceCircuit(
+      buildElectricalModel({
+        harness: miniHarness(),
+        wires: emptyWireDoc,
+        power: miniPower(),
+        devices: [fuseDevice('')]
+      })
+    )
+    expect(unbound.issues.some((issue) => issue.title === '保险丝器件未绑定电源页保险丝')).toBe(true)
+    expect(unbound.devices.find((item) => item.id === 'd-fuse')?.boundFuseId).toBeUndefined()
+
+    const missing = buildDeviceCircuit(
+      buildElectricalModel({
+        harness: miniHarness(),
+        wires: emptyWireDoc,
+        power: miniPower(),
+        devices: [fuseDevice('f-999')]
+      })
+    )
+    expect(missing.issues.some((issue) => issue.title === '器件绑定的保险丝不存在')).toBe(true)
+  })
+})

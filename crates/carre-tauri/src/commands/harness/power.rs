@@ -149,6 +149,27 @@ pub fn save_power_with_boxes(
         if fuses.iter().any(|fuse| fuse.id == gone.id) {
             continue;
         }
+        let bound: Vec<&str> = devices
+            .iter()
+            .filter(|device| {
+                device.functional.kind.trim() == "fuse"
+                    && device.functional.fuse_id.trim() == gone.id.trim()
+            })
+            .map(|device| {
+                if device.tag.trim().is_empty() {
+                    device.id.trim()
+                } else {
+                    device.tag.trim()
+                }
+            })
+            .collect();
+        if !bound.is_empty() {
+            blockers.push(format!(
+                "保险丝 {} 被器件 {} 绑定",
+                harness::fuse_label(gone),
+                bound.join("、")
+            ));
+        }
         let users = fuse_users(&uses, &old, &gone.id);
         if !users.is_empty() {
             blockers.push(format!(
@@ -173,9 +194,14 @@ pub fn save_power_with_boxes(
     }
     if !blockers.is_empty() {
         return Err(bad(format!(
-            "{}\n先在孔位表里把这几处改成别的保险丝 / 接地点，再删 —— 悄悄把别人的引用清掉，装车时才发现线没保险丝",
+            "{}\n先在器件页解绑绑定的保险丝，或在孔位表里把这几处改成别的保险丝 / 接地点，再删 —— 悄悄把别人的引用清掉，装车时才发现线没保险丝",
             blockers.join("\n")
         )));
+    }
+
+    let fuse_binding = harness::fuse_binding_problems(&devices, &fuses);
+    if !fuse_binding.is_empty() {
+        return Err(invalid(&problems_message(&fuse_binding)));
     }
 
     let mut next = PowerSet {

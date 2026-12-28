@@ -69,6 +69,21 @@ describe('deviceFunctional', () => {
     expect(functionalProblems(wrong).some((item) => item.includes('配电盒'))).toBe(true)
   })
 
+  it('fuseId stays on fuse, survives clone and is cleared when kind changes', () => {
+    const fuse = functionalTemplate('fuse')
+    fuse.fuseId = 'f-0001'
+    expect(cloneFunctional(fuse).fuseId).toBe('f-0001')
+    expect(functionalProblems(fuse)).toEqual([])
+    const switched = functionalTemplate('load', fuse)
+    expect(switched.fuseId).toBe('')
+    const wrong = cloneFunctional(functionalTemplate('load'))
+    wrong.fuseId = 'f-0001'
+    expect(functionalProblems(wrong).some((item) => item.includes('电源页保险丝'))).toBe(true)
+    // 空绑定 = 仅原理图示意，不应报错
+    const schematicOnly = functionalTemplate('fuse')
+    expect(functionalProblems(schematicOnly)).toEqual([])
+  })
+
   it('fuseBox ports can bind slots: format / duplicate / requires box / cleared on kind change', () => {
     const box = functionalTemplate('fuseBox')
     box.boxId = 'box-0001'

@@ -340,6 +340,12 @@
   border-left-color: var(--color-danger);
 }
 
+.device-box.muted {
+  font-size: var(--font-size-2xs);
+  color: var(--color-text-muted);
+  border-left-color: var(--color-border);
+}
+
 .device-box-head {
   display: flex;
   align-items: baseline;

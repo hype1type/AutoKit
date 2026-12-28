@@ -74,6 +74,14 @@ export interface CircuitDevice {
   boxId?: string
   /** 实际解析到、确实存在的绑定盒 id（绑定失效时留空）。 */
   boundBoxId?: string
+  /** `fuse` 器件功能里填的电源页保险丝 id。 */
+  fuseId?: string
+  /** 实际解析到、确实存在的绑定保险丝（绑定失效时留空）。 */
+  boundFuseId?: string
+  boundFuseCode?: string
+  boundFuseRating?: string
+  boundFuseBoxCode?: string
+  boundFuseSlot?: string
   ports: CircuitPort[]
   internalEdges: CircuitInternalEdge[]
   boundCount: number

@@ -72,6 +72,11 @@ pub struct DeviceFunctional {
     /// 一台器件最多绑定一只盒体，一只盒体也只能被一台器件绑定；绑定后原理图在
     /// 这台器件卡片上直接展开盒内馈电与保险丝，并可从盒卡片反跳回器件。
     pub box_id: String,
+    /// 仅 `fuse` 使用：绑定的电源分配页保险丝 id（`Fuse.id`）。
+    ///
+    /// 绑定后这台器件代表那条真实保险丝（额定 / 上游 / 配电盒槽位以电源页为准），
+    /// A3 图纸与泳道按这个 id 落到保险丝节点；空 = 仅原理图示意，不参与电源分配。
+    pub fuse_id: String,
     pub ports: Vec<FunctionalPort>,
     pub links: Vec<RelayLink>,
     pub positions: Vec<SwitchPosition>,
@@ -81,6 +86,7 @@ impl DeviceFunctional {
     pub fn is_empty(&self) -> bool {
         self.kind.trim().is_empty()
             && self.box_id.trim().is_empty()
+            && self.fuse_id.trim().is_empty()
             && self.ports.is_empty()
             && self.links.is_empty()
             && self.positions.is_empty()
@@ -94,6 +100,11 @@ impl DeviceFunctional {
         // 绑定只对配电盒有意义：换了别的类型就清掉，别把旧绑定带到无关器件上。
         if self.kind != "fuseBox" {
             self.box_id.clear();
+        }
+        self.fuse_id = self.fuse_id.trim().to_string();
+        // 保险丝绑定只对 fuse 有意义：换了别的类型就清掉，别把旧绑定带到无关器件上。
+        if self.kind != "fuse" {
+            self.fuse_id.clear();
         }
         self.ports.truncate(64);
         for port in &mut self.ports {
@@ -136,8 +147,12 @@ impl DeviceFunctional {
         let mut out = Vec::new();
         let kind = self.kind.trim();
         if kind.is_empty() {
-            if !self.ports.is_empty() || !self.links.is_empty() || !self.positions.is_empty() {
-                out.push("填了功能端口 / 联动，但没选功能类型".to_string());
+            if !self.ports.is_empty()
+                || !self.links.is_empty()
+                || !self.positions.is_empty()
+                || !self.fuse_id.trim().is_empty()
+            {
+                out.push("填了功能端口 / 联动 / 绑定，但没选功能类型".to_string());
             }
             return out;
         }
@@ -148,6 +163,12 @@ impl DeviceFunctional {
         if !self.box_id.trim().is_empty() && kind != "fuseBox" {
             out.push(format!(
                 "只有功能类型为「配电盒」的器件才能绑定配电盒，当前类型是 {}",
+                kind
+            ));
+        }
+        if !self.fuse_id.trim().is_empty() && kind != "fuse" {
+            out.push(format!(
+                "只有功能类型为「保险丝 / 熔断器」的器件才能绑定电源页保险丝，当前类型是 {}",
                 kind
             ));
         }
@@ -802,6 +823,66 @@ pub fn box_binding_problems(devices: &[Device], boxes: &[DistributionBox]) -> Ve
             .collect();
         out.push(format!(
             "配电盒 {box_code} 被多个器件绑定：{}；一只盒体只能绑定一台配电盒器件",
+            names.join("、")
+        ));
+    }
+    out
+}
+
+/// 器件功能 ↔ 电源页保险丝绑定校验（挡保存 + 器件页提示）。
+///
+/// 规则：只有 `fuse` 能绑定；一条保险丝最多被一台器件绑定；绑定的保险丝必须存在。
+/// 空绑定 = 仅原理图示意（不参与电源分配），不报错；删除被绑定的保险丝同样会被这里拦住。
+pub fn fuse_binding_problems(devices: &[Device], fuses: &[Fuse]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut owners: std::collections::BTreeMap<&str, Vec<&Device>> =
+        std::collections::BTreeMap::new();
+    for device in devices {
+        let fuse_id = device.functional.fuse_id.trim();
+        if fuse_id.is_empty() {
+            continue;
+        }
+        let label = if device.tag.trim().is_empty() {
+            device.id.trim()
+        } else {
+            device.tag.trim()
+        };
+        if device.functional.kind.trim() != "fuse" {
+            out.push(format!(
+                "器件 {label} 的功能类型不是保险丝，不能绑定电源页保险丝"
+            ));
+            continue;
+        }
+        if !fuses.iter().any(|item| item.id == fuse_id) {
+            out.push(format!(
+                "器件 {label} 绑定的保险丝不存在：去电源页选一条保险丝或清空绑定"
+            ));
+            continue;
+        }
+        owners.entry(fuse_id).or_default().push(device);
+    }
+    for (fuse_id, list) in owners {
+        if list.len() < 2 {
+            continue;
+        }
+        let fuse_code = fuses
+            .iter()
+            .find(|item| item.id == fuse_id)
+            .map(|item| item.code.trim())
+            .filter(|code| !code.is_empty())
+            .unwrap_or(fuse_id);
+        let names: Vec<&str> = list
+            .iter()
+            .map(|device| {
+                if device.tag.trim().is_empty() {
+                    device.id.trim()
+                } else {
+                    device.tag.trim()
+                }
+            })
+            .collect();
+        out.push(format!(
+            "保险丝 {fuse_code} 被多个器件绑定：{}；一条保险丝只能绑定一台保险丝器件",
             names.join("、")
         ));
     }

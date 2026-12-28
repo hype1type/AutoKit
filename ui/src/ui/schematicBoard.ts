@@ -343,6 +343,40 @@ export function buildBoardModel(input: BoardInput): BoardModel {
     }
   }
 
+  // 绑定电源页真实保险丝的保险丝器件：只要它落在本束（端口绑了本束孔位，或经显式逻辑导线
+  // 连到本束器件），就把那条保险丝也画成节点，供显式逻辑导线按 fuseId 落点。
+  // 不再按「器件位号 == 保险丝编号」猜。
+  const boardDeviceIds = new Set<string>()
+  for (const connId of connectorIds) {
+    const set = harness.pins.find((item) => item.connector === connId)
+    for (const pin of set ? defaultPins(set) : []) {
+      if (pin.deviceId) boardDeviceIds.add(pin.deviceId)
+    }
+  }
+  let expanded = true
+  while (expanded) {
+    expanded = false
+    for (const wire of logicalWires) {
+      if (boardDeviceIds.has(wire.fromDevice) || boardDeviceIds.has(wire.toDevice)) {
+        if (wire.fromDevice && !boardDeviceIds.has(wire.fromDevice)) {
+          boardDeviceIds.add(wire.fromDevice)
+          expanded = true
+        }
+        if (wire.toDevice && !boardDeviceIds.has(wire.toDevice)) {
+          boardDeviceIds.add(wire.toDevice)
+          expanded = true
+        }
+      }
+    }
+  }
+  for (const device of devices) {
+    const fn = device.functional
+    if (fn?.kind !== 'fuse') continue
+    const fuseId = (fn.fuseId ?? '').trim()
+    if (!fuseId || !fuseMap.has(fuseId) || !boardDeviceIds.has(device.id)) continue
+    addUnique(fuseRefs, fuseId)
+  }
+
   // 2.2：按器件汇总「功能端口 → 接插件孔位」，让功能回路块能标出每个端口接到哪。
   const portBinds = new Map<string, Record<string, string[]>>()
   for (const set of harness.pins) {
@@ -624,22 +658,37 @@ export function buildBoardModel(input: BoardInput): BoardModel {
       }
     }
     if (fn.kind === 'fuse') {
-      const tag = (device?.tag || '').trim()
-      const hit = nodes.find((node) => node.kind === 'fuse' && tag && node.code === tag)
+      const fuseId = (fn.fuseId ?? '').trim()
+      if (!fuseId) return null
+      const hit = nodeMap.get(fuseKey(fuseId))
       if (hit) return { nodeKey: hit.key }
     }
     return null
+  }
+  const missingEndpointHint = (side: string, deviceId: string, portId: string): string => {
+    const device = deviceMap.get(deviceId)
+    const tag = device?.tag || deviceId || '器件'
+    const fn = device?.functional
+    if (fn?.kind === 'fuse') {
+      const fuseId = (fn.fuseId ?? '').trim()
+      if (!fuseId) return `${side}保险丝器件 ${tag} 还没绑定电源页保险丝（未绑定仅算原理图示意）`
+      if (!fuseMap.has(fuseId)) return `${side}保险丝器件 ${tag} 绑定的保险丝已不存在`
+    }
+    return `${side} ${tag}.${portId || '?'} 没有绑定本束可画的接插件孔 / 保险丝节点`
   }
   for (const wire of logicalWires) {
     const from = logicalEnd(wire.fromDevice, wire.fromPort)
     const to = logicalEnd(wire.toDevice, wire.toPort)
     const code = (wire.code || wire.id || '').trim() || '显式导线'
     if (!from || !to) {
+      const details: string[] = []
+      if (!from) details.push(missingEndpointHint('起点', wire.fromDevice, wire.fromPort))
+      if (!to) details.push(missingEndpointHint('终点', wire.toDevice, wire.toPort))
       issues.push({
         id: `logical:${wire.id || code}:endpoint`,
         severity: 'warn',
         title: '显式导线端点没落到图上',
-        detail: `${code} 的起点或终点没有绑定可画的接插件孔 / 保险丝，A3 图纸与泳道里暂不绘制这条线`,
+        detail: `${code}：${details.join('；')}；A3 图纸与泳道里暂不绘制这条线`,
         targetKind: 'node',
         target: from?.nodeKey ?? to?.nodeKey ?? ''
       })

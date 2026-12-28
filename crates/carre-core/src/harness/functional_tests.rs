@@ -68,6 +68,7 @@ fn relay_ok() -> DeviceFunctional {
     DeviceFunctional {
         kind: "relay".into(),
         box_id: String::new(),
+        fuse_id: String::new(),
         ports: vec![
             port("86", "coil+"),
             port("85", "coil-"),
@@ -742,6 +743,86 @@ fn box_binding_checks_kind_existence_and_single_owner() {
         problems.iter().any(|p| p.contains("不是配电盒")),
         "{problems:?}"
     );
+}
+
+#[test]
+fn fuse_binding_checks_kind_existence_and_single_owner() {
+    let fuses = vec![Fuse {
+        id: "f-0001".into(),
+        code: "F01".into(),
+        rating_ma: Some(10000),
+        kind: "片式".into(),
+        upstream: "BAT".into(),
+        upstream_port: String::new(),
+        place: String::new(),
+        box_id: String::new(),
+        feed: String::new(),
+        slot: String::new(),
+        remark: String::new(),
+    }];
+    let device = |id: &str, tag: &str, kind: &str, fuse_id: &str| Device {
+        id: id.into(),
+        tag: tag.into(),
+        functional: DeviceFunctional {
+            kind: kind.into(),
+            fuse_id: fuse_id.into(),
+            ports: vec![port("IN", "in"), port("OUT", "out")],
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let f1 = device("d-1", "FU1", "fuse", "f-0001");
+    assert!(fuse_binding_problems(std::slice::from_ref(&f1), &fuses).is_empty());
+
+    // 同一条保险丝被两台器件绑定 → 拦截
+    let f2 = device("d-2", "FU2", "fuse", "f-0001");
+    let problems = fuse_binding_problems(&[f1.clone(), f2], &fuses);
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("F01") && p.contains("FU1") && p.contains("FU2")),
+        "{problems:?}"
+    );
+
+    // 绑定的保险丝不存在 → 拦截
+    let missing = device("d-3", "FU3", "fuse", "f-9999");
+    let problems = fuse_binding_problems(&[missing], &fuses);
+    assert!(
+        problems.iter().any(|p| p.contains("不存在")),
+        "{problems:?}"
+    );
+
+    // 非保险丝类型带 fuseId → 拦截
+    let wrong = device("d-4", "K1", "relay", "f-0001");
+    let problems = fuse_binding_problems(&[wrong], &fuses);
+    assert!(
+        problems.iter().any(|p| p.contains("不是保险丝")),
+        "{problems:?}"
+    );
+
+    // 未绑定 = 仅原理图示意，不报错；normalize 换类型会清掉绑定
+    let schematic_only = device("d-5", "FU5", "fuse", "");
+    assert!(fuse_binding_problems(&[schematic_only], &fuses).is_empty());
+    let mut changed = f1.functional.clone();
+    changed.kind = "load".into();
+    assert!(changed.normalize());
+    assert!(changed.fuse_id.is_empty());
+}
+
+#[test]
+fn fuse_id_round_trips_json_and_legacy_defaults_empty() {
+    let parsed: DeviceFunctional = serde_json::from_str(
+        r#"{"kind":"fuse","fuseId":"f-0001","ports":[{"id":"IN","role":"in"},{"id":"OUT","role":"out"}]}"#,
+    )
+    .unwrap();
+    assert_eq!(parsed.fuse_id, "f-0001");
+    let out = serde_json::to_string(&parsed).unwrap();
+    assert!(out.contains("\"fuseId\":\"f-0001\""), "{out}");
+    let legacy: DeviceFunctional = serde_json::from_str(
+        r#"{"kind":"fuse","ports":[{"id":"IN","role":"in"},{"id":"OUT","role":"out"}]}"#,
+    )
+    .unwrap();
+    assert!(legacy.fuse_id.is_empty());
 }
 
 #[test]

@@ -37,6 +37,7 @@ pub fn home() -> &'static Path {
     HOME.get_or_init(|| {
         let base = std::env::temp_dir().join(format!("carre-lib-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
+        let _ = std::fs::create_dir_all(&base);
         copy_dir(&fixture_dir(), &base);
         // 运行期会往这几个目录写东西，fixture 里没有就先建出来
         for sub in [

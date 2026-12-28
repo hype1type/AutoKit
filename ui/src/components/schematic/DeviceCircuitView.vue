@@ -428,6 +428,25 @@ function scrollToDevice(deviceId: string): void {
                   绑定的配电盒在电源页里找不到（{{ device.boxId }}）
                 </div>
 
+                <div v-if="device.boundFuseId" class="device-box device-fuse">
+                  <div class="device-box-head">
+                    <span class="device-box-label">绑定保险丝</span>
+                    <strong>{{ device.boundFuseCode }}</strong>
+                    <span class="device-box-name">
+                      {{ device.boundFuseRating || '额定未填' }}
+                      <template v-if="device.boundFuseBoxCode"> · {{ device.boundFuseBoxCode }}<template v-if="device.boundFuseSlot"> · 槽 {{ device.boundFuseSlot }}</template></template>
+                    </span>
+                    <span class="fill" />
+                    <button type="button" class="link-btn" @click="focusFuse(device.boundFuseId!)">定位保险丝</button>
+                  </div>
+                </div>
+                <div v-else-if="device.fuseId" class="device-box missing">
+                  绑定的保险丝在电源页里找不到（{{ device.fuseId }}）
+                </div>
+                <div v-else-if="device.functionalKind === 'fuse'" class="device-box muted">
+                  未绑定电源页保险丝：仅原理图示意，不参与电源分配
+                </div>
+
                 <div class="port-list">
                   <div
                     v-for="port in visiblePorts(device)"
