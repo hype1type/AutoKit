@@ -67,6 +67,13 @@ import NodeTopologyPanel from '../src/components/nodes/NodeTopologyPanel.vue'
 import SplicePanel from '../src/components/harness/SplicePanel.vue'
 import NodeView from '../src/views/NodeView.vue'
 import { topologyParentChoices, topologyRows, topologySegmentChoices } from '../src/ui/nodeModule'
+import {
+  buildTopologyGraph,
+  buildTopologyPaths,
+  groupTopologyNodes,
+  layoutTopologyTree,
+  topologyViewLabel
+} from '../src/ui/nodeTopologyViews'
 import { emptyWire } from '../src/ui/harnessWire'
 
 const CONNECTOR = {
@@ -363,3 +370,135 @@ describe('节点模块外壳', () => {
     expect(mocks.store.setTool).toHaveBeenCalledWith('harness')
   })
 })
+
+describe('拓扑节点多视图', () => {
+  it('纯函数：走向树图、路径链、分组与布局都以同一份树推导', () => {
+    const graph = buildTopologyGraph(NODES, SEGMENTS, [CONNECTOR])
+    expect(graph.rootIds).toEqual(['n-0001'])
+    expect(graph.nodes.map((node) => node.kind)).toEqual(['接插件', '分支点', '过孔', '固定点'])
+    expect(graph.nodes[0].label).toBe('CN1')
+    expect(graph.nodes[1].label).toBe('A')
+    expect(graph.nodes[2].label).toBe('未命名')
+    expect(graph.nodes[3].label).toBe('卡扣点')
+    expect(graph.leaves.sort()).toEqual(['n-0003', 'n-0004'])
+
+    const paths = buildTopologyPaths(graph)
+    expect(paths).toHaveLength(2)
+    expect(paths.map((path) => path.nodes.map((node) => node.id))).toEqual([
+      ['n-0001', 'n-0002', 'n-0003'],
+      ['n-0001', 'n-0002', 'n-0004']
+    ])
+    expect(paths.map((path) => path.totalMm)).toEqual([1300, 1200])
+    expect(paths.every((path) => !path.missingLength)).toBe(true)
+
+    const groups = groupTopologyNodes(graph)
+    expect(groups.map((group) => [group.kind, group.nodes.length])).toEqual([
+      ['分支点', 1],
+      ['过孔', 1],
+      ['固定点', 1]
+    ])
+
+    const layout = layoutTopologyTree(graph)
+    expect(layout.nodes).toHaveLength(4)
+    const branch = layout.nodes.find((node) => node.id === 'n-0002')!
+    const grommet = layout.nodes.find((node) => node.id === 'n-0003')!
+    expect(branch.depth).toBe(1)
+    expect(grommet.depth).toBe(2)
+    expect(grommet.x).toBeGreaterThan(branch.x)
+    expect(layout.width).toBeGreaterThan(0)
+    expect(layout.height).toBeGreaterThan(0)
+  })
+
+  it('路径链遇到缺长度段时标部分未填，分叉按叶节点拆链，并忽略自环与并接点', () => {
+    const withBad: TreeNodeRow[] = [
+      ...NODES,
+      { id: 'n-0099', kind: '并接点', connector: '', name: 'S1', remark: '', coord: '' }
+    ]
+    const segments: TreeSegmentRow[] = [
+      ...SEGMENTS,
+      { id: 's-0009', from: 'n-0004', to: 'n-0004', lengthMm: 500, lengthSrc: '实测', wrap: '' },
+      { id: 's-0010', from: 'n-0003', to: 'n-0001', lengthMm: 100, lengthSrc: '实测', wrap: '' }
+    ]
+    // 缺长度段挂在额外分支上
+    const nodes: TreeNodeRow[] = [
+      ...withBad,
+      { id: 'n-0005', kind: '固定点', connector: '', name: '备用点', remark: '', coord: '' }
+    ]
+    segments.push({ id: 's-0011', from: 'n-0002', to: 'n-0005', lengthMm: null, lengthSrc: '', wrap: '' })
+    const graph = buildTopologyGraph(nodes, segments, [CONNECTOR])
+    const paths = buildTopologyPaths(graph)
+    expect(paths).toHaveLength(3)
+    const missing = paths.find((path) => path.leafId === 'n-0005')!
+    expect(missing.missingLength).toBe(true)
+    expect(missing.totalMm).toBe(1000)
+    expect(paths.some((path) => path.nodes.some((node) => node.kind === '并接点'))).toBe(false)
+    expect(paths.some((path) => path.nodes.some((node) => node.id === 'n-0009'))).toBe(false)
+    expect(buildTopologyGraph(nodes, segments, [CONNECTOR]).rootIds).toEqual(['n-0001'])
+  })
+
+  it('短名称按类型角标省略重复类型前缀', () => {
+    const labels = new Map([['n-0002', 'A']])
+    expect(topologyViewLabel(NODES[0], [CONNECTOR], labels)).toBe('CN1')
+    expect(topologyViewLabel(NODES[1], [CONNECTOR], labels)).toBe('A')
+    expect(topologyViewLabel(NODES[3], [CONNECTOR], labels)).toBe('卡扣点')
+    expect(
+      topologyViewLabel(
+        { id: 'n-0100', kind: '分支点', connector: '', name: '主线分支', remark: '', coord: '' },
+        [CONNECTOR],
+        labels
+      )
+    ).toBe('主线分支')
+  })
+
+  it('面板可在六种视图间切换，图形 / 表格 / 路径链 / 分组卡片共享选中', async () => {
+    const wrapper = mountTopology()
+    await flushPromises()
+
+    const tabs = wrapper.findAll('.nt-view-tab')
+    expect(tabs.map((tab) => tab.text())).toEqual(['清单', '树形图', '正交拓扑', '表格', '路径链', '分组卡片'])
+    const pickView = async (label: string) => {
+      const tab = wrapper.findAll('.nt-view-tab').find((item) => item.text() === label)
+      await tab!.trigger('click')
+    }
+
+    await pickView('树形图')
+    expect(wrapper.find('.tg-svg').exists()).toBe(true)
+    expect(wrapper.findAll('.tg-node')).toHaveLength(4)
+    // 树形图节点顺序与走向一致：接插件、分支点、过孔、固定点
+    await wrapper.findAll('.tg-node')[1].trigger('click')
+    expect(wrapper.find('.nt-side').text()).toContain('分支点 A')
+
+    await pickView('正交拓扑')
+    expect(wrapper.findAll('.tg-edge')).toHaveLength(3)
+    expect(wrapper.find('.nt-side').text()).toContain('分支点 A')
+
+    await pickView('表格')
+    expect(wrapper.findAll('.ntv-table tbody tr')).toHaveLength(3)
+    await wrapper.findAll('.ntv-table tbody tr')[2].trigger('click')
+    expect(wrapper.find('.nt-side').text()).toContain('卡扣点')
+
+    await pickView('路径链')
+    expect(wrapper.findAll('.ntv-path-card')).toHaveLength(2)
+    expect(wrapper.text()).toContain('1,300 mm')
+    expect(wrapper.text()).toContain('1,200 mm')
+    await wrapper.findAll('.ntv-chip.topology')[0].trigger('click')
+    expect(wrapper.find('.nt-side').text()).toContain('分支点 A')
+
+    await pickView('分组卡片')
+    expect(wrapper.findAll('.ntv-card-group')).toHaveLength(3)
+    expect(wrapper.findAll('.ntv-card-group h3').map((item) => item.text())).toEqual([
+      '分支点',
+      '过孔',
+      '固定点'
+    ])
+    expect(wrapper.findAll('.ntv-node-card')).toHaveLength(3)
+    await wrapper.findAll('.ntv-node-card')[1].trigger('click')
+    expect(wrapper.find('.nt-side').text()).toContain('过孔')
+    expect(wrapper.find('.ntv-node-card.selected').text()).toContain('未命名')
+
+    await pickView('清单')
+    expect(wrapper.findAll('.nt-row')).toHaveLength(3)
+    expect(wrapper.find('.nt-row.active').text()).toContain('过孔')
+  })
+})
+
