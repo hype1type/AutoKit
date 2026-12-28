@@ -32,4 +32,19 @@ describe('分区标签条的提示', () => {
     })
     expect(wrapper.find('button.tab').attributes('title')).toBe('接插件 / 孔位：12 项')
   })
+
+  it('传 actionLabel 时右侧显示跳转动作并发出 action', async () => {
+    const wrapper = mount(HarnessTabs, {
+      props: {
+        tabs: [{ id: 'pins', label: '接插件 / 孔位', count: 2, tone: '' }],
+        active: 'pins',
+        actionLabel: '管理导线'
+      }
+    })
+    const action = wrapper.find('button.tab-action')
+    expect(action.exists()).toBe(true)
+    expect(action.text()).toContain('管理导线')
+    await action.trigger('click')
+    expect(wrapper.emitted('action')).toHaveLength(1)
+  })
 })

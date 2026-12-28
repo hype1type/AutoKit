@@ -22,10 +22,8 @@ import {
   listDevices,
   listHarness,
   loadHarness,
-  type DeviceRow,
   type HarnessDoc,
-  type HarnessRow,
-  type LogicalWireRow
+  type HarnessRow
 } from '../api/harness'
 import { openSchematicWindow, type SchematicWindowMode } from '../api/boardWindow'
 import { listCustomSymbols } from '../api/symbols'
@@ -43,7 +41,6 @@ import HarnessSheet from '../components/harness/HarnessSheet.vue'
 import ConnectorDirectory from '../components/schematic/ConnectorDirectory.vue'
 import DeviceCircuitView from '../components/schematic/DeviceCircuitView.vue'
 import FunctionalSchematicView from '../components/schematic/FunctionalSchematicView.vue'
-import LogicalWireDialog from '../components/schematic/LogicalWireDialog.vue'
 import SchematicBoardWorkbench from '../components/schematic/SchematicBoardWorkbench.vue'
 import SchematicCanvas from '../components/schematic/SchematicCanvas.vue'
 import SchematicInspector from '../components/schematic/SchematicInspector.vue'
@@ -146,10 +143,6 @@ let indexSeq = 0
 // 整束原理图（A3 图纸含四区模块预设 / 泳道共用；泳道里再切网络优先）
 const board = ref<BoardModel | null>(null)
 const electrical = ref<ElectricalModel | null>(null)
-/** 器件原理图里「显式逻辑导线」管理用的原始数据。 */
-const logicalWires = ref<LogicalWireRow[]>([])
-const wireDevices = ref<DeviceRow[]>([])
-const wireDialogOpen = ref(false)
 const boardLayout = ref<SchematicBoardLayout>({ sheet: {}, blocks: {}, lanes: {} })
 const boardBusy = ref(false)
 const boardKey = ref(0)
@@ -330,8 +323,6 @@ async function loadBoard(id: string): Promise<void> {
       harnessLogicalWires().catch(() => [])
     ])
     if (seq !== boardSeq) return
-    wireDevices.value = devices
-    logicalWires.value = wires
     searchEntries.value = buildSchematicSearchIndex({
       connectors: harnessDoc.connectors,
       pins: harnessDoc.pins,
@@ -562,14 +553,25 @@ function onSelect(sel: SchematicSelection): void {
   }
 }
 
-/** 「去导线表 / 孔位表 / 接插件属性修改」：跳回线束清单并定位到对应页签。 */
+/**
+ * 「去导线表 / 孔位表 / 接插件属性修改」：
+ * 导线表已搬到电气「导线」模块的物理导线页签；孔位 / 接插件仍回线束清单。
+ */
 function navigateEdit(target: SchematicEditTarget): void {
+  if (target.tab === 'wires') {
+    void app.requestNav({
+      tool: 'wires',
+      harnessId: harnessId.value,
+      tab: 'wires',
+      wireId: target.wireId
+    })
+    return
+  }
   void app.requestNav({
     tool: 'harness',
     harnessId: harnessId.value,
     connector: target.connectorId,
-    tab: target.tab,
-    wireId: target.wireId
+    tab: target.tab
   })
 }
 
@@ -579,11 +581,9 @@ function openPowerBox(boxId: string): void {
   void app.requestNav({ tool: 'power', boxId })
 }
 
-/** 显式逻辑导线保存成功：后端补好 id 的结果回填，并重读电气模型刷新器件原理图。 */
-function onWiresSaved(saved: LogicalWireRow[]): void {
-  logicalWires.value = saved
-  toastOk(`已保存 ${saved.length} 条显式逻辑导线`)
-  if (harnessId.value) void loadBoard(harnessId.value)
+/** 显式逻辑导线在独立模块维护；这里只负责跳转并带上当前线束上下文。 */
+function openLogicalWires(): void {
+  void app.requestNav({ tool: 'wires', tab: 'logical' })
 }
 
 async function onSaveLayout(layout: SchematicBoardLayout): Promise<void> {
@@ -890,7 +890,7 @@ watch(
           v-if="mode === 'device' && electrical"
           :model="electrical"
           @open-box="openPowerBox"
-          @manage-wires="wireDialogOpen = true"
+          @manage-wires="openLogicalWires"
         />
 
         <FunctionalSchematicView
@@ -928,12 +928,6 @@ watch(
         :revisions="boardDoc?.revisions"
         @close="metaOpen = false"
         @saved="(next) => (boardDoc = next)"
-      />
-      <LogicalWireDialog
-        v-model="wireDialogOpen"
-        :devices="wireDevices"
-        :wires="logicalWires"
-        @saved="onWiresSaved"
       />
     </template>
 

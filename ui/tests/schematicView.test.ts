@@ -289,9 +289,8 @@ describe('回路图三栏', () => {
     const go = wrapper.findAll('button').find((node) => node.text().includes('去导线表修改'))
     await go!.trigger('click')
     expect(mocks.requestNav).toHaveBeenCalledWith({
-      tool: 'harness',
+      tool: 'wires',
       harnessId: 'h-0003',
-      connector: 'c-0001',
       tab: 'wires',
       wireId: 'w-0001'
     })
@@ -310,8 +309,7 @@ describe('回路图三栏', () => {
       tool: 'harness',
       harnessId: 'h-0003',
       connector: 'c-0001',
-      tab: 'pins',
-      wireId: undefined
+      tab: 'pins'
     })
   })
 

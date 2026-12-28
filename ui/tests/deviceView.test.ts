@@ -196,6 +196,20 @@ describe('器件页', () => {
     wrapper.unmount()
   })
 
+  it('显式逻辑导线入口跳到导线模块并带当前器件过滤', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    const btn = wrapper.find('button[data-act="logical-wires"]')
+    expect(btn.exists()).toBe(true)
+    await btn.trigger('click')
+    expect(mocks.requestNav).toHaveBeenCalledWith({
+      tool: 'wires',
+      tab: 'logical',
+      deviceId: 'd-0001'
+    })
+    wrapper.unmount()
+  })
+
   it('改名称后保存，带上器件 id', async () => {
     const wrapper = mountView()
     await flushPromises()

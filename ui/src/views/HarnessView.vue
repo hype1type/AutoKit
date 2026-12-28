@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /**
- * 线束清单 + 详情（电气组的主入口）。
+ * 线束清单 + 线束详情（接插件/孔位、连接、物料、完成度、走向；导线编辑已搬到电气组的「导线」模块）。
  *
- * **一个入口、多个分区**：孔位 / 导线 / 物料 / 完成度都围绕同一条线束，拆成平级
- * 页面会让人来回跳，跳过去还得重建「在看哪条线束」的上下文（`docs/harness-model.md` §4）。
+ * 线束清单内保留接插件/孔位 / 连接 / 物料 / 完成度 / 走向，仍围绕同一条线束；
+ * 导线 / 并接点 / 线组与项目级的显式逻辑导线统一在「电气 → 导线」维护
+ * （`docs/harness-model.md` §4）。本页只保留只读导线统计与「管理导线」入口。
  *
  * 状态归属（AGENTS §1.2 的口径）：
  * - 这份视图持**草稿**（`draft`）与当前选中的接插件 —— 它们是唯一的持有者；
@@ -18,32 +19,24 @@ import {
   deleteHarness,
   harnessBom,
   harnessBomCsv,
-  harnessGroups,
   harnessImpact,
   harnessPins,
-  harnessTree,
   harnessWires,
   listHarness,
   loadHarness,
-  restoreHarnessWires,
   saveHarness,
   saveHarnessPins,
-  saveHarnessSplices,
-  saveHarnessWires,
   type BomRow,
   type ConnectorRow,
   type HarnessDoc,
   type HarnessRow,
   type PinRow,
-  type PinSetRow,
-  type TreeDoc,
-  type WireGroupRow
+  type PinSetRow
 } from '../api/harness'
 import BomTable from '../components/harness/BomTable.vue'
 import ConnectionPanel from '../components/harness/ConnectionPanel.vue'
 import ConnectorDialog from '../components/harness/ConnectorDialog.vue'
 import ConnectorNav from '../components/harness/ConnectorNav.vue'
-import GroupPanel from '../components/harness/GroupPanel.vue'
 import HarnessConnectorStrip from '../components/harness/HarnessConnectorStrip.vue'
 import HarnessHead from '../components/harness/HarnessHead.vue'
 import HarnessHistoryDialog from '../components/harness/HarnessHistoryDialog.vue'
@@ -54,13 +47,10 @@ import HarnessTabs from '../components/harness/HarnessTabs.vue'
 import PinTable from '../components/harness/PinTable.vue'
 import PinTableView from '../components/harness/PinTableView.vue'
 import ProgressPanel from '../components/harness/ProgressPanel.vue'
-import SplicePanel from '../components/harness/SplicePanel.vue'
 import TreeEditor from '../components/harness/TreeEditor.vue'
-import WireTable from '../components/harness/WireTable.vue'
 import { useHarnessPickers } from '../composables/useHarnessPickers'
 import { useHarnessHistory } from '../composables/useHarnessHistory'
 import { usePowerOptions } from '../composables/usePowerOptions'
-import { useWireEndpoints } from '../composables/useWireEndpoints'
 import { useWireTable } from '../composables/useWireTable'
 import { writeTextFile } from '../api/system'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
@@ -84,13 +74,6 @@ const rows = ref<HarnessRow[]>([])
 /** 打开着的那条线束（草稿；`baseline` 是它的原样，用来判断有没有改动）。 */
 const draft = ref<HarnessDoc | null>(null)
 const baseline = ref('')
-/**
- * 走向树的只读副本（导线长度对账用）。
- *
- * 为什么在这里再读一份：导线表要知道「这根线走了哪几段、合计多少毫米」，那是树的事；
- * 走向分区自持一份草稿，但那是**人在改的**那份，不能拿来判导线的账。
- */
-const treeDoc = ref<TreeDoc | null>(null)
 /** 当前选中的接插件**下标**（-1 = 没选）。 */
 const activeIndex = ref(-1)
 const pinSet = ref<PinSetRow | null>(null)
@@ -99,7 +82,6 @@ const pinBusy = ref(false)
 /** 这一次读进来的孔位补了几个缺字段（老数据）：提示条上说一句，保存一次就齐了。 */
 const pinPadded = ref(0)
 const busy = ref(false)
-const wireBusy = ref(false)
 const bomBusy = ref(false)
 /** 物料清单：后端现算的，改完孔位 / 导线要重算（不会自己变）。 */
 const bom = ref<BomRow | null>(null)
@@ -131,14 +113,6 @@ const power = usePowerOptions()
  */
 const pickers = useHarnessPickers(() => reloadKey.value)
 
-/**
- * 线组清单（导线页那一列的下拉选项 + 「线组」分区的角标）。
- *
- * 和导线分开取：线组存在 meta.json 里，导线在分片里，**改一组的类型不该
- * 把整张导线表重读一遍**。编辑框存过之后（`@saved`）才重取，那边可能顺手
- * 清掉了指向被删组的引用。
- */
-const groupRows = ref<WireGroupRow[]>([])
 
 /** 电器库里的护套（加接插件时选型号用）。 */
 const housings = ref<PartRow[]>([])
@@ -179,10 +153,27 @@ function openConnManage(): void {
   connManageOpen.value = true
 }
 
+/** 导线类分区已搬到电气「导线」模块：从线束页的标签 / 检查器 / 完成度点过去时带上本束。 */
+function openWiresModule(tab: 'wires' | 'splices' | 'groups' = 'wires'): void {
+  void app.requestNav({
+    tool: 'wires',
+    harnessId: draft.value?.id ?? '',
+    tab
+  })
+}
+
+function isWireTab(id: string): id is 'wires' | 'splices' | 'groups' {
+  return id === 'wires' || id === 'splices' || id === 'groups'
+}
+
 /** 浮层里切分区：切完收起检查器，让内容直接露出来。 */
 function goTabFromSheet(id: string): void {
-  tab.value = id
   inspOpen.value = false
+  if (isWireTab(id)) {
+    openWiresModule(id)
+    return
+  }
+  tab.value = id
 }
 
 /** 检查器里的历史入口：先收起浮层，避免历史弹窗和浮层叠在一起。 */
@@ -194,8 +185,12 @@ function openHistory(): void {
 /** 检查器右栏那几条历史摘要（完整列表 / 对比 / 恢复在弹窗里）。 */
 const history = useHarnessHistory(() => draft.value?.id ?? '', () => showHistory.value)
 
-/** 检查器里点分区：与标签条 / 完成度页同一个落点（只切分区，不动草稿）。 */
+/** 检查器 / 完成度里点分区：导线类跳新模块，其余切分区（不动草稿）。 */
 function goTab(id: string): void {
+  if (isWireTab(id)) {
+    openWiresModule(id)
+    return
+  }
   tab.value = id
 }
 
@@ -318,44 +313,8 @@ const headScore = computed(() => {
  * **计数的来源各不相同，一律取各分区自己的口径**，不在这里重算。
  */
 const tabs = computed(() => {
-  const wire = wires.stats.value
-  const wireBad = !!wire && wire.dangling + wire.duplicateNo + wire.noWire > 0
-  const wireBits = wire
-    ? [
-        `共 ${wire.total} 根`,
-        ...(wire.dangling > 0 ? [`端点失效 ${wire.dangling}`] : []),
-        ...(wire.duplicateNo > 0 ? [`线号重复 ${wire.duplicateNo}`] : []),
-        ...(wire.noWire > 0 ? [`缺线径 ${wire.noWire}`] : []),
-        ...(wire.noLength > 0 ? [`缺长度 ${wire.noLength}`] : []),
-        ...(wire.noLengthSrc > 0 ? [`有长度没来源 ${wire.noLengthSrc}`] : [])
-      ]
-    : []
-  const wireHint = wire
-    ? `导线：${wireBits.join('，')}${wireBad ? '（红色角标只表示有挡保存的问题，数字仍是导线总根数）' : ''}`
-    : '导线'
   return [
     { id: 'pins', label: '接插件 / 孔位', count: draft.value?.connectors.length ?? null, tone: '' },
-    {
-      id: 'wires',
-      label: '导线',
-      count: wire?.total ?? wires.rows.value.length,
-      tone: wireBad ? 'bad' : (wire?.noLength ?? 0) > 0 ? 'warn' : '',
-      hint: wireHint
-    },
-    {
-      // 并接点是「几根线在这里是通的」，和导线是一份数据（一起存），
-      // 但看它的角度完全不同：导线表一行是一根线，这一页一行是一个压接点。
-      id: 'splices',
-      label: '并接点',
-      count: wires.splices.value.length,
-      tone: '',
-    },
-    {
-      id: 'groups',
-      label: '线组',
-      count: groupRows.value.length,
-      tone: '',
-    },
     {
       id: 'link',
       label: '连接',
@@ -379,9 +338,8 @@ const tabs = computed(() => {
       // 不再是「看图」的地方；整束线束图与出图都在「图纸」工作台。
       id: 'tree',
       label: '走向',
-      count: treeSummary.value.nodes,
-      tone: treeSummary.value.problems ? 'warn' : '',
-      hint: '走向：分支点、段长与方向（线长与路径的输入数据）；线束图与出图去「图纸」'
+      count: treeSummary.value.nodes || null,
+      tone: treeSummary.value.problems ? 'bad' : ''
     }
   ]
 })
@@ -418,7 +376,7 @@ async function open(id: string): Promise<void> {
     pinEditing.value = false
     closeOverlays()
     // 并行取：这五项各自 try/catch，互不依赖，串行等只是白等一圈 IPC
-    await Promise.all([loadPins(), loadWires(), loadGroups(), loadBom(), history.load()])
+    await Promise.all([loadPins(), loadWires(), loadBom(), history.load()])
     // 子面板（走向 / 配对 / 线组）靠 `harnessId` 变化或挂载时自己读盘，
     // 这里不再 `reloadKey++`：以前那一下会让它们刚挂载读完又整份重读一遍。
     // 配对候选（`harness_catalog`）不是子面板管的，照旧刷新一次。
@@ -525,22 +483,6 @@ const pinUsage = computed(() => {
   return [...signalUsageOf(doc.pins, codeOf).values()]
 })
 
-/** 端点候选、即时提示与统计：四样都是同一份输入的投影，见那个 composable。 */
-const wireView = useWireEndpoints(
-  () => draft.value?.connectors ?? [],
-  () => draft.value?.pins ?? [],
-  () => wires.splices.value,
-  () => wires.rows.value,
-  // 走向树：导线长度要和它走的路径对账（填的比路径短、同路径长度不一致都要报）
-  () => treeDoc.value,
-  // 搭铁点也能当端点：线鼻压在车身螺栓上，那头不是一个孔（§48）
-  () => power.grounds.value
-)
-const endpointGroupList = wireView.groups
-const endpointList = wireView.options
-const wireIssues = wireView.issues
-const wireRowIssues = wireView.rowIssues
-const wireStat = wireView.stats
 
 async function saveDoc(): Promise<void> {
   if (!draft.value || busy.value) return
@@ -556,7 +498,7 @@ async function saveDoc(): Promise<void> {
       activeIndex.value = doc.connectors.length ? 0 : -1
     }
     // 六项互不依赖：并行读，别一行一行等（每项各自 try/catch）
-    await Promise.all([loadList(), loadPins(), loadWires(), loadGroups(), loadBom(), history.load()])
+    await Promise.all([loadList(), loadPins(), loadWires(), loadBom(), history.load()])
     reloadKey.value += 1
     toastOk('线束已保存')
   } catch (err) {
@@ -582,7 +524,7 @@ async function onVersionRestored(): Promise<void> {
       activeIndex.value = fresh.connectors.length ? 0 : -1
     }
     pinEditing.value = false
-    await Promise.all([loadPins(), loadWires(), loadGroups(), loadBom(), loadList(), history.load()])
+    await Promise.all([loadPins(), loadWires(), loadBom(), loadList(), history.load()])
     reloadKey.value += 1
   } catch (err) {
     toastError(err, '刷新整束')
@@ -810,139 +752,17 @@ async function exportBom(): Promise<void> {
   }
 }
 
-/** 读导线全表 + 统计 + 历史清单。打开线束、存完孔位之后都要重读。 */
-async function loadGroups(): Promise<void> {
-  if (!draft.value) {
-    groupRows.value = []
-    return
-  }
-  try {
-    groupRows.value = (await harnessGroups(draft.value.id)).groups
-  } catch (err) {
-    toastError(err, '读线组')
-  }
-}
-
-/**
- * 线组存过了：删组会把指向它的导线清成未分组（后端做的），这里要跟上。
- *
- * 导线表**有未保存改动时不能重读** —— 那会把草稿冲掉。改成把草稿里已经失效的
- * 线组清掉：不重读、也不让草稿带着一个不存在的组往下存。
- */
-async function onGroupsSaved(): Promise<void> {
-  await loadGroups()
-  if (!wires.dirty.value) {
-    await loadWires()
-    return
-  }
-  const alive = new Set(groupRows.value.map((item) => item.id))
-  for (const row of wires.rows.value) {
-    if (row.group && !alive.has(row.group)) row.group = ''
-  }
-  wires.touch()
-}
-
+/** 线束页只读导线全表（统计 / 完成度 / 孔位视图 / 配对用）；编辑已搬到「导线」模块。 */
 async function loadWires(): Promise<void> {
   if (!draft.value) {
     wires.load([], [], null, [])
-    treeDoc.value = null
     return
   }
   try {
-    // 导线全表与走向树互不依赖：一起发，不再串着等
-    const [doc, tree] = await Promise.all([
-      harnessWires(draft.value.id),
-      // 树是加分项：读不到只是不做「长度 vs 路径」那两条对账，不该连导线都读不出来
-      harnessTree(draft.value.id).catch(() => null)
-    ])
+    const doc = await harnessWires(draft.value.id)
     wires.load(doc.wires, doc.splices, doc.stats, doc.history)
-    treeDoc.value = tree
   } catch (err) {
     toastError(err, '读导线')
-  }
-}
-
-/**
- * 存导线。
- *
- * 前端先按同一套规则查一遍（`wireIssues`）：能在本地拦住就不必跑一趟后端，
- * 而且提示是逐条列的。后端**仍会再校验**，它才是门。
- */
-async function saveWires(): Promise<void> {
-  if (!draft.value || wireBusy.value) return
-  if (wireIssues.value.length) {
-    toastError(wireIssues.value[0], `导线有 ${wireIssues.value.length} 处问题`)
-    return
-  }
-  wireBusy.value = true
-  try {
-    const doc = await saveHarnessWires(draft.value.id, wires.rows.value, wires.splices.value)
-    // 后端补了 id 与线号，必须用它那份替换（自己留着旧的，下次保存会重复分配）
-    wires.commit(doc.wires, doc.splices, doc.stats, doc.history)
-    // 完成度里包含导线统计，重读一次线束头才准
-    const fresh = await loadHarness(draft.value.id)
-    draft.value = { ...fresh, connectors: draft.value.connectors }
-    baseline.value = JSON.stringify(draft.value)
-    await Promise.all([loadBom(), history.load()])
-    toastOk(`导线已保存（${doc.wires.length} 根）`)
-  } catch (err) {
-    toastError(err, '保存导线')
-  } finally {
-    wireBusy.value = false
-  }
-}
-
-/**
- * 只存并接点。
- *
- * **不走 `wireIssues`**：并接点页只该为并接点自己的错负责。导线那半（孔不在已用、
- * 线号重复、填了长度没写来源）留给导线页保存时拦 —— 人在修压接点，报「W0003 终点
- * 不在已用孔上」这种话，只会让人以为保存坏了。
- */
-async function saveSplices(): Promise<void> {
-  if (!draft.value || wireBusy.value) return
-  wireBusy.value = true
-  try {
-    const doc = await saveHarnessSplices(draft.value.id, wires.splices.value)
-    if (wires.dirty.value) {
-      // 导线页还有没存的改动：只把并接点这一半换成后端那份
-      wires.adoptSplices(doc.splices, doc.stats, doc.history)
-    } else {
-      wires.commit(doc.wires, doc.splices, doc.stats, doc.history)
-    }
-    const fresh = await loadHarness(draft.value.id)
-    draft.value = { ...fresh, connectors: draft.value.connectors }
-    baseline.value = JSON.stringify(draft.value)
-    await Promise.all([loadBom(), history.load()])
-    toastOk(`并接点已保存（${doc.splices.length} 个）`)
-  } catch (err) {
-    toastError(err, '保存并接点')
-  } finally {
-    wireBusy.value = false
-  }
-}
-
-/** 恢复到某份历史快照。恢复本身也会留一份快照，恢复错了还能回去。 */
-async function restoreWires(stamp: string): Promise<void> {
-  if (!draft.value || wireBusy.value) return
-  const ok = await confirmAction(
-    `把导线恢复到这个时间点？当前内容会先存成一份新的历史，不会丢。`,
-    { danger: true, confirmText: '恢复' }
-  )
-  if (!ok) return
-  wireBusy.value = true
-  try {
-    const doc = await restoreHarnessWires(draft.value.id, stamp)
-    wires.commit(doc.wires, doc.splices, doc.stats, doc.history)
-    const fresh = await loadHarness(draft.value.id)
-    draft.value = { ...fresh, connectors: draft.value.connectors }
-    baseline.value = JSON.stringify(draft.value)
-    await Promise.all([loadBom(), history.load()])
-    toastOk(`已恢复（${doc.wires.length} 根）`)
-  } catch (err) {
-    toastError(err, '恢复导线')
-  } finally {
-    wireBusy.value = false
   }
 }
 
@@ -997,18 +817,26 @@ onMounted(async () => {
 async function applyNav(): Promise<void> {
   const intent = app.consumeNav('harness')
   if (!intent?.harnessId) return
+  const wants = intent.tab === 'connectors' ? 'pins' : (intent.tab ?? 'pins')
+  if (isWireTab(wants)) {
+    // 旧链接仍可能把导线分区指向线束页：转去「导线」模块，不在这里悄悄落空。
+    void app.requestNav({
+      tool: 'wires',
+      harnessId: intent.harnessId,
+      connector: intent.connector,
+      tab: wants,
+      wireId: intent.wireId
+    })
+    return
+  }
   await open(intent.harnessId)
   const target = intent.connector
   const at = target ? draft.value?.connectors.findIndex((item) => item.id === target) ?? -1 : -1
   if (at >= 0) {
     activeIndex.value = at
     pinEditing.value = false
-    // 原理图跳过来会带 `wires` / `pins` / `connectors`：落到对应分区；
-    // 没带或带了不存在的页签仍按老习惯落到「接插件 / 孔位」。
-    const wants = intent.tab === 'connectors' ? 'pins' : (intent.tab ?? 'pins')
     tab.value = tabs.value.some((item) => item.id === wants) ? wants : 'pins'
     await loadPins()
-    if (tab.value === 'wires' || tab.value === 'splices') await loadWires()
   }
 }
 
@@ -1049,7 +877,7 @@ watch(
             @inspect="openInspect"
           />
 
-          <HarnessTabs :tabs="tabs" :active="tab" @pick="tab = $event" />
+          <HarnessTabs :tabs="tabs" :active="tab" action-label="管理导线" @pick="goTab" @action="openWiresModule('wires')" />
 
           <div class="tabbody">
             <div v-show="tab === 'pins'" class="tabpanel pins" :class="{ 'pins-tablet': tablet }">
@@ -1116,62 +944,6 @@ watch(
               </div>
             </div>
 
-            <div v-show="tab === 'wires'" class="tabpanel">
-              <WireTable
-                :rows="wires.rows.value"
-                :splices="wires.splices.value"
-                :groups="endpointGroupList"
-                :wire-groups="groupRows"
-                :options="endpointList"
-                :history="wires.history.value"
-                :issues="wireIssues"
-                :row-issues="wireRowIssues"
-                :stats="wireStat"
-                :busy="wireBusy"
-                :dirty="wires.dirty.value"
-                :can-undo="wires.canUndo.value"
-                :can-redo="wires.canRedo.value"
-                @checkpoint="wires.checkpoint()"
-                @dirty="wires.touch()"
-                @add="wires.add()"
-                @remove="wires.remove($event)"
-                @add-splice="wires.addSplice()"
-                @remove-splice="wires.removeSplice($event)"
-                @undo="wires.undo()"
-                @redo="wires.redo()"
-                @save="saveWires"
-                @restore="restoreWires"
-                @groups="tab = 'groups'"
-                @splices="tab = 'splices'"
-              />
-            </div>
-
-            <!-- 并接点：一行一个压接点，进几根 / 出几根 / 具体哪几根线 -->
-            <div v-show="tab === 'splices'" class="tabpanel">
-              <SplicePanel
-                :splices="wires.splices.value"
-                :wires="wires.rows.value"
-                :connectors="draft.connectors"
-                :dirty="wires.dirty.value"
-                :busy="wireBusy"
-                @add="wires.addSplice()"
-                @remove="wires.removeSplice($event)"
-                @dirty="wires.touch()"
-                @checkpoint="wires.checkpoint()"
-                @save="saveSplices"
-              />
-            </div>
-
-            <!-- 线组：原来是导线页工具条上的弹窗，现在和连接 / 物料同级 -->
-            <div v-show="tab === 'groups'" class="tabpanel">
-              <GroupPanel
-                :harness-id="draft.id"
-                :connectors="draft.connectors"
-                :reload-key="reloadKey"
-                @saved="onGroupsSaved"
-              />
-            </div>
-
             <div v-show="tab === 'tree'" class="tabpanel">
               <TreeEditor
                 :harness-id="draft.id"
@@ -1210,7 +982,7 @@ watch(
                   treeConnectors: draft.connectors.length
                 }"
                 @badge="todoCount = $event"
-                @goto="tab = $event"
+                @goto="goTab"
               />
             </div>
           </div>

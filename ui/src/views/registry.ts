@@ -115,6 +115,18 @@ const builtinTools: ToolDef[] = [
     component: defineAsyncComponent(() => import('./HarnessView.vue'))
   },
   {
+    // 导线：统一出入口，两个页签分属两套模型 ——
+    // 物理导线挂单条线束（原线束清单里的导线 / 并接点 / 线组），
+    // 显式逻辑导线是项目级器件端口连接；只统一入口，不合并存储。
+    id: 'wires',
+    // 数据挂在项目下：没有项目时这页进不去（`needsProject`）
+    needsProject: true,
+    title: '导线',
+    icon: '线',
+    group: GROUP_ELEC,
+    component: defineAsyncComponent(() => import('./WireView.vue'))
+  },
+  {
     // 图纸（原回路图）：原理图 / 线束图 / 出图 三块工作台，**只读**。
     // 放在线束清单后面：线束清单管前期数据准备（接插件、导线、走向结构），
     // 图从这里统一看、统一导出；画一张图要占满整屏，不放线束详情里挤。
