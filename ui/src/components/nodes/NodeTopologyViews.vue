@@ -198,7 +198,7 @@ const tableRows = computed(() =>
 .ntv-path-no { display: inline-flex; align-items: center; height: 20px; padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--color-surface-muted); color: var(--color-text-secondary); font-size: var(--font-size-2xs); font-weight: var(--font-weight-semibold); }
 .ntv-path-total { margin-left: auto; color: var(--color-text-secondary); font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
 .ntv-path-chain { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
-.ntv-chip { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 29px; padding: 0 var(--space-3); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); background: var(--color-surface-subtle); color: var(--color-text); font: inherit; font-size: var(--font-size-xs); white-space: nowrap; }
+.ntv-chip { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--control-h-xl); padding: 0 var(--space-3); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); background: var(--color-surface-subtle); color: var(--color-text); font: inherit; font-size: var(--font-size-xs); white-space: nowrap; }
 .ntv-chip.topology { cursor: pointer; }
 .ntv-chip.topology:hover { border-color: var(--color-accent-border); background: var(--color-accent-soft-subtle); }
 .ntv-chip.connector { border-style: dashed; background: var(--color-surface-muted); color: var(--color-text-muted); }

@@ -162,6 +162,13 @@ describe('Android UI 守卫：浮层下拉层级', () => {
     expect(overlayProblems(fixed, baseZ)).toEqual([])
   })
 
+  it('安卓确认弹窗保持紧凑宽度，不能把 ElMessageBox 拉成整屏宽', () => {
+    const baseStyle = source('styles/base.css')
+    const box = cssRule(baseStyle, 'html.is-android .el-message-box')
+    expect(box).toMatch(/max-width\s*:\s*min\(380px,\s*calc\(100vw - 32px\)\)/)
+    expect(box).not.toMatch(/max-width\s*:\s*calc\(100vw - 24px\)/)
+  })
+
   it('节点模块的拓扑页签保持安卓滚动高度链', () => {
     const viewStyle = styleBlocks(source('views/NodeView.vue'))
     expect(cssRule(viewStyle, '.node-page')).toMatch(/min-height\s*:\s*0/)

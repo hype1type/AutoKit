@@ -240,12 +240,17 @@ html.is-android .el-input__wrapper {
   min-height: var(--control-h-xl);
 }
 
-html.is-android .el-dialog,
+/* 确认 / 提示框（删除按钮等统一走 ElMessageBox）：Element Plus 默认 width:100%，
+ * 这里只负责把最大宽度从 420px 降到更紧凑的 380px，并保证竖屏留边；
+ * 不能写成 max-width: calc(100vw - 24px)，否则会把 width:100% 拉成整屏宽。 */
 html.is-android .el-message-box {
-  max-width: calc(100vw - 24px);
+  --el-messagebox-width: min(380px, calc(100vw - 32px));
+  max-width: min(380px, calc(100vw - 32px));
+  padding: 16px;
 }
 
 html.is-android .el-dialog {
+  max-width: calc(100vw - 24px);
   margin-top: 4vh;
 }
 

@@ -183,38 +183,36 @@ watch(
 <template>
   <div class="node-page">
     <header class="np-head">
-      <div class="np-head-main">
-        <div class="np-title">
-          <h2>节点</h2>
-          <p>分支点 / 过孔 / 固定点按走向树管理，并接点按线束压接点管理。</p>
-        </div>
-        <span class="fill" />
-        <span v-if="activeDirty" class="np-chip warn">未保存</span>
-        <div class="np-tabs" role="tablist" aria-label="节点类型">
-          <button
-            type="button"
-            role="tab"
-            class="np-tab"
-            :class="{ active: tab === 'topology' }"
-            :aria-selected="tab === 'topology'"
-            @click="tab = 'topology'"
-          >
-            拓扑节点
-            <i class="np-badge">{{ topoCount }}</i>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            class="np-tab"
-            :class="{ active: tab === 'splices' }"
-            :aria-selected="tab === 'splices'"
-            @click="tab = 'splices'"
-          >
-            并接点
-            <i class="np-badge">{{ wires.splices.value.length }}</i>
-          </button>
-        </div>
+      <div class="np-title">
+        <h2>节点</h2>
+        <p>分支点 / 过孔 / 固定点按走向树管理，并接点按线束压接点管理。</p>
       </div>
+      <div class="np-tabs" role="tablist" aria-label="节点类型">
+        <button
+          type="button"
+          role="tab"
+          class="np-tab"
+          :class="{ active: tab === 'topology' }"
+          :aria-selected="tab === 'topology'"
+          @click="tab = 'topology'"
+        >
+          拓扑节点
+          <i class="np-badge">{{ topoCount }}</i>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="np-tab"
+          :class="{ active: tab === 'splices' }"
+          :aria-selected="tab === 'splices'"
+          @click="tab = 'splices'"
+        >
+          并接点
+          <i class="np-badge">{{ wires.splices.value.length }}</i>
+        </button>
+      </div>
+      <span class="fill" />
+      <span v-if="activeDirty" class="np-chip warn">未保存</span>
 
       <div class="np-toolbar">
         <span class="np-label">线束</span>
@@ -292,8 +290,8 @@ watch(
 </template>
 
 <style scoped>
-/* 节点页：Apple HIG 的「分组背景 + 内容卡片 + 胶囊分段控件」。
- * 内容层用不透明表面，只有选中态 / 主操作使用强调色，避免整页堆叠边框。 */
+/* 节点页：单行顶栏 + 内容卡片 + 胶囊分段控件，尺寸统一走全局语义令牌；
+ * 顶栏和工具栏高度对齐其它侧边工具页，不再分成上下两层。 */
 .node-page {
   --node-page-gap: var(--space-3);
   flex: 1;
@@ -301,7 +299,7 @@ watch(
   display: flex;
   flex-direction: column;
   gap: var(--node-page-gap);
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-3) var(--space-4);
   background: var(--color-bg);
   box-sizing: border-box;
   font-family: var(--font-ui);
@@ -310,45 +308,48 @@ watch(
 .np-head {
   flex: 0 0 auto;
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
   min-width: 0;
-  padding: 0;
+  min-height: var(--control-h-xl);
+  padding: var(--space-3) var(--space-4);
   overflow: hidden;
   background: var(--color-surface);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-sm);
-}
-
-.np-head-main {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-  padding: var(--space-5) var(--space-6);
+  box-sizing: border-box;
 }
 
 .np-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
   min-width: 0;
 }
 
 .np-title h2 {
   margin: 0;
-  font-size: var(--font-size-2xl);
-  font-weight: var(--font-weight-bold);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
   line-height: 1.2;
-  letter-spacing: -0.01em;
   color: var(--color-text);
+  white-space: nowrap;
 }
 
 .np-title p {
-  margin: var(--space-2) 0 0;
+  margin: 0;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-xs);
   line-height: var(--line-height-ui);
 }
 
-.np-head-main .fill {
+.np-head .fill {
   flex: 1;
   min-width: var(--space-2);
 }
@@ -357,19 +358,19 @@ watch(
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 3px;
+  padding: 2px;
   background: var(--color-surface-muted);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-control);
 }
 
 .np-tab {
-  height: var(--control-h-xl);
+  height: calc(var(--control-h-xl) - 4px);
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 0 var(--space-5);
+  padding: 0 var(--space-4);
   border: 0;
-  border-radius: calc(var(--radius-panel) - 3px);
+  border-radius: calc(var(--radius-control) - 2px);
   background: transparent;
   color: var(--color-text-muted);
   font: inherit;
@@ -396,8 +397,8 @@ watch(
 }
 
 .np-badge {
-  min-width: 20px;
-  height: 18px;
+  min-width: 18px;
+  height: 16px;
   padding: 0 var(--space-2);
   display: inline-flex;
   align-items: center;
@@ -419,8 +420,8 @@ watch(
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  height: var(--control-h-lg);
-  padding: 0 var(--space-4);
+  height: var(--control-h-sm);
+  padding: 0 var(--space-3);
   border-radius: var(--radius-pill);
   font-size: var(--font-size-xs);
   white-space: nowrap;
@@ -463,14 +464,16 @@ watch(
 }
 
 .np-toolbar {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-6);
-  border-top: 1px solid var(--color-border-subtle);
-  background: var(--color-surface-subtle);
+  gap: var(--space-2);
+  margin-left: auto;
+  padding: 0;
+  border-top: 0;
+  background: transparent;
 }
 
 .np-label {
@@ -481,7 +484,7 @@ watch(
 }
 
 .np-harness-select {
-  width: min(300px, 100%);
+  width: min(240px, 100%);
 }
 
 .np-harness-select :deep(.el-select__wrapper) {
@@ -523,43 +526,45 @@ watch(
   text-align: center;
 }
 
-@media (max-width: 900px) {
-  .node-page {
-    padding: var(--space-3) var(--space-4);
-    gap: var(--space-3);
-  }
-
-  .np-head-main {
-    padding: var(--space-4) var(--space-4);
-    gap: var(--space-3);
-  }
-
+@media (max-width: 1100px) {
   .np-title p {
     display: none;
   }
 
-  .np-toolbar {
-    padding: var(--space-3) var(--space-4);
+  .np-meta {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .node-page {
+    padding: var(--space-2);
+    gap: var(--space-2);
+  }
+
+  .np-head {
+    padding: var(--space-3);
     gap: var(--space-2);
   }
 
   .np-harness-select {
-    flex: 1 1 200px;
+    flex: 1 1 180px;
     width: auto;
   }
 
-  .np-meta {
-    flex: 1 1 100%;
+  .np-toolbar {
+    flex: 1 1 auto;
+    justify-content: flex-end;
   }
 }
 
 @media (max-width: 560px) {
-  .np-head-main {
-    align-items: flex-start;
+  .np-head .fill {
+    display: none;
   }
 
-  .np-head-main .fill {
-    display: none;
+  .np-title {
+    flex: 1 1 100%;
   }
 
   .np-tabs {
@@ -570,9 +575,13 @@ watch(
     flex: 1;
     justify-content: center;
   }
+
+  .np-toolbar {
+    flex: 1 1 100%;
+  }
 }
 
-/* Android 平板：与侧边工具页一致的暖灰画布 + 浮层卡片；触控目标不小于 44px。 */
+/* Android 平板：与侧边工具页一致的暖灰画布 + 顶栏圆角工具条。 */
 :global(html.is-android .node-page) {
   padding: 7px 7px 3px 2px;
   gap: var(--and-page-gap, 8px);
@@ -586,32 +595,28 @@ watch(
   box-shadow: var(--and-card-shadow, var(--shadow-sm));
 }
 
-:global(html.is-android .np-head-main) {
-  padding: 10px 12px;
+:global(html.is-android .np-head) {
+  min-height: 43px;
+  padding: 5px 11px;
   gap: 8px;
 }
 
 :global(html.is-android .np-title h2) {
-  font-size: 20px;
+  font-size: var(--font-size-lg);
 }
 
-:global(html.is-android .np-title p) {
+:global(html.is-android .np-title p),
+:global(html.is-android .np-meta) {
   display: none;
 }
 
-:global(html.is-android .np-tab) {
-  height: 44px;
-  padding: 0 16px;
-  font-size: var(--font-size-md);
-}
-
-:global(html.is-android .np-toolbar) {
-  padding: 8px 12px;
-  gap: 8px;
+:global(html.is-android .np-harness-select) {
+  flex: 0 1 200px;
+  width: min(200px, 100%);
 }
 
 :global(html.is-android .np-harness-select .el-select__wrapper) {
-  min-height: 44px;
+  min-height: var(--control-h-xl);
   font-size: var(--font-size-md);
 }
 
