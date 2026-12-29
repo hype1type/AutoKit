@@ -41,7 +41,7 @@ import SchematicBoardTemplateDialog from './SchematicBoardTemplateDialog.vue'
 import SchematicBoardToolbar from './SchematicBoardToolbar.vue'
 
 interface BoardNavigate {
-  tab: 'wires' | 'pins' | 'connectors'
+  tab: 'wires' | 'pins' | 'connectors' | 'logical'
   connectorId: string
   wireId: string
 }
@@ -128,11 +128,13 @@ const {
   selectedWireId,
   tracedWireIds,
   tracedSpliceKeys,
+  tracedLogicalIds,
   setSuppressClick,
   markBlankGesture,
   setNodeSelection,
   selectNode,
   selectWire,
+  selectLogical,
   selectPin,
   clearNodeSelection,
   clearSelectionOnBlank,
@@ -223,7 +225,9 @@ const {
   visibleNodes: () => visibleNodes.value, currentPositions: () => currentPositions.value,
   selection, selectedNodeKeys, lockedSet: () => lockedSet.value,
   setNodeSelection, setSuppressClick, markBlankGesture, applyDragPositions,
-  tracedWireIds: () => tracedWireIds.value, isNetTable: () => isNetTable.value, startPan
+  tracedWireIds: () => tracedWireIds.value,
+  tracedLogicalIds: () => tracedLogicalIds.value,
+  isNetTable: () => isNetTable.value, startPan
 })
 cancelDragFn = cancelNodeDrag
 
@@ -266,16 +270,28 @@ function pickPage(key: string): void {
   focusNet.value = ''
   void nextTick(fitView)
 }
-/** 当前显示哪些导线：默认全部隐藏，只有追踪通路 / 网络聚焦 / 导出时才展开。 */
+/**
+ * 当前显示哪些导线：
+ * - 物理导线默认隐藏，只有追踪通路 / 网络聚焦 / 导出时才展开；
+ * - 显式逻辑导线没有节点行线号标签，始终绘制（紫色虚线 + 编号），才能直接点选追踪；
+ *   追踪物理线或聚焦网络时逻辑线保留但置淡，不干扰主通路。
+ */
 const visibleWires = computed(() => {
-  if (exporting.value) return []
+  const logicals = pageWires.value.filter((edge) => edge.kind === 'logical')
+  if (exporting.value) return logicals
   if (activeNet.value) {
-    return pageWires.value.filter((edge) => edge.kind === 'wire' && focusWireIds.value.has(edge.wireId))
+    return [
+      ...pageWires.value.filter((edge) => edge.kind === 'wire' && focusWireIds.value.has(edge.wireId)),
+      ...logicals
+    ]
   }
   if (selectedWireId.value) {
-    return pageWires.value.filter((edge) => edge.kind === 'wire' && tracedWireIds.value.has(edge.wireId))
+    return [
+      ...pageWires.value.filter((edge) => edge.kind === 'wire' && tracedWireIds.value.has(edge.wireId)),
+      ...logicals
+    ]
   }
-  return []
+  return logicals
 })
 /** 通路上所有线号标签浅色高亮，起始标签用深色。 */
 const activeWireIds = computed(() => {
@@ -571,6 +587,7 @@ onBeforeUnmount(() => {
         :active-wire-ids="activeWireIds"
         :traced-splice-keys="[...tracedSpliceKeys]"
         :traced-wire-ids="tracedWireIds"
+        :traced-logical-ids="tracedLogicalIds"
         :issue-wire-ids="issueWireIds"
         :focus-wire-ids="focusWireIds"
         :focus-node-ids="focusNodeIds"
@@ -593,6 +610,7 @@ onBeforeUnmount(() => {
         @pick="onPick"
         @focus-net="pickNet"
         @pick-wire="selectWire"
+        @pick-logical="selectLogical"
         @pick-pin="selectPin"
         @select-node="selectNode"
         @start-node-drag="startNodeDrag"

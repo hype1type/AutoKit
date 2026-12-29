@@ -609,6 +609,10 @@ function onSelect(sel: SchematicSelection): void {
  * 导线表已搬到电气「导线」模块的物理导线页签；孔位 / 接插件仍回线束清单。
  */
 function navigateEdit(target: SchematicEditTarget): void {
+  if (target.tab === 'logical') {
+    void app.requestNav({ tool: 'wires', harnessId: harnessId.value, tab: 'logical' })
+    return
+  }
   if (target.tab === 'wires') {
     void app.requestNav({
       tool: 'wires',

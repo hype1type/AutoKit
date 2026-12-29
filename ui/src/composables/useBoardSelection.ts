@@ -1,7 +1,7 @@
 import { computed, ref, type Ref } from 'vue'
 
 import type { BoardModel, BoardNode } from '../ui/schematicBoard'
-import { traceWireChain } from '../ui/schematicBoardNets'
+import { traceLogicalChain, traceWireChain } from '../ui/schematicBoardNets'
 import type { BoardSelection } from '../ui/schematicBoardPick'
 
 /**
@@ -25,13 +25,20 @@ export function useBoardSelection(options: {
   const selectedWireId = computed(() =>
     !options.exporting() && selection.value?.kind === 'wire' ? selection.value.id : ''
   )
-  /** 选中线号后沿并接点追踪到最终孔位；导出时忽略临时选中，保持纸面只显示逻辑标签。 */
+  const selectedLogicalId = computed(() =>
+    !options.exporting() && selection.value?.kind === 'logical' ? selection.value.id : ''
+  )
+  /** 选中线号后沿并接点追踪到最终孔位；导出时忽略临时选中，避免把高亮态带进纸面。 */
   const tracedChain = computed(() => {
     if (!selectedWireId.value) return null
     return traceWireChain(options.model().wires, selectedWireId.value)
   })
   const tracedWireIds = computed(() => new Set(tracedChain.value?.wireIds ?? []))
   const tracedSpliceKeys = computed(() => new Set(tracedChain.value?.spliceKeys ?? []))
+  /** 选中逻辑导线后沿相同落点追踪整条显式逻辑链（仅逻辑导线之间）。 */
+  const tracedLogicalIds = computed(
+    () => new Set(selectedLogicalId.value ? traceLogicalChain(options.model().links, selectedLogicalId.value) : [])
+  )
 
   function setSuppressClick(value: boolean): void {
     suppressClick = value
@@ -78,6 +85,16 @@ export function useBoardSelection(options: {
     focusNet.value = ''
     selectedNodeKeys.value = []
     selection.value = { kind: 'wire', id }
+  }
+
+  function selectLogical(id: string): void {
+    if (selection.value?.kind === 'logical' && selection.value.id === id) {
+      selection.value = null
+      return
+    }
+    focusNet.value = ''
+    selectedNodeKeys.value = []
+    selection.value = { kind: 'logical', id }
   }
 
   function selectPin(key: string, pin: string): void {
@@ -135,14 +152,17 @@ export function useBoardSelection(options: {
     focusWireIds,
     focusNodeIds,
     selectedWireId,
+    selectedLogicalId,
     tracedChain,
     tracedWireIds,
     tracedSpliceKeys,
+    tracedLogicalIds,
     setSuppressClick,
     markBlankGesture,
     setNodeSelection,
     selectNode,
     selectWire,
+    selectLogical,
     selectPin,
     clearNodeSelection,
     clearSelectionOnBlank,

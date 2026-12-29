@@ -255,6 +255,13 @@ describe('Android UI 守卫：线束清单滚动高度链', () => {
     )
   })
 
+  it('原理图绘制工作台在安卓非全屏时给悬浮顶栏留出顶部空间', () => {
+    const editorStyle = readFileSync(resolve(srcRoot, 'components/schematic-editor/SchematicEditorWorkbench.css'), 'utf8')
+    const rule = editorStyle.match(/html\.is-android\s+\.ed-shell:not\(\.fullscreen\)\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(rule).toMatch(/padding-top\s*:\s*112px/)
+    expect(rule).toMatch(/box-sizing\s*:\s*border-box/)
+  })
+
   it('守卫自检：滚动容器缺少 min-height: 0 时必须报错', () => {
     const broken = '.list { flex: 1; overflow: auto; }'
     expect(scrollRuleProblem(broken, '.list', 'Broken.vue')).toContain('min-height: 0')

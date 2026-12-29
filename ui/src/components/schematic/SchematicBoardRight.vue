@@ -25,7 +25,7 @@ const props = defineProps<{
 }>()
 
 interface BoardNavigate {
-  tab: 'wires' | 'pins' | 'connectors'
+  tab: 'wires' | 'pins' | 'connectors' | 'logical'
   connectorId: string
   wireId: string
 }
@@ -61,6 +61,11 @@ const selectedWire = computed(() => {
     if (issue?.targetKind === 'wire') return wireMap.value.get(issue.target) ?? null
   }
   return null
+})
+const selectedLogical = computed(() => {
+  const sel = props.selection
+  if (sel?.kind !== 'logical') return null
+  return props.model.links.find((link) => link.kind === 'logical' && link.id === sel.id) ?? null
 })
 const selectedNode = computed<BoardNode | null>(() => {
   const sel = props.selection
@@ -109,6 +114,12 @@ function wireLabel(id: string): string {
   return wireMap.value.get(id)?.no || id
 }
 
+function logicalEnd(tag: string, device: string, port: string): string {
+  const name = tag || device || '未接器件'
+  return port ? `${name}.${port}` : name
+}
+
+const logicalCount = computed(() => props.model.links.filter((link) => link.kind === 'logical').length)
 const issueCount = computed(() => props.model.issues.length)
 const errorCount = computed(() => props.model.issues.filter((item) => item.severity === 'error').length)
 const pinCount = computed(() => props.model.nodes.filter((n) => n.kind === 'connector').reduce((sum, n) => sum + n.rows.filter((r) => r.pin).length, 0))
@@ -207,6 +218,33 @@ const overviewTip = computed(() => {
           type="button"
           class="primary-btn"
           @click="emit('navigate', { tab: 'wires', wireId: selectedWire.id, connectorId: selectedWire.from.nodeKey.startsWith('conn:') ? selectedWire.from.nodeKey.slice(5) : selectedWire.to.nodeKey.startsWith('conn:') ? selectedWire.to.nodeKey.slice(5) : '' })"
+        >去导线修改</button>
+      </section>
+
+      <!-- 选中显式逻辑导线 -->
+      <section v-else-if="selectedLogical" class="card inspector-card" data-card="logical">
+        <div class="card-kicker">显式逻辑导线</div>
+        <div class="card-title-row">
+          <strong class="mono">{{ selectedLogical.logical?.code || selectedLogical.label }}</strong>
+          <span class="pill">逻辑连接</span>
+        </div>
+        <dl class="kv">
+          <dt>起点</dt>
+          <dd>{{ selectedLogical.logical ? logicalEnd(selectedLogical.logical.fromTag, selectedLogical.logical.fromDevice, selectedLogical.logical.fromPort) : endLabel(selectedLogical.from.nodeKey, selectedLogical.from.pin) }}</dd>
+          <dt>终点</dt>
+          <dd>{{ selectedLogical.logical ? logicalEnd(selectedLogical.logical.toTag, selectedLogical.logical.toDevice, selectedLogical.logical.toPort) : endLabel(selectedLogical.to.nodeKey, selectedLogical.to.pin) }}</dd>
+          <template v-if="selectedLogical.logical?.remark"><dt>备注</dt><dd>{{ selectedLogical.logical.remark }}</dd></template>
+        </dl>
+        <div class="chain">
+          <span>{{ selectedLogical.logical ? logicalEnd(selectedLogical.logical.fromTag, selectedLogical.logical.fromDevice, selectedLogical.logical.fromPort) : endLabel(selectedLogical.from.nodeKey, selectedLogical.from.pin) }}</span>
+          <em>→</em>
+          <span>{{ selectedLogical.logical ? logicalEnd(selectedLogical.logical.toTag, selectedLogical.logical.toDevice, selectedLogical.logical.toPort) : endLabel(selectedLogical.to.nodeKey, selectedLogical.to.pin) }}</span>
+        </div>
+        <p class="node-detail">逻辑导线只在器件功能端口之间表达连接，不进入物理布线、线径与 BOM。</p>
+        <button
+          type="button"
+          class="primary-btn"
+          @click="emit('navigate', { tab: 'logical', connectorId: '', wireId: '' })"
         >去导线修改</button>
       </section>
 
@@ -337,6 +375,7 @@ const overviewTip = computed(() => {
             <span>器件 {{ kindCounts.device }}</span>
             <span>并接点 {{ kindCounts.splice }}</span>
             <span>接地点 {{ kindCounts.ground }}</span>
+            <span v-if="logicalCount">逻辑导线 {{ logicalCount }}</span>
           </div>
           <p class="overview-tip">{{ overviewTip }}</p>
         </template>

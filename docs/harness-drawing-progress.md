@@ -218,3 +218,10 @@
 - **统一画板节点模型**：`BoardNodeKind` 增加 `device` 独立器件节点；没有挂载接插件的器件（电源 / 开关 / 继电器 / 配电盒 / 负载等）按功能端口生成带端口行的器件卡片直接上板，挂了接插件的器件仍由接插件承载避免重复。`buildBoardModel` 从未画接插件出发也会把显式逻辑导线两端器件及其上游来源 / 配电盒纳入版面；`logicalEnd` 对独立器件端口落点，保险丝上游 supply 边可直接从独立器件拉出；校核问题 target 指向真实节点（含 `device:<id>`），检查器可「定位到元件」。自动布局（图纸 / 四区模块 / 泳道）、走线锚点、目录分组、搜索、检查器、小地图与网络表同步支持 `device`。
 - **版面存储统一**：线束图版面（坐标 / 并接锚点 / 出线方向 / 出线口）从 `ui_extra` 迁入 `harness_layout.layout_json` 的 `harnessBoard` 字段，与 A3 图纸 / 泳道版面同一记录；新增 `harness_get_board_layout` / `harness_save_board_layout` 命令，保存 A3 或线束图版面互不覆盖；派生项目、导入导出、删除自动跟随，老 `ui_extra` 键首次读到自动迁入并清理。
 - **共享拓扑口径**：新增 `ui/src/ui/schematicTopology.ts` 统一 `devicePortKey` / `parseDevicePortKey` / `logicalWirePortKeys` / `logicalWireDeviceIds`，电气连通模型与 A3 画板共用。
+
+## 逻辑导线点选追踪与绘制模式顶栏避让（`fix/schematic-logical-trace`）
+
+- **逻辑导线点选追踪**：A3 图纸 / 四区模块 / 泳道（非网络表）默认绘制显式逻辑导线（紫色虚线 + 编号标签），不再只在网络聚焦或导出时出现。`BoardLink` 补充 `logical` 元数据（逻辑导线 id、编号、备注、两端器件与端口、器件位号）；画板边 `RenderedBoardEdge.wireId` 对逻辑边记录 link id。新增 `traceLogicalChain` 沿相同落点（同一接插件孔位 / 器件端口 / 保险丝或搭铁节点）展开整条显式逻辑链，不混入物理导线与供电 / 搭铁归属边。点逻辑线或其编号标签可选中并高亮整条逻辑链，检查器显示编号、起点、终点、备注与「去导线修改」入口；选中物理导线或聚焦网络时逻辑线保留但置淡，拖动元件时追踪中的逻辑链实时重算。
+- **绘制模式顶栏避让**：安卓端图纸页一级顶栏与二级视图胶囊是悬浮层，`SchematicEditorWorkbench.css` 为 `html.is-android .ed-shell:not(.fullscreen)` 增加 `padding-top: 112px`（`box-sizing: border-box`），让工具栏与状态条整体落到悬浮层下方；全屏时不加，保持原满屏布局。
+- **测试**：`logicalWireViews.test.ts` 增至 5 项（逻辑边元数据 / link 标识、逻辑链追踪、挂载工作台默认绘制逻辑线并点击线与标签选中 / 取消、检查器显示两端端口与备注）；`androidUiGuard.test.ts` 增加绘制工作台顶部留空守卫；`docs/android-ui-checklist.md` 增加真机验收项。
+- **拓扑节点新建上级**：`NodeCreateForm` 新增 `preferredParentId`，新建节点时优先把当前主视图选中的节点作为上级；表单打开期间切换选中节点，上级也会跟随当前选中节点，只有未选中或选中项失效时才退回第一个候选。`nodeModule.test.ts` 增至 15 项（新建默认上级、打开表单期间切换选中节点）。

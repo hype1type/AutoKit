@@ -237,8 +237,30 @@ describe('拓扑节点页签', () => {
     expect(harnessId).toBe('h-0001')
     expect(nodes).toHaveLength(5)
     expect(segments).toHaveLength(4)
+    // 新建前选中的是分支点 A（n-0002），新节点上级必须是它，而不是上级列表第一个（接插件）。
+    const added = nodes.find((node: TreeNodeRow) => !NODES.some((item) => item.id === node.id))!
+    expect(segments.find((segment: TreeSegmentRow) => segment.to === added.id)?.from).toBe('n-0002')
     expect(wrapper.emitted('update:dirty')?.at(-1)).toEqual([false])
     expect(mocks.toastOk).toHaveBeenCalled()
+  })
+
+  it('新建表单打开期间切换选中节点，上级默认跟随当前选中节点', async () => {
+    const wrapper = mountTopology()
+    await flushPromises()
+    const rows = wrapper.findAll('.nt-row')
+    await rows[2].trigger('click')
+    const createButton = wrapper.findAll('button').find((node) => node.text().includes('新建节点'))
+    await createButton!.trigger('click')
+    expect(wrapper.find('.nc-form').exists()).toBe(true)
+    await rows[1].trigger('click')
+    await wrapper.find('.nc-form').trigger('submit')
+    await flushPromises()
+    const saveButton = wrapper.findAll('button').find((node) => node.text().includes('保存拓扑'))
+    await saveButton!.trigger('click')
+    await flushPromises()
+    const [, nodes, segments] = mocks.saveHarnessTree.mock.calls[0]
+    const added = nodes.find((node: TreeNodeRow) => !NODES.some((item) => item.id === node.id))!
+    expect(segments.find((segment: TreeSegmentRow) => segment.to === added.id)?.from).toBe('n-0003')
   })
 
   it('段中插入按 mm 拆分分支段，生成新的分支点', async () => {

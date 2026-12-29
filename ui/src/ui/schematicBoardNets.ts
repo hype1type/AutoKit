@@ -1,6 +1,6 @@
 /** 整束原理图的导线通路追踪；网络归属由 `electricalModel.ts` 统一计算。 */
 
-import type { BoardEnd, BoardWire } from './schematicBoard'
+import type { BoardEnd, BoardLink, BoardWire } from './schematicBoard'
 
 export interface WireChain {
   /** 从起点导线出发，沿并接点能走到的全部导线 id（包含起点本身）。 */
@@ -61,4 +61,35 @@ export function traceWireChain(wires: BoardWire[], startId: string): WireChain {
 
 export function endEntity(end: BoardEnd): string {
   return end.pin ? `${end.nodeKey}#${end.pin}` : end.nodeKey
+}
+/**
+ * 显式逻辑导线追踪：从一根逻辑导线出发，沿相同落点（同一接插件孔位 / 同一器件端口 /
+ * 同一保险丝或搭铁节点）继续展开，返回整条逻辑链的 link id 列表。
+ * 只在显式逻辑导线之间追踪，不混入物理导线与供电/搭铁归属边。
+ */
+export function traceLogicalChain(links: BoardLink[], startId: string): string[] {
+  const logicals = links.filter((link) => link.kind === 'logical')
+  if (!logicals.some((link) => link.id === startId)) return []
+  const byEnd = new Map<string, BoardLink[]>()
+  for (const link of logicals) {
+    for (const end of [link.from, link.to]) {
+      const key = endEntity(end)
+      const list = byEnd.get(key) ?? []
+      list.push(link)
+      byEnd.set(key, list)
+    }
+  }
+  const visited = new Set<string>()
+  const queue: BoardLink[] = logicals.filter((link) => link.id === startId)
+  while (queue.length > 0) {
+    const link = queue.shift() as BoardLink
+    if (visited.has(link.id)) continue
+    visited.add(link.id)
+    for (const end of [link.from, link.to]) {
+      for (const next of byEnd.get(endEntity(end)) ?? []) {
+        if (!visited.has(next.id)) queue.push(next)
+      }
+    }
+  }
+  return logicals.filter((link) => visited.has(link.id)).map((link) => link.id)
 }

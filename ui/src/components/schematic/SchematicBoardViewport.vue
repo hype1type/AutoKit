@@ -42,6 +42,7 @@ const props = defineProps<{
   activeWireIds: string[]
   tracedSpliceKeys: string[]
   tracedWireIds: Set<string>
+  tracedLogicalIds: Set<string>
   issueWireIds: Set<string>
   focusWireIds: Set<string>
   focusNodeIds: Set<string>
@@ -54,6 +55,7 @@ const emit = defineEmits<{
   (e: 'pick', sel: BoardSelection): void
   (e: 'focus-net', id: string): void
   (e: 'pick-wire', id: string): void
+  (e: 'pick-logical', id: string): void
   (e: 'pick-pin', key: string, pin: string): void
   (e: 'select-node', key: string, event: MouseEvent): void
   (e: 'start-node-drag', event: PointerEvent, key: string): void
@@ -69,9 +71,36 @@ function edgeColor(wireId: string): string {
 }
 
 function edgeDimmed(kind: string, wireId: string): boolean {
-  if (!props.hasActiveNet) return false
-  if (kind !== 'wire') return true
-  return !props.focusWireIds.has(wireId)
+  if (props.hasActiveNet) {
+    if (kind !== 'wire') return true
+    return !props.focusWireIds.has(wireId)
+  }
+  if (props.selection?.kind === 'logical') {
+    // 逻辑导线点选后只高亮追踪到的那条逻辑链，其它逻辑线置淡。
+    if (kind !== 'logical') return false
+    return !props.tracedLogicalIds.has(wireId)
+  }
+  // 追踪物理导线时逻辑线保留但置淡，避免抢主通路。
+  if (props.selectedWireId && kind === 'logical') return true
+  return false
+}
+
+function isEdgeSelected(edge: RenderedBoardEdge): boolean {
+  if (props.exporting) return false
+  if (edge.kind === 'wire') return props.selection?.kind === 'wire' && props.selection.id === edge.wireId
+  if (edge.kind === 'logical') return props.selection?.kind === 'logical' && props.selection.id === edge.wireId
+  return false
+}
+
+function isEdgeFocused(edge: RenderedBoardEdge): boolean {
+  if (edge.kind === 'wire') return props.focusWireIds.has(edge.wireId) || props.tracedWireIds.has(edge.wireId)
+  if (edge.kind === 'logical') return props.tracedLogicalIds.has(edge.wireId)
+  return false
+}
+
+function pickEdge(edge: RenderedBoardEdge, id: string): void {
+  if (edge.kind === 'logical') emit('pick-logical', id)
+  else emit('pick-wire', id)
 }
 
 function nodeOpacity(key: string): number {
@@ -170,11 +199,12 @@ function isNodeSelected(key: string): boolean {
         :edge="edge"
         :color="edge.kind === 'wire' ? edgeColor(edge.wireId) : ''"
         :label-visible="true"
-        :selected="!exporting && selection?.kind === 'wire' && selection.id === edge.wireId"
-        :focused="edge.kind === 'wire' && (focusWireIds.has(edge.wireId) || tracedWireIds.has(edge.wireId))"
+        :selected="isEdgeSelected(edge)"
+        :focused="isEdgeFocused(edge)"
         :dimmed="edgeDimmed(edge.kind, edge.wireId)"
         :issue="edge.kind === 'wire' && issueWireIds.has(edge.wireId)"
         :palette="palette"
+        @pick="pickEdge(edge, $event)"
       />
       <!-- 导线本体：只画可点击的线，标签统一放到最上层 -->
       <SchematicBoardEdge
@@ -184,12 +214,12 @@ function isNodeSelected(key: string): boolean {
         :edge="edge"
         :color="edge.kind === 'wire' ? edgeColor(edge.wireId) : ''"
         :label-visible="true"
-        :selected="!exporting && selection?.kind === 'wire' && selection.id === edge.wireId"
-        :focused="edge.kind === 'wire' && (focusWireIds.has(edge.wireId) || tracedWireIds.has(edge.wireId))"
+        :selected="isEdgeSelected(edge)"
+        :focused="isEdgeFocused(edge)"
         :dimmed="edgeDimmed(edge.kind, edge.wireId)"
         :issue="edge.kind === 'wire' && issueWireIds.has(edge.wireId)"
         :palette="palette"
-        @pick="emit('pick-wire', $event)"
+        @pick="pickEdge(edge, $event)"
       />
 
       <!-- 元件符号 -->
@@ -228,11 +258,12 @@ function isNodeSelected(key: string): boolean {
         :edge="edge"
         :color="edge.kind === 'wire' ? edgeColor(edge.wireId) : ''"
         :label-visible="true"
-        :selected="!exporting && selection?.kind === 'wire' && selection.id === edge.wireId"
-        :focused="edge.kind === 'wire' && (focusWireIds.has(edge.wireId) || tracedWireIds.has(edge.wireId))"
+        :selected="isEdgeSelected(edge)"
+        :focused="isEdgeFocused(edge)"
         :dimmed="edgeDimmed(edge.kind, edge.wireId)"
         :issue="edge.kind === 'wire' && issueWireIds.has(edge.wireId)"
         :palette="palette"
+        @pick="pickEdge(edge, $event)"
       />
 
       <text

@@ -23,6 +23,8 @@ const props = defineProps<{
   segments: TreeSegmentRow[]
   connectors: ConnectorRow[]
   busy?: boolean
+  /** 当前在主视图选中的节点；新建时默认挂到它下面，而不是永远选第一个候选。 */
+  preferredParentId?: string
 }>()
 
 const emit = defineEmits<{
@@ -63,8 +65,13 @@ const canParent = computed(() => parentChoices.value.length > 0)
 const canSegment = computed(() => segmentChoices.value.length > 0)
 
 watch(
-  parentChoices,
-  (choices) => {
+  [parentChoices, () => props.preferredParentId],
+  ([choices, preferred]) => {
+    // 当前选中的节点在候选里时优先跟随它；没选中或已失效时保留手选值，再退回第一个候选。
+    if (preferred && choices.some((item) => item.value === preferred)) {
+      parentId.value = preferred
+      return
+    }
     if (!choices.some((item) => item.value === parentId.value)) {
       parentId.value = choices[0]?.value ?? ''
     }

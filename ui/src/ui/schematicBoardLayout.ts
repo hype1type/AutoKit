@@ -160,7 +160,8 @@ export function buildBoardGeometry(
     inputs.push({
       key: `link:${item.id}`,
       kind: item.kind,
-      wireId: '',
+      // 逻辑导线把 link id 放进 wireId，画布点选 / 追踪沿用同一套边标识；电源/搭铁边不带。
+      wireId: item.kind === 'logical' ? item.id : '',
       from: item.from,
       to: item.to,
       no: '',
