@@ -50,8 +50,10 @@ import CoverageLeft from '../components/coverage/CoverageLeft.vue'
 import CoverageList from '../components/coverage/CoverageList.vue'
 import CoverageInspector from '../components/coverage/CoverageInspector.vue'
 import CheckFilesDrawer from '../components/coverage/CheckFilesDrawer.vue'
+import { isAndroidClient } from '../ui/platform'
 
 const app = useAppStore()
+const androidClient = isAndroidClient()
 const board = ref<CoverageBoard | null>(null)
 const loading = ref(false)
 const keyword = ref('')
@@ -365,6 +367,7 @@ onMounted(() => {
           :check="activeCheck"
           :picked="picked"
           :group-mode="groupMode"
+          :android="androidClient"
           @navigate="onNavigate"
           @pick="onPickCode"
           @dedupe="dedupe"
@@ -391,6 +394,7 @@ onMounted(() => {
           并成一组
         </button>
         <button
+          v-if="!androidClient"
           type="button"
           class="sbtn"
           :disabled="pickedCount === 0"
@@ -398,7 +402,13 @@ onMounted(() => {
         >
           各自独立
         </button>
-        <button type="button" class="sbtn" :disabled="pickedCount === 0" @click="groupAction('auto')">
+        <button
+          v-if="!androidClient"
+          type="button"
+          class="sbtn"
+          :disabled="pickedCount === 0"
+          @click="groupAction('auto')"
+        >
           恢复自动
         </button>
         <button

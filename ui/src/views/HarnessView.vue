@@ -822,7 +822,11 @@ onMounted(async () => {
   } catch {
     terminalSeries.value = []
   }
-  await applyNav()
+  const redirected = await applyNav()
+  // 安装端（平板）默认没有常驻线束清单：有数据就直接打开第一条，避免落在空态还要先点开清单。
+  if (tablet && !redirected && !draft.value && rows.value.length > 0) {
+    await open(rows.value[0].id)
+  }
 })
 
 /**
@@ -831,9 +835,9 @@ onMounted(async () => {
  * 意图由 `app.requestNav` 留下、这里取走。**没选中就跳过来等于没跳** ——
  * 人点的是某个接插件，落到第一条接插件上会以为数据错了。
  */
-async function applyNav(): Promise<void> {
+async function applyNav(): Promise<boolean> {
   const intent = app.consumeNav('harness')
-  if (!intent?.harnessId) return
+  if (!intent?.harnessId) return false
   const wants = intent.tab === 'connectors' ? 'pins' : (intent.tab ?? 'pins')
   if (wants === 'splices') {
     // 并接点已迁到节点模块；旧链接转过去，不在这里悄悄落空。
@@ -842,7 +846,7 @@ async function applyNav(): Promise<void> {
       harnessId: intent.harnessId,
       tab: 'splices'
     })
-    return
+    return true
   }
   if (isWireTab(wants)) {
     // 旧链接仍可能把导线分区指向线束页：转去「导线」模块，不在这里悄悄落空。
@@ -853,7 +857,7 @@ async function applyNav(): Promise<void> {
       tab: wants,
       wireId: intent.wireId
     })
-    return
+    return true
   }
   await open(intent.harnessId)
   const target = intent.connector
@@ -864,6 +868,7 @@ async function applyNav(): Promise<void> {
     tab.value = tabs.value.some((item) => item.id === wants) ? wants : 'pins'
     await loadPins()
   }
+  return false
 }
 
 // 已经在本页时再跳一次也要动（工具页没换，onMounted 不会再跑）

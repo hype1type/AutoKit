@@ -22,6 +22,7 @@ import { parseConnectors, type ParsedConnector } from '../api/connector'
 import ConnectorList from '../components/connector/ConnectorList.vue'
 import ConnectorDetail from '../components/connector/ConnectorDetail.vue'
 import { toastError, toastOk } from '../ui/feedback'
+import { isAndroidClient } from '../ui/platform'
 import {
   connectorRowsOf,
   countsOf,
@@ -30,6 +31,8 @@ import {
   summaryOf,
   type ConnectorFilter
 } from '../ui/connectorTable'
+
+const androidClient = isAndroidClient()
 
 interface RuleOption {
   id: string
@@ -193,7 +196,7 @@ onMounted(() => void run())
           <el-button :icon="MagicStick" @click="fillExample">示例</el-button>
           <el-button :icon="Delete" :disabled="!text && !results.length" @click="clear">清空</el-button>
           <span class="fill" />
-          <span class="tip">Ctrl+Enter</span>
+          <span v-if="!androidClient" class="tip">Ctrl+Enter</span>
         </div>
       </section>
 
