@@ -80,6 +80,10 @@ vi.mock('../src/api/harness', () => ({
   })),
   harnessPower: vi.fn(async () => ({ fuses: [], grounds: [], boxes: [] }))
 }))
+vi.mock('../src/api/schematic', () => ({
+  getHarnessBoardLayout: vi.fn(async () => null),
+  saveHarnessBoardLayout: vi.fn(async () => null)
+}))
 vi.mock('../src/api/uiExtra', () => ({
   uiExtraGet: vi.fn(async () => ({
     bundlePorts: [
@@ -87,7 +91,7 @@ vi.mock('../src/api/uiExtra', () => ({
       { id: 'port-c-1-2', connector: 'c-1', name: '右侧出线', side: 'right', offset: 20, links: [] }
     ]
   })),
-  uiExtraSet: vi.fn()
+  uiExtraSet: vi.fn(async () => undefined)
 }))
 vi.mock('../src/ui/harnessBoard/schematicDocument', () => ({
   renderHarnessSchematicSvg: renderMock

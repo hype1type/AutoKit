@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { DeviceRow, HarnessDoc, PowerDoc, WireDoc } from '../src/api/harness'
 import { buildBoardModel } from '../src/ui/schematicBoard'
+import { autoBoardLayout, buildBoardGeometry } from '../src/ui/schematicBoardLayout'
 
 const pin = (no: string, over: Record<string, unknown> = {}) => ({
   no, state: '已用', signal: '', code: '', desc: '', descSrc: '', kind: '信号', dir: '',
@@ -168,5 +169,76 @@ describe('A3 原理图搭铁点器件绑定', () => {
     expect(edge?.to.nodeKey).toBe('ground:gp-1')
     expect(board.issues.some((issue) => issue.id === 'logical:lw-g:endpoint')).toBe(false)
     expect(board.issues.some((issue) => issue.id === 'func:d-g:port:GND')).toBe(false)
+  })
+})
+
+describe('A3 无接插件独立器件', () => {
+  it('没有接插件时，绑定功能的器件直接上板，显式逻辑导线可画且不报端点悬空', () => {
+    const harness: HarnessDoc = {
+      id: 'h-dev', code: 'HX-DEV', name: '无插头逻辑', remark: '', drawings: [],
+      progress: { connectors: 0, missingPins: 0, pinsWithoutSignal: 0, blankPins: 0, reservedPins: 0 },
+      connectors: [], pins: []
+    }
+    const wires: WireDoc = {
+      wires: [], splices: [], stats: { total: 0, noWire: 0, noLength: 0, noLengthSrc: 0, dangling: 0, duplicateNo: 0 }, history: []
+    }
+    const power: PowerDoc = {
+      fuses: [], grounds: [], boxes: [], barePower: [], bareGround: [], problems: [], notes: [], unreadable: []
+    }
+    const devices: DeviceRow[] = [
+      {
+        id: 'd-src', tag: 'BAT1', name: '蓄电池', category: '电源', systemTag: '', location: '', coord: '', remark: '',
+        functional: { kind: 'source', ports: [{ id: 'B+', name: '正极', role: 'supply' }], links: [], positions: [] }
+      },
+      {
+        id: 'd-load', tag: 'M1', name: '起动机', category: '电机', systemTag: '', location: '', coord: '', remark: '',
+        functional: { kind: 'load', ports: [{ id: 'PWR', name: '供电', role: 'supply' }], links: [], positions: [] }
+      }
+    ]
+    const logicalWires = [
+      { id: 'lw-dev', code: 'LW1', fromDevice: 'd-src', fromPort: 'B+', toDevice: 'd-load', toPort: 'PWR', remark: '' }
+    ]
+    const board = buildBoardModel({ harness, wires, power, devices, logicalWires })
+    expect(board.nodes.some((node) => node.key === 'device:d-src' && node.kind === 'device')).toBe(true)
+    expect(board.nodes.some((node) => node.key === 'device:d-load' && node.kind === 'device')).toBe(true)
+    const edge = board.links.find((link) => link.id === 'logical:lw-dev')
+    expect(edge?.from).toEqual({ nodeKey: 'device:d-src', pin: 'B+' })
+    expect(edge?.to).toEqual({ nodeKey: 'device:d-load', pin: 'PWR' })
+    expect(board.issues.some((issue) => issue.id === 'logical:lw-dev:endpoint')).toBe(false)
+    for (const view of ['sheet', 'blocks', 'lanes'] as const) {
+      const positions = autoBoardLayout(board, view)
+      const geometry = buildBoardGeometry(board, positions, view)
+      const edge = geometry.wires.find((item) => item.key === 'link:logical:lw-dev')
+      expect(edge, `${view} 应画出逻辑导线`).toBeTruthy()
+      expect(edge!.points.every((pt) => Number.isFinite(pt.x) && Number.isFinite(pt.y))).toBe(true)
+    }
+  })
+
+  it('另一端口器件缺失时，端点提示可定位到已上板的独立器件', () => {
+    const harness: HarnessDoc = {
+      id: 'h-host', code: 'HX-HOST', name: '挂接插件器件', remark: '', drawings: [],
+      progress: { connectors: 0, missingPins: 0, pinsWithoutSignal: 0, blankPins: 0, reservedPins: 0 },
+      connectors: [],
+      pins: []
+    }
+    const wires: WireDoc = {
+      wires: [], splices: [], stats: { total: 0, noWire: 0, noLength: 0, noLengthSrc: 0, dangling: 0, duplicateNo: 0 }, history: []
+    }
+    const power: PowerDoc = {
+      fuses: [], grounds: [], boxes: [], barePower: [], bareGround: [], problems: [], notes: [], unreadable: []
+    }
+    const devices: DeviceRow[] = [
+      {
+        id: 'd-src', tag: 'BAT1', name: '蓄电池', category: '电源', systemTag: '', location: '', coord: '', remark: '',
+        functional: { kind: 'source', ports: [{ id: 'B+', name: '正极', role: 'supply' }], links: [], positions: [] }
+      }
+    ]
+    const logicalWires = [
+      { id: 'lw-orphan', code: 'LW9', fromDevice: 'd-src', fromPort: 'B+', toDevice: 'd-gone', toPort: 'X', remark: '' }
+    ]
+    const board = buildBoardModel({ harness, wires, power, devices, logicalWires })
+    expect(board.nodes.some((node) => node.key === 'device:d-src')).toBe(true)
+    const issue = board.issues.find((item) => item.id === 'logical:lw-orphan:endpoint')
+    expect(issue?.target).toBe('device:d-src')
   })
 })

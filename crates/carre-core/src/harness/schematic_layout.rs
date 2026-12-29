@@ -50,12 +50,22 @@ fn clean_view(value: Option<&Value>) -> Map<String, Value> {
     out
 }
 
+/// 线束图版面（坐标 / 并接锚点 / 出线方向 / 出线口）与 A3 版面同库存放，
+/// 读 A3 版面时原样带出，写 A3 版面时由 `db::save_layout` 保留旧值。
+fn clean_harness_board(value: Option<&Value>) -> Option<Value> {
+    value.filter(|item| item.is_object()).cloned()
+}
+
 pub(crate) fn normalize(value: &Value) -> Value {
-    json!({
+    let mut doc = json!({
         "sheet": clean_view(value.get("sheet")),
         "blocks": clean_view(value.get("blocks")),
         "lanes": clean_view(value.get("lanes")),
-    })
+    });
+    if let Some(board) = clean_harness_board(value.get("harnessBoard")) {
+        doc["harnessBoard"] = board;
+    }
+    doc
 }
 
 /// 读一条线束的原理图版面；没有文件 / 读坏了都给空版面。
@@ -84,4 +94,33 @@ pub fn save_schematic_layout(
     require_project(project)?;
     let _ = load_in(project, harness_id)?;
     return db::save_layout(project, harness_id, layout);
+}
+
+
+/// 读线束图版面（与 A3 版面同一条 `harness_layout` 记录里的 `harnessBoard` 字段）。
+pub fn load_harness_board_layout(project: &str, harness_id: &str) -> Value {
+    load_schematic_layout(project, harness_id)
+        .get("harnessBoard")
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+/// 写线束图版面；传 `null` / 非对象表示清空。A3 的三份视图坐标原样保留。
+pub fn save_harness_board_layout(
+    project: &str,
+    harness_id: &str,
+    layout: &Value,
+) -> Result<Value, String> {
+    require_project(project)?;
+    let _ = load_in(project, harness_id)?;
+    let mut doc = load_schematic_layout(project, harness_id);
+    if layout.is_object() {
+        doc["harnessBoard"] = layout.clone();
+    } else if let Some(obj) = doc.as_object_mut() {
+        obj.remove("harnessBoard");
+    }
+    let doc = normalize(&doc);
+    // 直接覆盖整份文档：清空时就是真的把 harnessBoard 去掉，不能被 save_layout 的旧值合并又补回来。
+    db::write_layout_doc(project, harness_id, &doc)?;
+    Ok(doc.get("harnessBoard").cloned().unwrap_or(Value::Null))
 }

@@ -118,6 +118,7 @@ const kindCounts = computed(() => {
   return {
     fuse: by('fuse'),
     connector: by('connector'),
+    device: by('device'),
     splice: by('splice'),
     ground: by('ground')
   }
@@ -129,7 +130,7 @@ const overviewTitle = computed(() => {
 })
 const overviewTip = computed(() => {
   if (props.view === 'sheet') {
-    return '传统电气原理图：左侧电源与保护、主接插件，中间并接分配，右侧负载。拖动元件调整版面，保存后单独存图纸坐标。'
+    return '传统电气原理图：左侧电源与保护、主接插件，中间并接分配与独立器件，右侧负载。没有接插件的器件也会以器件卡片上板，显式逻辑导线可直接看到。拖动元件调整版面，保存后单独存图纸坐标。'
   }
   if (props.view === 'blocks') {
     return 'A3 图纸的四区模块布局预设：按电源保护 / 主接插件 / 并接分配 / 负载分区。卡片直接显示孔位对应线号，拖动只改四区模块版面坐标。'
@@ -235,7 +236,7 @@ const overviewTip = computed(() => {
       <!-- 选中元件 -->
       <section v-else-if="selectedNode" class="card inspector-card" data-card="node">
         <div class="card-kicker">
-          {{ selectedNode.kind === 'connector' ? '接插件' : selectedNode.kind === 'fuse' ? '保险丝' : selectedNode.kind === 'splice' ? '并接点' : '接地点' }}
+          {{ selectedNode.kind === 'connector' ? '接插件' : selectedNode.kind === 'device' ? '器件' : selectedNode.kind === 'fuse' ? '保险丝' : selectedNode.kind === 'splice' ? '并接点' : '接地点' }}
         </div>
         <div class="card-title-row">
           <strong class="mono">{{ selectedNode.code }}</strong>
@@ -266,6 +267,21 @@ const overviewTip = computed(() => {
             @click="emit('navigate', { tab: 'connectors', connectorId: selectedNode.id, wireId: '' })"
           >去接插件属性修改</button>
         </template>
+        <template v-else-if="selectedNode.kind === 'device'">
+          <div class="sub-title">功能端口 · {{ selectedNode.rows.filter((r) => r.pin).length }}</div>
+          <div class="pin-table">
+            <div
+              v-for="row in selectedNode.rows.filter((r) => r.pin)"
+              :key="row.pin"
+              class="pin-row"
+            >
+              <span class="pin-no mono">{{ row.pin }}</span>
+              <span class="pin-signal">{{ row.signal || '—' }}</span>
+              <span class="pin-desc">{{ row.bind ? `绑 ${row.bind}` : row.desc || '—' }}</span>
+            </div>
+          </div>
+          <p v-if="selectedNode.rows.every((r) => !r.pin)" class="node-detail">这个器件还没定义功能端口</p>
+        </template>
         <template v-else-if="selectedNode.kind === 'splice'">
           <div class="sub-title">经过这个并接点的导线</div>
           <div class="chip-row">
@@ -294,6 +310,12 @@ const overviewTip = computed(() => {
           class="ghost-btn"
           @click="emit('pick', { kind: 'wire', id: selectedIssue.target })"
         >定位到导线</button>
+        <button
+          v-else-if="selectedIssue.targetKind === 'node' && nodeMap.has(selectedIssue.target)"
+          type="button"
+          class="ghost-btn"
+          @click="emit('pick', { kind: 'node', key: selectedIssue.target })"
+        >定位到元件</button>
       </section>
 
       <!-- 未选中：概览（A3 图纸视图展示图纸信息与数量，泳道视图展示统计） -->
@@ -312,6 +334,7 @@ const overviewTip = computed(() => {
           <div class="sheet-types">
             <span>保险丝 {{ kindCounts.fuse }}</span>
             <span>接插件 {{ kindCounts.connector }}</span>
+            <span>器件 {{ kindCounts.device }}</span>
             <span>并接点 {{ kindCounts.splice }}</span>
             <span>接地点 {{ kindCounts.ground }}</span>
           </div>

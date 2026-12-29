@@ -251,6 +251,63 @@ fn derive_copies_data_and_renumbers_ids_and_mates() {
 }
 
 #[test]
+fn derive_copies_harness_board_and_schematic_layout_together() {
+    let _guard = root("derive-layout");
+    let src = create_project("P01", "A", "").expect("建源项目");
+    let c1 = create(&src.id, "HX-0101", "布局线束").expect("建线束");
+    let layout = crate::harness::schematic_layout::save_schematic_layout(
+        &src.id,
+        &c1.id,
+        &serde_json::json!({ "sheet": { "conn:c-1": { "x": 12, "y": 34 } } }),
+    )
+    .expect("存 A3 版面");
+    assert_eq!(layout["sheet"]["conn:c-1"]["x"], 12.0);
+    let board = crate::harness::schematic_layout::save_harness_board_layout(
+        &src.id,
+        &c1.id,
+        &serde_json::json!({ "positions": { "conn:c-1": { "x": 56, "y": 78 } }, "exits": { "conn:c-1": "right" } }),
+    )
+    .expect("存线束图版面");
+    assert_eq!(board["exits"]["conn:c-1"], "right");
+    // 再保存一次 A3 版面，不能把同记录里的线束图版面冲掉。
+    crate::harness::schematic_layout::save_schematic_layout(
+        &src.id,
+        &c1.id,
+        &serde_json::json!({ "sheet": { "conn:c-1": { "x": 90, "y": 91 } } }),
+    )
+    .expect("再存 A3 版面");
+    let kept = crate::harness::schematic_layout::load_harness_board_layout(&src.id, &c1.id);
+    assert_eq!(kept["positions"]["conn:c-1"]["x"], 56.0);
+
+    // 清空线束图版面时，A3 版面保留、harnessBoard 真正消失。
+    let cleared = crate::harness::schematic_layout::save_harness_board_layout(
+        &src.id,
+        &c1.id,
+        &serde_json::Value::Null,
+    )
+    .expect("清空线束图版面");
+    assert!(cleared.is_null(), "清空后应返回 null，实际 {cleared}");
+    let after_clear = crate::harness::schematic_layout::load_schematic_layout(&src.id, &c1.id);
+    assert!(after_clear.get("harnessBoard").is_none(), "清空后不应残留 harnessBoard");
+    assert_eq!(after_clear["sheet"]["conn:c-1"]["x"], 90.0, "清空线束图版面不能动 A3 版面");
+
+    // 再写回线束图版面后派生，验证同记录随项目一起复制。
+    crate::harness::schematic_layout::save_harness_board_layout(
+        &src.id,
+        &c1.id,
+        &serde_json::json!({ "positions": { "conn:c-1": { "x": 56, "y": 78 } }, "exits": { "conn:c-1": "right" } }),
+    )
+    .expect("重存线束图版面");
+
+    let (copy, _) = derive_project(&src.id, "P02", "A 改款").expect("派生");
+    let head = load_index(&copy.id).into_iter().next().expect("派生线束");
+    let copied = crate::harness::schematic_layout::load_schematic_layout(&copy.id, &head.id);
+    assert_eq!(copied["sheet"]["conn:c-1"]["x"], 90.0);
+    assert_eq!(copied["harnessBoard"]["positions"]["conn:c-1"]["x"], 56.0);
+    assert_eq!(copied["harnessBoard"]["exits"]["conn:c-1"], "right");
+}
+
+#[test]
 fn derive_skips_trash() {
     let _guard = root("derive-trash");
     let src = create_project("P01", "A", "").expect("建源项目");

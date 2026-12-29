@@ -145,6 +145,8 @@ export interface SchematicBoardLayout {
   sheet: Record<string, SchematicBoardPoint>
   blocks: Record<string, SchematicBoardPoint>
   lanes: Record<string, SchematicBoardPoint>
+  /** 与 A3 版面同记录保存的线束图版面（后端原样保留，前端一般不直接读）。 */
+  harnessBoard?: unknown
 }
 
 /** 读一条线束的原理图版面（没有文件时返回空版面）。 */
@@ -154,3 +156,11 @@ export const harnessSchematicLayout = (harnessId: string) =>
 /** 保存原理图版面；返回后端清洗后的版面（非法坐标会被丢掉）。 */
 export const saveSchematicLayout = (harnessId: string, layout: SchematicBoardLayout) =>
   harnessCall<SchematicBoardLayout>('harness_save_schematic_layout', { harnessId, layout })
+
+/** 读线束图版面（与 A3 版面同存于 harness_layout，随项目派生 / 导出 / 删除自动迁移）。 */
+export const getHarnessBoardLayout = (harnessId: string) =>
+  harnessCall<unknown>('harness_get_board_layout', { harnessId })
+
+/** 保存线束图版面；传 null 清空。 */
+export const saveHarnessBoardLayout = (harnessId: string, layout: unknown) =>
+  harnessCall<unknown>('harness_save_board_layout', { harnessId, layout })

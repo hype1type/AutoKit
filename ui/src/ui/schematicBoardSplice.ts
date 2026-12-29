@@ -231,7 +231,7 @@ function endpointAnchorY(
   pos: { x: number; y: number },
   pin: string | undefined
 ): number {
-  if (node.kind === 'connector') {
+  if (node.kind === 'connector' || node.kind === 'device') {
     const idx = Math.max(0, node.rows.findIndex((row) => row.pin === pin))
     return pos.y + BOARD_HEADER_H + idx * BOARD_ROW_H + BOARD_ROW_H / 2
   }

@@ -89,3 +89,32 @@ pub fn harness_save_schematic_layout(
     harness::save_schematic_layout(project.trim(), harness_id.trim(), &layout)
         .map_err(invalid_owned)
 }
+
+/// 读线束图版面（与 A3 原理图版面同记录，存于 `harness_layout.harnessBoard`）。
+pub fn harness_board_layout(project: &str, harness_id: &str) -> CmdResult<Value> {
+    Ok(harness::load_harness_board_layout(
+        project.trim(),
+        harness_id.trim(),
+    ))
+}
+
+#[tauri::command]
+pub fn harness_get_board_layout(
+    _state: State<'_, AppState>,
+    project: String,
+    harness_id: String,
+) -> CmdResult<Value> {
+    harness_board_layout(&project, &harness_id)
+}
+
+/// 保存线束图版面；传 null 清空。返回清洗后的版面。
+#[tauri::command]
+pub fn harness_save_board_layout(
+    _state: State<'_, AppState>,
+    project: String,
+    harness_id: String,
+    layout: Value,
+) -> CmdResult<Value> {
+    harness::save_harness_board_layout(project.trim(), harness_id.trim(), &layout)
+        .map_err(invalid_owned)
+}

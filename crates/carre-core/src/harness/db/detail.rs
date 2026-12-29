@@ -364,16 +364,30 @@ pub(crate) fn save_layout(
     harness_id: &str,
     layout: &Value,
 ) -> Result<Value, String> {
-    let doc = crate::harness::schematic_layout::normalize(layout);
+    let mut doc = crate::harness::schematic_layout::normalize(layout);
+    // 只写 A3 坐标时不要冲掉同记录里的线束图版面（反之亦然）。
+    if doc.get("harnessBoard").is_none() {
+        if let Some(board) = load_layout(project, harness_id)
+            .and_then(|old| old.get("harnessBoard").cloned())
+            .filter(|item| item.is_object())
+        {
+            doc["harnessBoard"] = board;
+        }
+    }
+    write_layout_doc(project, harness_id, &doc)?;
+    Ok(doc)
+}
+
+/// 直接覆盖整份版面文档（不做字段合并，调用方负责保留需要的字段）。
+pub(crate) fn write_layout_doc(project: &str, harness_id: &str, doc: &Value) -> Result<(), String> {
+    let _ = project;
     crate::db::with_conn(|conn| {
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|e| crate::db::db_err("开始保存原理图版面事务失败", e))?;
-        save_layout_value_conn(&tx, harness_id, &doc)?;
+        save_layout_value_conn(&tx, harness_id, doc)?;
         tx.commit()
             .map_err(|e| crate::db::db_err("提交原理图版面失败", e))?;
         Ok(())
-    })?;
-    let _ = project;
-    Ok(doc)
+    })
 }

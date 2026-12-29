@@ -211,3 +211,10 @@
 - **物理页签搬迁**：原线束清单里的导线表、并接点、线组编辑区搬入「导线 → 物理导线」，顶部先选线束，再分导线 / 并接点 / 线组子页；保留草稿、历史恢复、撤销重做、完成度回跳与整束历史恢复。线束清单页头保留只读导线统计，新增「管理导线」入口带 `harnessId` 跳到新模块；旧导航意图中的 `wires/splices/groups` 也自动转到新模块。
 - **显式逻辑导线页签**：新增 `components/wires/LogicalWirePanel.vue` + `LogicalWireCard.vue` 与纯规则 `ui/logicalWires.ts`，支持加载器件与逻辑导线、单行编号 / 起止器件端口 / 备注编辑、逐行校验提示（与后端 `logical_wire_problems` 同口径）、关键字 / 按器件 / 只看异常筛选、删除确认、放弃修改与脏状态保护；器件页、电源接地页、原理图视图的入口统一改为跳到本模块（器件页带当前器件过滤），旧 `LogicalWireDialog.vue` 移除。
 - **测试与验证**：新增 `logicalWires.test.ts`（纯规则）与 `wireModule.test.ts`（逻辑页加载 / 保存失败与成功 / 筛选 / 跳转、导线模块按意图切换页签与线束加载、空态引导），并同步 `registryLayout` / `fontSize` / `deviceView` / `powerView` / `schematicView` / `harnessTabs` / `androidUiGuard` 测试；相关 11 个文件 82 项通过，`vue-tsc --noEmit` 通过。
+
+
+## 原理图画板质量修复（`fix/schematic-board-quality`）
+
+- **统一画板节点模型**：`BoardNodeKind` 增加 `device` 独立器件节点；没有挂载接插件的器件（电源 / 开关 / 继电器 / 配电盒 / 负载等）按功能端口生成带端口行的器件卡片直接上板，挂了接插件的器件仍由接插件承载避免重复。`buildBoardModel` 从未画接插件出发也会把显式逻辑导线两端器件及其上游来源 / 配电盒纳入版面；`logicalEnd` 对独立器件端口落点，保险丝上游 supply 边可直接从独立器件拉出；校核问题 target 指向真实节点（含 `device:<id>`），检查器可「定位到元件」。自动布局（图纸 / 四区模块 / 泳道）、走线锚点、目录分组、搜索、检查器、小地图与网络表同步支持 `device`。
+- **版面存储统一**：线束图版面（坐标 / 并接锚点 / 出线方向 / 出线口）从 `ui_extra` 迁入 `harness_layout.layout_json` 的 `harnessBoard` 字段，与 A3 图纸 / 泳道版面同一记录；新增 `harness_get_board_layout` / `harness_save_board_layout` 命令，保存 A3 或线束图版面互不覆盖；派生项目、导入导出、删除自动跟随，老 `ui_extra` 键首次读到自动迁入并清理。
+- **共享拓扑口径**：新增 `ui/src/ui/schematicTopology.ts` 统一 `devicePortKey` / `parseDevicePortKey` / `logicalWirePortKeys` / `logicalWireDeviceIds`，电气连通模型与 A3 画板共用。

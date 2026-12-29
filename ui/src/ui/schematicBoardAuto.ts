@@ -17,7 +17,7 @@ export const BLOCK_ZONE_X = { power: 24, main: 334, splice: 650, load: 930 } as 
 export const BLOCK_ZONE_W = { power: 294, main: 300, splice: 264 } as const
 export const BLOCK_NODE_X = { power: 68, main: 366, splice: 724, load: 966 } as const
 
-const KIND_ORDER: Record<string, number> = { fuse: 0, connector: 1, splice: 2, ground: 3 }
+const KIND_ORDER: Record<string, number> = { fuse: 0, connector: 1, device: 2, splice: 3, ground: 4 }
 
 function buildAdjacency(model: BoardModel): Map<string, Set<string>> {
   const adj = new Map<string, Set<string>>()
@@ -93,6 +93,7 @@ interface Classified {
   grounds: BoardNode[]
   mains: BoardNode[]
   loads: BoardNode[]
+  devices: BoardNode[]
   splices: BoardNode[]
 }
 
@@ -101,6 +102,7 @@ function classifyNodes(model: BoardModel, adj: Map<string, Set<string>>): Classi
   const fuses = model.nodes.filter((node) => node.kind === 'fuse')
   const grounds = model.nodes.filter((node) => node.kind === 'ground')
   const splices = model.nodes.filter((node) => node.kind === 'splice').sort((a, b) => a.code.localeCompare(b.code))
+  const devices = model.nodes.filter((node) => node.kind === 'device').sort((a, b) => a.code.localeCompare(b.code))
   const connectors = model.nodes
     .filter((node) => node.kind === 'connector')
     .sort((a, b) => a.code.localeCompare(b.code))
@@ -120,15 +122,16 @@ function classifyNodes(model: BoardModel, adj: Map<string, Set<string>>): Classi
   const mainKeys = new Set(mains.map((node) => node.key))
   const loads = connectors.filter((node) => !mainKeys.has(node.key))
 
-  return { fuses, grounds, mains, loads, splices }
+  return { fuses, grounds, mains, loads, devices, splices }
 }
 
 function sheetColumns(model: BoardModel, adj: Map<string, Set<string>>): { list: BoardNode[]; gap: number }[] {
-  const { fuses, grounds, mains, loads, splices } = classifyNodes(model, adj)
+  const { fuses, grounds, mains, loads, devices, splices } = classifyNodes(model, adj)
   const columns = [
     { list: [...fuses, ...grounds], gap: 26 },
     { list: mains, gap: 34 },
     { list: splices, gap: 34 },
+    { list: devices, gap: 28 },
     { list: loads, gap: 28 }
   ].filter((col) => col.list.length > 0)
   sortLayersByBarycenter(columns.map((col) => col.list), adj)
@@ -149,8 +152,8 @@ function sheetLayout(model: BoardModel, adj: Map<string, Set<string>>): BoardPos
 
 function blocksLayout(model: BoardModel, adj: Map<string, Set<string>>): BoardPositions {
   const out: BoardPositions = {}
-  const { fuses, grounds, mains, loads, splices } = classifyNodes(model, adj)
-  const layers = [[...fuses, ...grounds], mains, splices, loads]
+  const { fuses, grounds, mains, loads, devices, splices } = classifyNodes(model, adj)
+  const layers = [[...fuses, ...grounds], mains, splices, [...loads, ...devices]]
   sortLayersByBarycenter(layers, adj)
   const [power, main, splice, load] = layers
   placeColumn(power, BLOCK_NODE_X.power, 112, 28, out)
@@ -166,7 +169,7 @@ function lanesLayout(model: BoardModel, adj: Map<string, Set<string>>): BoardPos
   const nodes = [...model.nodes].sort(
     (a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.code.localeCompare(b.code)
   )
-  const networkNodes = nodes.filter((node) => node.kind === 'connector' || node.kind === 'splice')
+  const networkNodes = nodes.filter((node) => node.kind === 'connector' || node.kind === 'device' || node.kind === 'splice')
   const fuses = nodes.filter((node) => node.kind === 'fuse')
   const grounds = nodes.filter((node) => node.kind === 'ground')
 
@@ -200,7 +203,7 @@ function lanesLayout(model: BoardModel, adj: Map<string, Set<string>>): BoardPos
   const powerSeeds = [...fuses, ...grounds].map((node) => node.key)
   let maxLevel = powerSeeds.length > 0 ? bfs(powerSeeds, 0) : -1
   const seeds = networkNodes
-    .filter((node) => node.kind === 'connector')
+    .filter((node) => node.kind === 'connector' || node.kind === 'device')
     .sort((a, b) => degree(b) - degree(a) || a.code.localeCompare(b.code))
     .map((node) => node.key)
   for (const seed of seeds) if (!level.has(seed)) maxLevel = Math.max(maxLevel, bfs([seed], Math.max(0, maxLevel)))

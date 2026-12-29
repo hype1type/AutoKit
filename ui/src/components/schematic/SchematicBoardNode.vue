@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 原理图单个元件符号：接插件（带孔位行）/ 并接点 / 保险丝 / 搭铁。 */
+/** 原理图单个元件符号：接插件 / 独立器件（带端口行）/ 并接点 / 保险丝 / 搭铁。 */
 import { computed } from 'vue'
 
 import type { BoardNode } from '../../ui/schematicBoard'
@@ -38,7 +38,9 @@ const emit = defineEmits<{
   (e: 'pick-wire', id: string): void
 }>()
 
-const rowRows = computed(() => (props.node.kind === 'connector' ? props.node.rows : []))
+const rowRows = computed(() =>
+  props.node.kind === 'connector' || props.node.kind === 'device' ? props.node.rows : []
+)
 const headerSub = computed(() => {
   // AN-08：编号 + 名称必须同时在；名称没填就明确写「未填名称」，不许只留型号
   const name = props.node.name?.trim() || '（未填名称）'
@@ -61,10 +63,10 @@ const freeSummary = computed(() => {
 const hasFreeSummary = computed(() => freeSummary.value !== '')
 const deviceSymbol = computed<SymbolKind | null>(() => {
   const kind = props.node.symbol
-  return kind && kind !== 'connector' && props.node.kind === 'connector' ? kind : null
+  return kind && kind !== 'connector' && (props.node.kind === 'connector' || props.node.kind === 'device') ? kind : null
 })
 const hasDeviceSymbol = computed(
-  () => props.node.kind === 'connector' && (deviceSymbol.value !== null || !!props.node.symbolDef)
+  () => (props.node.kind === 'connector' || props.node.kind === 'device') && (deviceSymbol.value !== null || !!props.node.symbolDef)
 )
 const titleText = computed(() =>
   [
@@ -149,6 +151,13 @@ function bindText(port: string): string {
   return list && list.length ? list.join(' / ') : '未绑孔'
 }
 
+/** 接插件的孔位行点击选孔；独立器件的端口行不选孔，让点击冒泡去选中整张器件卡。 */
+function clickRow(pin: string, event: MouseEvent): void {
+  if (props.node.kind !== 'connector' || !pin) return
+  event.stopPropagation()
+  emit('pick-pin', props.node.key, pin)
+}
+
 function positionText(pos: { name?: string; closed?: [string, string][] }): string {
   const pairs = (pos.closed ?? []).map(([a, b]) => `${a}→${b}`).join(' ')
   return pairs || '断开'
@@ -182,8 +191,8 @@ function tagActive(id: string): boolean {
   <g :transform="`translate(${x} ${y})`" class="board-node" :class="{ locked }" :data-node="node.key">
     <title>{{ titleText }}</title>
 
-    <!-- 接插件：表头 + 孔位行 -->
-    <template v-if="node.kind === 'connector'">
+    <!-- 接插件 / 独立器件：表头 + 孔位（端口）行 -->
+    <template v-if="node.kind === 'connector' || node.kind === 'device'">
       <rect
         :width="node.width"
         :height="node.height"
@@ -237,7 +246,7 @@ function tagActive(id: string): boolean {
       >{{ freeSummary }}</text>
 
       <g v-for="(row, idx) in rowRows" :key="`${row.pin}:${idx}`">
-        <title>{{ row.pin ? `${row.pin} · ${row.signal || '未填'} · ${row.desc || '无功能说明'}` : '未接线' }}</title>
+        <title>{{ row.pin ? `${row.pin} · ${row.signal || '未填'} · ${row.desc || '无功能说明'}${row.bind ? ` · 绑定 ${row.bind}` : ''}` : '未接线' }}</title>
         <rect
           x="0"
           :y="BOARD_HEADER_H + idx * BOARD_ROW_H"
@@ -245,7 +254,7 @@ function tagActive(id: string): boolean {
           :height="BOARD_ROW_H"
           :fill="row.pin && selectedPin === row.pin ? palette.accentSoft : 'transparent'"
           class="row-hit"
-          @click.stop="row.pin && emit('pick-pin', node.key, row.pin)"
+          @click="clickRow(row.pin, $event)"
         />
         <template v-if="row.pin">
           <rect

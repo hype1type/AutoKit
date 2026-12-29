@@ -151,8 +151,8 @@ onBeforeUnmount(stopDrag)
           :width="item.width"
           :height="item.height"
           rx="1"
-          :fill="item.selected ? palette.accent : item.kind === 'connector' ? palette.accentSoft : palette.muted"
-          :opacity="item.kind === 'connector' ? 0.9 : 0.75"
+          :fill="item.selected ? palette.accent : item.kind === 'connector' || item.kind === 'device' ? palette.accentSoft : palette.muted"
+          :opacity="item.kind === 'connector' || item.kind === 'device' ? 0.9 : 0.75"
         />
         <rect
           :x="viewRect.x"

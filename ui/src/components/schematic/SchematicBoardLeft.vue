@@ -28,6 +28,7 @@ const query = ref('')
 const kindGroups = [
   { kind: 'fuse' as const, label: '电源 · 保护', icon: 'F' },
   { kind: 'connector' as const, label: '接插件', icon: 'C' },
+  { kind: 'device' as const, label: '独立器件', icon: 'D' },
   { kind: 'splice' as const, label: '并接点', icon: 'J' },
   { kind: 'ground' as const, label: '接地点', icon: 'G' }
 ]
@@ -36,7 +37,7 @@ const filteredNodes = computed(() => {
   const q = query.value.trim().toLowerCase()
   if (!q) return props.model.nodes
   return props.model.nodes.filter((node) => {
-    const pinText = node.rows.map((row) => `${row.pin} ${row.signal} ${row.desc}`).join(' ')
+    const pinText = node.rows.map((row) => `${row.pin} ${row.signal} ${row.desc} ${row.bind ?? ''}`).join(' ')
     return `${node.code} ${node.name} ${node.sub} ${node.detail} ${pinText}`.toLowerCase().includes(q)
   })
 })
@@ -132,6 +133,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
               <small>{{ node.sub || node.name || node.detail || '—' }}</small>
             </span>
             <span v-if="node.kind === 'connector'" class="item-extra">{{ node.rows.filter((r) => r.pin).length }} 孔</span>
+            <span v-else-if="node.kind === 'device'" class="item-extra">{{ node.rows.filter((r) => r.pin).length }} 端口</span>
           </button>
         </section>
         <p v-if="groups.length === 0" class="empty-hint">没有匹配的元件</p>
@@ -247,7 +249,8 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   color: var(--color-warning, #b26a00);
   background: var(--color-warning-soft, rgba(178, 106, 0, 0.15));
 }
-.kind-dot.connector {
+.kind-dot.connector,
+.kind-dot.device {
   color: var(--accent, #4a69bd);
   background: var(--color-accent-soft, rgba(74, 105, 189, 0.14));
 }

@@ -46,9 +46,11 @@ export function searchBoard(model: BoardModel, query: string, limit = 24): Board
   const hits: BoardSearchHit[] = []
 
   for (const node of model.nodes) {
-    const kindText = { connector: '接插件', splice: '并接点', fuse: '保险丝', ground: '搭铁点' }[node.kind] ?? node.kind
+    const kindText = { connector: '接插件', device: '器件', splice: '并接点', fuse: '保险丝', ground: '搭铁点' }[node.kind] ?? node.kind
     const primary = node.code || node.key
-    const haystack = [node.code, node.name, node.sub, node.detail, node.id, node.key, kindText, node.rating]
+    const portText =
+      node.kind === 'device' ? node.rows.map((row) => `${row.pin} ${row.signal} ${row.desc} ${row.bind ?? ''}`).join(' ') : ''
+    const haystack = [node.code, node.name, node.sub, node.detail, node.id, node.key, kindText, node.rating, portText]
       .filter(Boolean)
       .join(' ')
     const score = matchScore(query, tokens, primary, haystack)

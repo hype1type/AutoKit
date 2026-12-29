@@ -1,5 +1,5 @@
 /**
- * 原理图节点的出线锚点：接插件按孔位行高、并接点按总线柱四侧端口、保险丝与搭铁点按固定边。
+ * 原理图节点的出线锚点：接插件 / 独立器件按端口行高、并接点按总线柱四侧端口、保险丝与搭铁点按固定边。
  * 纯几何计算，供路由器使用。
  */
 import type { BoardNode } from './schematicBoard'
@@ -28,7 +28,7 @@ export function anchorFor(
   towardX: number,
   splicePort?: SplicePortAssignment
 ): Anchor {
-  if (node.kind === 'connector') {
+  if (node.kind === 'connector' || node.kind === 'device') {
     const idx = Math.max(0, node.rows.findIndex((row) => row.pin === pin))
     const y = pos.y + BOARD_HEADER_H + idx * BOARD_ROW_H + BOARD_ROW_H / 2
     const left = towardX < pos.x + node.width / 2

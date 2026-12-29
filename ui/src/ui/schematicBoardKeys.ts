@@ -10,6 +10,7 @@ export const BOARD_FUSE_W = 204
 export const BOARD_FUSE_H = 64
 export const BOARD_GROUND_W = 144
 export const BOARD_GROUND_H = 74
+export const BOARD_DEVICE_W = 236
 
 export function connectorHeight(rows: number, functionalHeight = 0): number {
   return BOARD_HEADER_H + Math.max(1, rows) * BOARD_ROW_H + functionalHeight + BOARD_CONN_PAD
@@ -26,4 +27,7 @@ export function fuseKey(id: string): string {
 }
 export function groundKey(id: string): string {
   return `ground:${id}`
+}
+export function deviceKey(id: string): string {
+  return `device:${id}`
 }
