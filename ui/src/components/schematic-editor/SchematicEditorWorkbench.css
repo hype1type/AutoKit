@@ -13,6 +13,12 @@
   inset: 0;
   z-index: 2400;
 }
+/* 安卓图纸页的一级顶栏（top 8 / 高 46）与二级视图胶囊（top 64 / 高约 40）是悬浮层：
+   非全屏时给编辑区顶部让出空间，避免最上面的工具栏按钮被压住点不到。 */
+html.is-android .ed-shell:not(.fullscreen) {
+  box-sizing: border-box;
+  padding-top: 112px;
+}
 .ed-bar {
   display: flex;
   align-items: center;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 原理图上的一条边：真实导线（可点选，显示线号）或供电 / 搭铁归属线（虚线）。 */
+/** 原理图上的一条边：真实导线 / 显式逻辑导线（均可点选追踪）或供电 / 搭铁归属线（仅展示）。 */
 import { computed } from 'vue'
 
 import type { RenderedBoardEdge } from '../../ui/schematicBoardLayout'
@@ -57,7 +57,10 @@ const issueY = computed(
   () => props.edge.labelPoint.y - (showLabel.value ? labelHeight.value / 2 + 5 : 0)
 )
 const showLabel = computed(() => props.edge.kind === 'logical' || (props.edge.kind === 'wire' && (props.labelVisible || active.value)))
-const interactive = computed(() => props.edge.kind === 'wire')
+const interactive = computed(() => props.edge.kind === 'wire' || props.edge.kind === 'logical')
+/** 逻辑导线标签浮在连线上方，点线或点线号都能选中追踪。 */
+const labelClickable = computed(() => props.edge.kind === 'logical')
+const showHalo = computed(() => props.edge.kind === 'wire' || (props.edge.kind === 'logical' && active.value))
 </script>
 
 <template>
@@ -69,7 +72,7 @@ const interactive = computed(() => props.edge.kind === 'wire')
     pointer-events="none"
   >
     <path
-      v-if="interactive"
+      v-if="showHalo"
       :d="edge.d"
       fill="none"
       :stroke="wireHalo(issue ? palette.error : kindColor, palette)"
@@ -107,9 +110,11 @@ const interactive = computed(() => props.edge.kind === 'wire')
   <g
     v-if="phase === 'label' || phase === 'main'"
     class="board-edge-label"
+    :class="{ interactive: labelClickable }"
     :data-edge="edge.key"
     :opacity="opacity"
-    pointer-events="none"
+    :pointer-events="labelClickable ? 'auto' : 'none'"
+    @click.stop="labelClickable && emit('pick', edge.wireId)"
   >
     <g v-if="showLabel">
       <rect
@@ -161,7 +166,8 @@ const interactive = computed(() => props.edge.kind === 'wire')
 text {
   user-select: none;
 }
-.interactive .edge-hit {
+.interactive .edge-hit,
+.board-edge-label.interactive {
   cursor: pointer;
 }
 .edge-line {

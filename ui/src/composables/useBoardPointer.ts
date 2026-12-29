@@ -28,6 +28,7 @@ export function useBoardPointer(options: {
   markBlankGesture: () => void
   applyDragPositions: (updates: Record<string, BoardPoint>) => void
   tracedWireIds: () => Set<string>
+  tracedLogicalIds: () => Set<string>
   isNetTable: () => boolean
   startPan: (event: PointerEvent) => void
 }) {
@@ -62,10 +63,15 @@ export function useBoardPointer(options: {
     const frozen = dragFrozenEdges.value
     const keys = dragKeySet.value
     const traced = options.tracedWireIds()
+    const tracedLogical = options.tracedLogicalIds()
     const routed = options.geometry().wires.map((edge) => {
-      // 选中线号时，整条追踪通路都要实时重算：即使拖的是路径中间/旁侧的接插件，
+      // 选中线号/逻辑导线时，整条追踪通路都要实时重算：即使拖的是路径中间/旁侧的接插件，
       // 也不能用拖动快照冻结，否则线会停在旧路径上直到松手。
-      const live = keys.has(edge.fromKey) || keys.has(edge.toKey) || traced.has(edge.wireId)
+      const live =
+        keys.has(edge.fromKey) ||
+        keys.has(edge.toKey) ||
+        traced.has(edge.wireId) ||
+        (edge.kind === 'logical' && tracedLogical.has(edge.wireId))
       if (!frozen || keys.size === 0 || live) return edge
       return frozen.get(edge.key) ?? edge
     })
@@ -105,8 +111,8 @@ export function useBoardPointer(options: {
       keys = options.selectedNodeKeys.value.includes(key) ? [...options.selectedNodeKeys.value] : [key]
     } else if (options.selectedNodeKeys.value.includes(key)) {
       keys = [...options.selectedNodeKeys.value]
-    } else if (options.selection.value?.kind === 'wire') {
-      // 选中线号后拖动接插件时保留线号追踪：只把被拖节点记入选择，不覆盖 wire 选中态，
+    } else if (options.selection.value?.kind === 'wire' || options.selection.value?.kind === 'logical') {
+      // 选中线号/逻辑导线后拖动接插件时保留追踪：只把被拖节点记入选择，不覆盖当前选中态，
       // 这样连接线不会在 pointerdown 时被 nodes 选择顶掉，路径随节点位置实时重算。
       options.selectedNodeKeys.value = [key]
       keys = [key]

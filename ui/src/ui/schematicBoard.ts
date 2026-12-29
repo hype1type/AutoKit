@@ -116,12 +116,27 @@ export interface BoardWire {
   remark: string
 }
 
+export interface BoardLinkLogical {
+  /** 显式逻辑导线 id（`lw-0001`）；旧数据缺失时退回显示编号。 */
+  wireId: string
+  code: string
+  remark: string
+  fromDevice: string
+  fromPort: string
+  toDevice: string
+  toPort: string
+  fromTag: string
+  toTag: string
+}
+
 export interface BoardLink {
   id: string
   kind: 'supply' | 'ground' | 'logical'
   from: BoardEnd
   to: BoardEnd
   label: string
+  /** 显式逻辑导线元数据；检查器详情 / 跳转编辑与端点标注使用。 */
+  logical?: BoardLinkLogical
 }
 
 export interface BoardNet {
@@ -801,7 +816,18 @@ export function buildBoardModel(input: BoardInput): BoardModel {
       kind: 'logical',
       from,
       to,
-      label: wire.remark ? `${code} · ${wire.remark}` : code
+      label: wire.remark ? `${code} · ${wire.remark}` : code,
+      logical: {
+        wireId: wire.id || code,
+        code,
+        remark: wire.remark || '',
+        fromDevice: wire.fromDevice || '',
+        fromPort: wire.fromPort || '',
+        toDevice: wire.toDevice || '',
+        toPort: wire.toPort || '',
+        fromTag: deviceMap.get(wire.fromDevice)?.tag || '',
+        toTag: deviceMap.get(wire.toDevice)?.tag || ''
+      }
     })
   }
 

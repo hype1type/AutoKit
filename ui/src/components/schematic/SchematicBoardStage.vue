@@ -44,6 +44,7 @@ const props = defineProps<{
   activeWireIds: string[]
   tracedSpliceKeys: string[]
   tracedWireIds: Set<string>
+  tracedLogicalIds: Set<string>
   issueWireIds: Set<string>
   focusWireIds: Set<string>
   focusNodeIds: Set<string>
@@ -69,6 +70,7 @@ const emit = defineEmits<{
   (e: 'pick', sel: BoardSelection): void
   (e: 'focus-net', id: string): void
   (e: 'pick-wire', id: string): void
+  (e: 'pick-logical', id: string): void
   (e: 'pick-pin', key: string, pin: string): void
   (e: 'select-node', key: string, event: MouseEvent): void
   (e: 'start-node-drag', event: PointerEvent, key: string): void
@@ -142,6 +144,7 @@ defineExpose({ stage, svg, marqueeBox, focusSearch })
         :active-wire-ids="activeWireIds"
         :traced-splice-keys="tracedSpliceKeys"
         :traced-wire-ids="tracedWireIds"
+        :traced-logical-ids="tracedLogicalIds"
         :issue-wire-ids="issueWireIds"
         :focus-wire-ids="focusWireIds"
         :focus-node-ids="focusNodeIds"
@@ -151,6 +154,7 @@ defineExpose({ stage, svg, marqueeBox, focusSearch })
         @pick="emit('pick', $event)"
         @focus-net="emit('focus-net', $event)"
         @pick-wire="emit('pick-wire', $event)"
+        @pick-logical="emit('pick-logical', $event)"
         @pick-pin="(key, pin) => emit('pick-pin', key, pin)"
         @select-node="(key, event) => emit('select-node', key, event)"
         @start-node-drag="(event, key) => emit('start-node-drag', event, key)"

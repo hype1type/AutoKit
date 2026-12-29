@@ -346,7 +346,7 @@ export function sameSelection(a: SchematicSelection, b: SchematicSelection): boo
 
 /** 跳回线束编辑页要定位的页签与对象。 */
 export interface SchematicEditTarget {
-  tab: 'wires' | 'pins' | 'connectors'
+  tab: 'wires' | 'pins' | 'connectors' | 'logical'
   connectorId: string
   wireId?: string
 }
