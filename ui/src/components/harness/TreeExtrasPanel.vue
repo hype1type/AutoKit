@@ -6,7 +6,7 @@ import AppSelect from '../common/AppSelect.vue'
  * - 选中分支段时：编辑该段的固定点（3.2）与包覆（3.3），位置/起止都是段里程 mm；
  * - 任何时候：编辑手工附件（3.5），并预览 / 导出线束段表（3.1）。
  *
- * 纯受控组件：只发 `update:*`，草稿、撤销与落盘都归 `useTreeDraft` / `TreeEditor`。
+ * 纯受控组件：只发 `update:*`，草稿、撤销与落盘都归 `useTreeDraft` / `NodeTopologyPanel`。
  */
 import { computed } from 'vue'
 import { save as saveDialog } from '@tauri-apps/plugin-dialog'

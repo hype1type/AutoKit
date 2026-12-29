@@ -169,7 +169,7 @@ function badgeText(lenMm: number | null, proportional: boolean): string {
     </div>
 
     <div v-if="layout === null || layout.segments.length === 0" class="empty">
-      走向树还没有分支段：先在「线束清单 → 走向」里铺出结构，再回到这里看展开图。
+      走向树还没有分支段：先在「节点 → 拓扑节点 → 走向」里铺出结构，再回到这里看展开图。
     </div>
 
     <div v-else class="ex-body">

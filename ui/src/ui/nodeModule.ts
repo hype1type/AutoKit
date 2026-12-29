@@ -152,3 +152,48 @@ export function topologySegmentChoices(
   }
   return out
 }
+
+
+/** 走向树里某个节点的直接下级数量（按有效边、忽略自环与坏边）。 */
+export function childCountOf(
+  nodes: TreeNodeRow[],
+  segments: TreeSegmentRow[],
+  id: string
+): number {
+  const ids = new Set(nodes.map((node) => node.id))
+  if (!ids.has(id)) return 0
+  const seen = new Set<string>()
+  for (const segment of segments) {
+    if (segment.from !== id || segment.from === segment.to || !ids.has(segment.to)) continue
+    seen.add(segment.to)
+  }
+  return seen.size
+}
+
+/**
+ * 分支点的非阻塞结构警告。
+ *
+ * 分支点可以下挂分支点（主干继续前行后再次分叉），但一个分支点必须至少有两条
+ * 直接下级去向；只有“上级 + 一个下级”的一进一出节点只是过道，不是分支点。
+ * 这里只报给人看，不挡保存：建树过程中允许先留中间状态，但不能悄悄通过。
+ */
+export function branchPointWarnings(
+  nodes: TreeNodeRow[],
+  segments: TreeSegmentRow[],
+  connectors: ConnectorRow[] = []
+): string[] {
+  const labels = branchLabels(nodes, segments)
+  const out: string[] = []
+  for (const node of nodes) {
+    if (!node.id.trim() || node.kind !== '分支点') continue
+    const kids = childCountOf(nodes, segments, node.id)
+    if (kids >= 2) continue
+    const name = topologyNodeLabel(node, connectors, labels)
+    out.push(
+      kids === 0
+        ? `分支点 ${name} 还没有下级去向：分支点至少要分出两条下级，否则只是一个空点`
+        : `分支点 ${name} 只有 1 条下级去向：一进一出不是分支点，请再挂一条去向或合并这个点`
+    )
+  }
+  return out
+}

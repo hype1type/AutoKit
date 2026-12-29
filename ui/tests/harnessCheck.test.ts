@@ -326,6 +326,31 @@ describe('分支点与工艺', () => {
     expect(hit!.level).toBe('warn')
   })
 
+
+  it('非根分支点只有上级 + 一个下级：只有一条下级去向，仍报 branch-single', () => {
+    const input = base({
+      tree: {
+        nodes: [
+          node('n1', '接插件', 'c1'),
+          node('n2', '分支点', '', '分支点 A'),
+          node('n3', '分支点', '', '分支点 B'),
+          node('n4', '接插件', 'c2')
+        ],
+        segments: [
+          seg('s1', 'n1', 'n2'),
+          seg('s2', 'n2', 'n3'),
+          seg('s3', 'n3', 'n4')
+        ],
+        problems: []
+      }
+    })
+    const hits = checkHarness(input).filter((issue) => issue.rule === 'branch-single')
+    expect(hits).toHaveLength(2)
+    expect(hits.every((hit) => hit.level === 'warn')).toBe(true)
+    expect(hits.map((hit) => hit.title).join('\n')).toContain('分支点 A 只有 1 条下级去向')
+    expect(hits.map((hit) => hit.title).join('\n')).toContain('分支点 B 只有 1 条下级去向')
+  })
+
   it('分支点某一支走到头没有接插件：报 branch-dead', () => {
     const input = base({
       pins: [pinsOf('c1', [pin('1', 'B+')]), pinsOf('c2', [pin('1', 'B+')])],

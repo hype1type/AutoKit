@@ -41,7 +41,7 @@ void props
       <button type="button" class="x" title="关闭" @click="emit('close-list')">×</button>
     </div>
     <p v-if="!readonly" class="bp-tip">在主干上右键（或双击）= 在这里插一个分支点</p>
-    <p v-else class="bp-tip">只读视图 · 要改分支点请到线束清单的「走向」</p>
+    <p v-else class="bp-tip">只读视图 · 要改分支点请到节点模块的「走向」</p>
     <ul>
       <li
         v-for="item in board.branches"

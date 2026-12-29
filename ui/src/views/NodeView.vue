@@ -21,6 +21,7 @@ import {
 import SplicePanel from '../components/harness/SplicePanel.vue'
 import NodeTopologyPanel from '../components/nodes/NodeTopologyPanel.vue'
 import { useWireTable } from '../composables/useWireTable'
+import type { TopologyViewMode } from '../ui/nodeTopologyViews'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { clearLeaveGuard, setLeaveGuard } from '../ui/leaveGuard'
@@ -36,8 +37,13 @@ const loading = ref(false)
 const wireBusy = ref(false)
 
 const tab = ref<NodeTab>('topology')
+const topoView = ref<TopologyViewMode>('list')
 const topologyDirty = ref(false)
 const topoCount = ref(0)
+const allowMultiWindow = computed(() => app.capabilities?.multiWindow !== false)
+const harnessTitle = computed(() =>
+  doc.value ? `${doc.value.code} ${doc.value.name}`.trim() : ''
+)
 
 const wires = useWireTable()
 
@@ -111,14 +117,6 @@ function openHarnessTool(): void {
   void app.setTool('harness')
 }
 
-function openTreeEditor(): void {
-  if (!harnessId.value) {
-    openHarnessTool()
-    return
-  }
-  void app.requestNav({ tool: 'harness', harnessId: harnessId.value, tab: 'tree' })
-}
-
 function openHarnessPins(): void {
   if (!harnessId.value) {
     openHarnessTool()
@@ -152,6 +150,9 @@ async function applyNav(): Promise<void> {
     await loadHarnessData(targetId)
   }
   tab.value = wants
+  if (wants === 'topology') {
+    topoView.value = intent.tab === 'route' || intent.tab === 'tree' ? 'route' : 'list'
+  }
 }
 
 const leaveGuard = async (): Promise<boolean> => {
@@ -245,9 +246,13 @@ watch(
             <NodeTopologyPanel
               :harness-id="harnessId"
               :connectors="doc.connectors"
+              :view-mode="topoView"
+              :allow-multi-window="allowMultiWindow"
+              :title="harnessTitle"
+              :active="app.activeTool === 'nodes' && tab === 'topology'"
+              @update:view-mode="topoView = $event"
               @update:dirty="topologyDirty = $event"
               @update:count="topoCount = $event"
-              @edit-tree="openTreeEditor"
               @open-harness="openHarnessPins"
             />
           </div>
