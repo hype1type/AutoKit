@@ -914,7 +914,7 @@ function onExtras(patch: {
 .rd-empty { padding: var(--space-5) var(--space-4); color: var(--color-text-muted); font-size: var(--font-size-xs); line-height: var(--line-height-ui); text-align: center; }
 
 /* 安卓平板即使视口宽于 900px，也让走向画布独占主区，属性 / 工艺附件从右侧覆盖进入。 */
-:global(html.is-android) .route-drawer {
+:global(html.is-android .route-drawer) {
   position: absolute;
   top: 0;
   right: 0;
@@ -922,7 +922,7 @@ function onExtras(patch: {
   width: min(340px, 86%);
   box-shadow: var(--shadow-lg, 0 8px 28px rgba(0, 0, 0, 0.16));
 }
-:global(html.is-android) .rd-body { -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+:global(html.is-android .rd-body) { -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 
 @media (max-width: 900px) {
   .nt-bar,

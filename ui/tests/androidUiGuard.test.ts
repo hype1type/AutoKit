@@ -268,6 +268,20 @@ describe('Android UI 守卫：线束清单滚动高度链', () => {
     expect(rule).toMatch(/box-sizing\s*:\s*border-box/)
   })
 
+  it('scoped 样式里的 :global(...) 必须包住整条选择器，不能泄漏到 html 根元素', () => {
+    const bad = readEntries(['.vue'])
+      .map(({ rel, text }) => {
+        const css = styleBlocks(text).replace(/\/\*[\s\S]*?\*\//g, '')
+        const leaked = /:global\((?:[^()]|\([^()]*\))*\)\s*[^\s{,]/.test(css)
+        return leaked ? rel : ''
+      })
+      .filter(Boolean)
+    expect(bad).toEqual([])
+    // 自检：`:global(html.is-android) .route-drawer` 会把 drawer 的定位写到 <html> 上
+    expect(/:global\((?:[^()]|\([^()]*\))*\)\s*[^\s{,]/.test(':global(html.is-android) .route-drawer {')).toBe(true)
+    expect(/:global\((?:[^()]|\([^()]*\))*\)\s*[^\s{,]/.test(':global(html.is-android .route-drawer) {')).toBe(false)
+  })
+
   it('守卫自检：滚动容器缺少 min-height: 0 时必须报错', () => {
     const broken = '.list { flex: 1; overflow: auto; }'
     expect(scrollRuleProblem(broken, '.list', 'Broken.vue')).toContain('min-height: 0')
