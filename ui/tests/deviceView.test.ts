@@ -182,6 +182,23 @@ describe('器件页', () => {
     expect(mocks.clearLeaveGuard).toHaveBeenCalled()
   })
 
+  it('收起器件目录时在页面根节点切换 rail-folded，让网格同步收成窄轨', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    const root = wrapper.find('.sa')
+    const foldBtn = wrapper.find('.sa-rail-fold')
+    expect(foldBtn.exists()).toBe(true)
+    expect(root.classes()).not.toContain('rail-folded')
+
+    await foldBtn.trigger('click')
+    expect(root.classes()).toContain('rail-folded')
+    expect(wrapper.find('.sa-rail-restore').exists()).toBe(true)
+
+    await wrapper.find('.sa-rail-restore').trigger('click')
+    expect(root.classes()).not.toContain('rail-folded')
+    wrapper.unmount()
+  })
+
   it('点关联接插件跳到对应线束并选中接插件', async () => {
     const wrapper = mountView()
     await flushPromises()
