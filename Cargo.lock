@@ -559,7 +559,7 @@ dependencies = [
 
 [[package]]
 name = "carre-core"
-version = "1.30.35"
+version = "1.30.36"
 dependencies = [
  "calamine",
  "chrono",
