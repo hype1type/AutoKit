@@ -9,7 +9,8 @@
 //! 图上那种「466-0.75 汇到一个圆点，再变 466-1.5 去蓄电池」：圆点就是并接点
 //! （§23）。导线一端落在它上面时，这一行的对端不是接插件框，而是一个圆点 ——
 //! 所以 `SchematicRow.far_node` 有值时，`far_connector` / `far`（孔）都是空的。
-//! `gnd:` 开头的是搭铁点，对端按外部端点画，不拿去并接点表里瞎查。
+//! `gnd:` / `port:` / `fuse:` 开头的是外部端点（搭铁点 / 器件端口 / 保险丝端子），
+//! 对端按外部端点画，不拿去并接点表里瞎查。
 //!
 //! 仍然**不画**「同一个孔接四根线」：一个端子压不了四根，那是假分叉。
 //!
@@ -311,9 +312,9 @@ fn build_doc(item: &Harness, target: &Connector, wires: &[Wire], table: &[Pin]) 
         };
         let far_code = if let Some(node) = &far_node {
             node.label.clone()
-        } else if let Some(ground) = far_end.ground_id() {
-            // 搭铁点是外部端点：不是并接点，也不该显示成「已删除」
-            format!("搭铁 {ground}")
+        } else if let Some(label) = external_endpoint_label(&far_end.node) {
+            // 搭铁点 / 器件端口 / 保险丝端子是外部端点：不是并接点，也不该显示成「已删除」
+            label
         } else if far_end.is_node() {
             far_end.node.clone()
         } else {
@@ -423,10 +424,10 @@ fn splice_branches(item: &Harness, wires: &[Wire]) -> BTreeMap<String, Vec<Schem
                     wire: wire.no.clone(),
                     wire_id: wire.id.clone(),
                 }
-            } else if let Some(ground) = other.ground_id() {
+            } else if let Some(label) = external_endpoint_label(&other.node) {
                 SchematicSpliceBranch {
                     connector: String::new(),
-                    code: format!("搭铁 {ground}"),
+                    code: label,
                     pin: String::new(),
                     wire: wire.no.clone(),
                     wire_id: wire.id.clone(),

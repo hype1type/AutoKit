@@ -49,6 +49,111 @@ export function mateTone(state: string): 'ok' | 'warn' | 'bad' | 'muted' {
   }
 }
 
+/** 接插件用途：显式区分终端接插件 / 线束对线束的中间对接 / 悬空端。 */
+export interface ConnectorPurposeInfo {
+  key: 'device' | 'inline' | 'open'
+  label: string
+}
+
+/**
+ * 用途不新增落盘字段，从现有字段派生：
+ * - 挂了器件 → 器件端；
+ * - 没挂器件但填了配对件 → 中间对接；
+ * - 两样都空 → 未挂器件（悬空端）。
+ */
+export function connectorPurpose(
+  row: Pick<MateRow, 'deviceId' | 'mate'>
+): ConnectorPurposeInfo {
+  if ((row.deviceId ?? '').trim()) return { key: 'device', label: '器件端' }
+  if ((row.mate ?? '').trim()) return { key: 'inline', label: '中间对接' }
+  return { key: 'open', label: '未挂器件' }
+}
+
+/** 一条配对关系（互指只出现一次；单向 / 悬空 / 自指也保留，`b` 可能为空）。 */
+export interface MatePairView {
+  id: string
+  state: string
+  /** 双方都没挂器件且互指 = 线束对线束的中间对接。 */
+  inline: boolean
+  a: MateRow
+  b: MateRow | null
+  /** 两端填过的映射里优先取非空的一侧；空 = 按 1-1 / 信号名。 */
+  pinMap: string
+}
+
+function mateTargetKey(mate: string): string {
+  const raw = (mate ?? '').trim()
+  if (!raw) return ''
+  const at = raw.indexOf('/')
+  if (at <= 0 || at === raw.length - 1) return ''
+  const harness = raw.slice(0, at).trim()
+  const connector = raw.slice(at + 1).trim()
+  return harness && connector ? `${harness}/${connector}` : ''
+}
+
+/**
+ * 把全部接插件按配对关系收成一对一对。
+ *
+ * 输入应当是全局接插件索引（`harnessCatalog()`）：配对是跨线束的，只看本束会
+ * 把对方误判成悬空。互指只输出一次，顺序按两端 key 排好，界面不用再排序。
+ */
+export function connectorPairs(rows: MateRow[]): MatePairView[] {
+  const byKey = new Map<string, MateRow>()
+  for (const row of rows) byKey.set(row.key, row)
+  const seen = new Set<string>()
+  const pairs: MatePairView[] = []
+  const sorted = [...rows].sort((left, right) => left.key.localeCompare(right.key))
+
+  for (const row of sorted) {
+    const raw = (row.mate ?? '').trim()
+    if (!raw) continue
+    const targetKey = mateTargetKey(raw)
+    const target = targetKey ? byKey.get(targetKey) : undefined
+    if (!target || targetKey === row.key) {
+      pairs.push({
+        id: `${targetKey === row.key ? 'self' : 'missing'}:${row.key}`,
+        state: row.state || '悬空',
+        inline: false,
+        a: row,
+        b: null,
+        pinMap: row.pinMap.trim()
+      })
+      continue
+    }
+    const id = [row.key, target.key].sort().join('|')
+    if (seen.has(id)) continue
+    seen.add(id)
+    const a = row.key <= target.key ? row : target
+    const b = a === row ? target : row
+    const state = row.state || '未配对'
+    pairs.push({
+      id,
+      state,
+      inline:
+        state === '已配对' &&
+        !(a.deviceId ?? '').trim() &&
+        !(b.deviceId ?? '').trim(),
+      a,
+      b,
+      pinMap: a.pinMap.trim() || b.pinMap.trim()
+    })
+  }
+
+  return pairs
+}
+
+/** 对接关系写成一句话：`HX-0101.C01 ↔ HX-0102.C02`。 */
+export function matePairLabel(pair: MatePairView): string {
+  const left = mateOptionLabel(pair.a)
+  if (!pair.b) return `${left} → ${pair.a.mate || '未填配对件'}`
+  return `${left} ↔ ${mateOptionLabel(pair.b)}`
+}
+
+/** 孔号映射给表里显示：空就是 1-1（不写不等于没有对应关系）。 */
+export function pinMapText(row: Pick<MateRow, 'pinMap'>): string {
+  return row.pinMap.trim() || '1-1'
+}
+
 /** 一站写成一句话：`HX-0101.C02 孔 1 KL30`。 */
 export function hopText(hop: TraceHopRow): string {
   const parts = [hop.connector]

@@ -6,12 +6,15 @@ import {
   type LayoutExtraRow,
   type SchematicPalette
 } from '../../ui/schematic'
+import { projectionToneStyle } from '../../ui/schematicStyle'
+import type { ProjectedPinMark } from '../../ui/schematicProjection'
 
 const props = defineProps<{
   extras: LayoutExtraRow[]
   p: SchematicPalette
   width: number
   selectedPin: string
+  marks?: Record<string, ProjectedPinMark>
 }>()
 
 const emit = defineEmits<{
@@ -19,6 +22,8 @@ const emit = defineEmits<{
 }>()
 
 const G = SCHEMATIC_GEOM
+const markX = G.leftX + 150
+const markW = 98
 const startX = G.leftX + G.leftW + 6
 const endX = G.busX + 6
 const META: Record<string, { label: string; tip: string }> = {
@@ -33,8 +38,10 @@ function isSelected(row: LayoutExtraRow): boolean {
 }
 
 function subOf(row: LayoutExtraRow): string {
-  if (row.kind === 'dangling') return truncate(row.pin.signal || row.pin.desc || '已用但未接线', 186, 9.5)
-  return truncate(row.pin.signal || row.pin.desc || '—', 186, 9.5)
+  // 有逻辑关联小标时把描述列收窄到小标左侧，避免文字伸到小标下面。
+  const maxWidth = markOf(row) ? 98 : 186
+  if (row.kind === 'dangling') return truncate(row.pin.signal || row.pin.desc || '已用但未接线', maxWidth, 9.5)
+  return truncate(row.pin.signal || row.pin.desc || '—', maxWidth, 9.5)
 }
 
 function strokeOf(row: LayoutExtraRow): string {
@@ -48,6 +55,24 @@ function tintOf(row: LayoutExtraRow): string {
   if (row.kind === 'dangling') return props.p.errorSoft
   return 'none'
 }
+
+function markOf(row: LayoutExtraRow): ProjectedPinMark | null {
+  return props.marks?.[row.pin.no] ?? null
+}
+
+function markLabel(row: LayoutExtraRow): string {
+  return truncate(markOf(row)?.marker ?? '', markW - 12, 8.5)
+}
+
+function markStyle(row: LayoutExtraRow): { fill: string; stroke: string; text: string } {
+  return projectionToneStyle(markOf(row)?.tone ?? 'port', props.p)
+}
+
+function rowTitle(row: LayoutExtraRow): string {
+  const mark = markOf(row)
+  const base = `${META[row.kind].label} ${row.pin.no} ${subOf(row)}`
+  return mark ? `${base}\n逻辑关联：${mark.markerDetail}` : base
+}
 </script>
 
 <template>
@@ -57,7 +82,7 @@ function tintOf(row: LayoutExtraRow): string {
     class="extra-row"
     :class="[row.kind, { selected: isSelected(row) }]"
   >
-    <title>{{ META[row.kind].label }} {{ row.pin.no }} {{ subOf(row) }}</title>
+    <title>{{ rowTitle(row) }}</title>
     <rect class="row-hover" x="28" :y="row.y - 20" width="944" height="40" rx="5" />
     <rect
       v-if="tintOf(row) !== 'none'"
@@ -108,6 +133,32 @@ function tintOf(row: LayoutExtraRow): string {
     <text :x="G.leftX + 44" :y="row.y + 11" :fill="p.muted" font-size="9.5" :font-family="p.font">
       {{ subOf(row) }}
     </text>
+
+    <!-- 逻辑关联小标 -->
+    <g v-if="markOf(row)" class="pin-logical-mark" pointer-events="none">
+      <title>{{ markOf(row)!.markerDetail }}</title>
+      <rect
+        :x="markX"
+        :y="row.y - 13"
+        :width="markW"
+        height="16"
+        rx="4"
+        :fill="markStyle(row).fill"
+        :stroke="markStyle(row).stroke"
+        stroke-width="0.8"
+      />
+      <text
+        :x="markX + markW / 2"
+        :y="row.y - 1.2"
+        text-anchor="middle"
+        :fill="markStyle(row).text"
+        font-size="8.5"
+        font-weight="600"
+        :font-family="p.mono"
+      >
+        {{ markLabel(row) }}
+      </text>
+    </g>
 
     <!-- 虚线占位 -->
     <line

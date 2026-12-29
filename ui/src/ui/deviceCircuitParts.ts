@@ -1,9 +1,10 @@
 /**
- * 器件原理图模型的内部构造辅助：网络摘要、内部导通规则与连接关系生成。
- * 只被 `deviceCircuit.ts` 使用，外部请从 `deviceCircuit.ts` 导入。
+ * 器件原理图模型的内部构造辅助：网络摘要与连接关系生成。
+ * 内部导通规则在 `circuitBindings.ts`，由 `ElectricalModel.internalLinks` 传入；
+ * 外部请从 `deviceCircuit.ts` 导入。
  */
 
-import type { DeviceFunctional, FunctionalPort, LogicalWireRow } from '../api/harness'
+import type { DeviceFunctional, LogicalWireRow } from '../api/harness'
 import type { ElectricalNet } from './electricalModel'
 import { devicePortKey } from './electricalModel'
 import { PORT_ROLES } from './deviceFunctional'
@@ -14,8 +15,6 @@ import type {
   CircuitDevice,
   CircuitFuse,
   CircuitGround,
-  CircuitInternalEdge,
-  CircuitInternalKind,
   CircuitLink,
   CircuitLinkKind,
   CircuitTerminal
@@ -95,65 +94,6 @@ export function summarizeNet(
     }
   }
   return { net, pins, wires, ports, fuseCodes, groundCodes }
-}
-
-export function buildInternalEdges(
-  device: DeviceLite,
-  kind: string,
-  ports: FunctionalPort[],
-  portIds: Set<string>
-): CircuitInternalEdge[] {
-  if (!kind || ports.length === 0) return []
-  const edges: CircuitInternalEdge[] = []
-  const add = (
-    from: string,
-    to: string,
-    edgeKind: CircuitInternalKind,
-    label: string,
-    condition: string,
-    suffix?: string
-  ) => {
-    if (!from || !to || !portIds.has(from) || !portIds.has(to)) return
-    edges.push({
-      id: `${device.id}:${edgeKind}:${suffix || `${from}-${to}`}`,
-      deviceId: device.id,
-      from,
-      to,
-      kind: edgeKind,
-      label,
-      condition
-    })
-  }
-  const fn: DeviceFunctional | undefined = device.functional
-  if (!fn) return []
-
-  if (kind === 'switch') {
-    for (const position of fn.positions ?? []) {
-      for (const pair of position.closed ?? []) {
-        const from = pair[0] || ''
-        const to = pair[1] || ''
-        add(from, to, 'contact', `${position.name || '档位'}：${from} ↔ ${to}`, position.name || '档位', `${position.id || position.name}:${from}-${to}`)
-      }
-    }
-  } else if (kind === 'relay') {
-    for (const link of fn.links ?? []) {
-      const relay = link.id || 'K'
-      add(link.coilA, link.coilB, 'coil', `线圈 ${link.coilA} ↔ ${link.coilB}`, '线圈得电', `${relay}:coil`)
-      add(link.common, link.no, 'contact', `常开 ${link.common} ↔ ${link.no}`, '线圈得电时闭合', `${relay}:no`)
-      add(link.common, link.nc, 'contact', `常闭 ${link.common} ↔ ${link.nc}`, '线圈失电时闭合', `${relay}:nc`)
-    }
-  } else if (kind === 'fuse') {
-    const inPort = ports.find((port) => port.role === 'in') || ports[0]
-    const outPort = ports.find((port) => port.role === 'out') || ports.find((port) => port.id !== inPort?.id)
-    if (inPort && outPort) {
-      add(inPort.id, outPort.id, 'path', `${inPort.id} ↔ ${outPort.id} 熔断通路`, '正常时导通，过流熔断', 'path')
-    }
-  } else if (kind === 'diode') {
-    const anode = ports.find((port) => port.role === 'anode') || ports[0]
-    const cathode = ports.find((port) => port.role === 'cathode') || ports.find((port) => port.id !== anode?.id)
-    if (anode && cathode) add(anode.id, cathode.id, 'diode', `${anode.id} → ${cathode.id} 正向导通`, '正向偏置', 'diode')
-  }
-  return edges
 }
 
 export function buildCircuitLinks(input: {

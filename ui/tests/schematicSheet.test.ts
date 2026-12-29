@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { SchematicDoc, SchematicLine } from '../src/api/schematic'
+import type { SchematicProjection } from '../src/ui/schematicProjection'
 import { SCHEMATIC_GEOM } from '../src/ui/schematic'
 import {
   SHEET,
@@ -96,6 +97,49 @@ describe('接线图图纸几何', () => {
     expect(large.panelH).toBeGreaterThan(small.panelH)
     expect(large.tableTop).toBeGreaterThan(small.tableTop)
     expect(large.tableTop).toBe(large.tableHeadY + SHEET.tableHeadH)
+  })
+
+  it('有逻辑投影时，投影区接在表格下面、标题栏顺延，且不改已有行几何', () => {
+    const projection: SchematicProjection = {
+      harnessId: 'h-1',
+      connectorId: 'c-0001',
+      pins: {},
+      bindingCount: 0,
+      logicalCount: 1,
+      logicalWires: [
+        {
+          wireId: 'lw-1',
+          code: 'L01',
+          status: 'complete',
+          summary: '物理贯通 · 1 根导线 · 0 个并接点 · 1 对配对',
+          fromLabel: 'ECU.A1',
+          toLabel: 'LAMP.B1',
+          endpoints: 'ECU.A1 → LAMP.B1',
+          steps: [
+            { kind: 'port', key: 'port:d-1:A1', label: 'ECU.A1', detail: '' },
+            { kind: 'pin', key: 'pin|h-1|c-0001|1', label: 'HX.CN6A.1', detail: '', harnessId: 'h-1', connectorId: 'c-0001', pin: '1' },
+            { kind: 'wire', key: 'wire:1', label: '导线 C1', detail: '' },
+            { kind: 'port', key: 'port:d-2:B1', label: 'LAMP.B1', detail: '' }
+          ],
+          notes: [],
+          hitPins: ['1']
+        }
+      ]
+    }
+    const plain = buildSchematicSheet(doc({ rows: [line('1'), line('2')], spare: [pin('3')] }))
+    const sheet = buildSchematicSheet(
+      doc({ rows: [line('1'), line('2')], spare: [pin('3')] }),
+      undefined,
+      projection
+    )
+    expect(plain.projection).toBeNull()
+    expect(sheet.projection).not.toBeNull()
+    expect(sheet.projection!.cards).toHaveLength(1)
+    expect(sheet.projection!.top).toBeGreaterThan(plain.titleTop - 16)
+    expect(sheet.titleTop).toBeGreaterThan(sheet.projection!.bottom)
+    expect(sheet.height).toBeGreaterThan(plain.height)
+    expect(sheet.projection!.cards[0].chips.length).toBeGreaterThan(0)
+    expect(sheet.projection!.cards[0].notes).toHaveLength(0)
   })
 
   it('表格第一行从端子面板下面起算，标题栏始终在最后一行下方', () => {

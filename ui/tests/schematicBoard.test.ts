@@ -223,6 +223,51 @@ describe('原理图模型与布局', () => {
     expect(model.issues).toHaveLength(0)
   })
 
+  it('物理导线直接落器件端口 / 保险丝端子 / 搭铁点时也能上板', () => {
+    const directDevices: DeviceRow[] = [
+      ...devices,
+      {
+        id: 'd-bat2',
+        tag: 'BAT',
+        name: '蓄电池',
+        category: '电源',
+        systemTag: '',
+        location: '',
+        coord: '',
+        remark: '',
+        functional: {
+          kind: 'source',
+          ports: [{ id: 'B+', name: '正极', role: 'supply' }],
+          links: [],
+          positions: []
+        }
+      }
+    ]
+    const directWires: WireDoc = {
+      ...wires,
+      wires: [
+        { ...wires.wires[0], toConnector: '', toPin: '', toNode: 'port:d-bat2:B+' },
+        { ...wires.wires[1], fromNode: 'fuse:f-0001:OUT' },
+        {
+          ...wires.wires[0],
+          id: 'w-0003',
+          no: 'W03',
+          toConnector: '',
+          toPin: '',
+          toNode: 'gnd:gp-0001'
+        }
+      ],
+      splices: []
+    }
+    const model = buildBoardModel({ harness, wires: directWires, power, devices: directDevices })
+    expect(model.wires.map((item) => item.id).sort()).toEqual(['w-0001', 'w-0002', 'w-0003'])
+    expect(model.nodes.some((node) => node.key === 'device:d-bat2')).toBe(true)
+    const portWire = model.wires.find((item) => item.id === 'w-0001')!
+    expect(portWire.to).toEqual({ nodeKey: 'device:d-bat2', pin: 'B+' })
+    expect(model.wires.find((item) => item.id === 'w-0002')!.from).toEqual({ nodeKey: 'fuse:f-0001' })
+    expect(model.wires.find((item) => item.id === 'w-0003')!.to).toEqual({ nodeKey: 'ground:gp-0001' })
+  })
+
   it('缺线径 / 缺端点会进校核问题', () => {
     const badWires: WireDoc = {
       ...wires,

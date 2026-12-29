@@ -8,6 +8,7 @@
 import type { ConnectorRow, PinRow, PinSetRow, SpliceRow, WireRow } from '../api/harness'
 import type { SchematicSelection } from './schematic'
 import { sizeText } from './schematic'
+import { externalEndpointLabel, isExternalEndpoint } from './harnessWire'
 
 export type SearchKind = 'wire' | 'pin' | 'connector' | 'splice'
 
@@ -80,7 +81,7 @@ function endText(
     const code = connectorLabel(connectorMap.get(connectorId), connectorId)
     return pinNo === '' ? code : `${code}.${pinNo}`
   }
-  if (nodeId.startsWith('gnd:')) return `搭铁 ${nodeId.slice('gnd:'.length)}`
+  if (isExternalEndpoint(nodeId)) return externalEndpointLabel(nodeId)
   if (nodeId !== '') {
     const name = spliceMap.get(nodeId)
     return name !== undefined && name !== '' ? `并接点 ${name}` : nodeId

@@ -8,10 +8,15 @@ import { computed } from 'vue'
 
 import type { LogicalWireRow } from '../../api/harness'
 import {
+  isBlankLogicalWire,
   logicalDeviceOptions,
   logicalPortOptions,
   type LogicalDeviceLike
 } from '../../ui/logicalWires'
+import {
+  logicalWirePathSummary,
+  type LogicalWirePath
+} from '../../ui/logicalWirePath'
 
 const props = defineProps<{
   wire: LogicalWireRow
@@ -19,6 +24,8 @@ const props = defineProps<{
   issues: string[]
   status: { text: string; tone: 'warn' | 'bad' | 'ok' }
   devices: readonly LogicalDeviceLike[]
+  /** 按已保存的物理图推导出的实现路径；加载中或未传时不显示。 */
+  path?: LogicalWirePath
 }>()
 
 const emit = defineEmits<{
@@ -28,6 +35,8 @@ const emit = defineEmits<{
 }>()
 
 const knownDeviceIds = computed(() => new Set(props.devices.map((item) => item.id)))
+const showPath = computed(() => Boolean(props.path) && !isBlankLogicalWire(props.wire))
+const pathSummary = computed(() => (props.path ? logicalWirePathSummary(props.path) : ''))
 
 function onDevice(index: number, side: 'from' | 'to', value: string): void {
   if (side === 'from') {
@@ -156,6 +165,24 @@ function onDevice(index: number, side: 'from' | 'to', value: string): void {
       <div v-if="issues.length" class="lw-issues">
         <span v-for="(message, at) in issues" :key="at">{{ message }}</span>
       </div>
+    </div>
+
+    <div v-if="showPath && path" class="lw-path" :class="path.status">
+      <div class="lw-path-head">
+        <span class="lw-path-title">物理实现路径</span>
+        <span class="lw-path-summary">{{ pathSummary }}</span>
+      </div>
+      <div v-if="path.steps.length" class="lw-path-chain">
+        <template v-for="(step, at) in path.steps" :key="`${step.key}-${at}`">
+          <span v-if="at" class="lw-path-arrow" aria-hidden="true">→</span>
+          <span class="lw-path-step" :class="`kind-${step.kind}`" :title="step.detail">
+            {{ step.label }}
+          </span>
+        </template>
+      </div>
+      <ul v-if="path.notes.length" class="lw-path-notes">
+        <li v-for="(note, at) in path.notes" :key="at">{{ note }}</li>
+      </ul>
     </div>
   </article>
 </template>
@@ -287,6 +314,110 @@ function onDevice(index: number, side: 'from' | 'to', value: string): void {
   color: var(--color-danger);
   font-size: var(--font-size-xs);
   line-height: 1.5;
+}
+
+.lw-path {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px dashed var(--color-border-subtle);
+}
+
+.lw-path-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.lw-path-title {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.lw-path-summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.lw-path.complete .lw-path-summary {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.lw-path.partial .lw-path-summary {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.lw-path-chain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+}
+
+.lw-path-arrow {
+  color: var(--color-text-faint);
+  font-size: var(--font-size-2xs);
+}
+
+.lw-path-step {
+  max-width: 100%;
+  padding: 1px 6px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-subtle);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.lw-path-step.kind-port {
+  border-color: var(--color-border);
+  color: var(--color-text);
+  font-weight: var(--font-weight-medium);
+}
+
+.lw-path-step.kind-wire {
+  background: var(--color-accent-soft);
+  border-color: transparent;
+  color: var(--color-accent-soft-fg);
+}
+
+.lw-path-step.kind-mate {
+  background: var(--color-warning-soft);
+  border-color: transparent;
+  color: var(--color-warning);
+}
+
+.lw-path-step.kind-splice,
+.lw-path-step.kind-fuse,
+.lw-path-step.kind-ground {
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.lw-path-notes {
+  margin: 0;
+  padding-left: var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+}
+
+.lw-path.partial .lw-path-notes {
+  color: var(--color-warning);
 }
 
 @media (max-width: 900px) {

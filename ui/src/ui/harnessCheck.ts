@@ -42,7 +42,7 @@ import type {
 import type { PartRow } from '../api/electric'
 import { matchSignal, normSignal } from './signalRules'
 import { ampacityOf, ampacityText } from './wireAmpacity'
-import { GND_PREFIX, isGroundEndpoint } from './harnessWire'
+import { FUSE_PREFIX, GND_PREFIX, externalEndpointLabel, isExternalEndpoint, isGroundEndpoint } from './harnessWire'
 import { groundCapacity } from './power'
 
 export type CheckRule =
@@ -170,13 +170,16 @@ function endKey(connector: string, pin: string, node: string): string {
   // 搭铁点的键就是 `gnd:gp-0001` 本身 —— 搭铁那一层用的正是这个写法
   // （`grounded.union('gnd:gp-0001', BODY)`），于是「这根线压在哪个螺栓上」
   // 白拿一条到车身的连通，不用再建一张映射表
-  if (text.startsWith(GND_PREFIX)) return text
+  if (isExternalEndpoint(text)) return text
   return `node:${text}`
 }
 
 /** 端点键 → 给人看的字。搭铁点不带 `|`，不能按 `连接器|孔号` 硬拆。 */
 function keyLabel(key: string, label: (connector: string, pin: string) => string, groundName: (id: string) => string): string {
   if (key.startsWith(GND_PREFIX)) return groundName(key.slice(GND_PREFIX.length))
+  if (key.startsWith('port:') || key.startsWith('fuse:')) {
+    return externalEndpointLabel(key) || key
+  }
   if (key.startsWith('node:')) return '并接点'
   const [connector, pin] = key.split('|')
   return label(connector ?? key, pin ?? '')
@@ -426,7 +429,7 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
         rule: 'wire-orphan',
         level: 'error',
         title: `导线 ${wire.no || wire.id} 有一端是空的`,
-        detail: '一根线两端都要有落点：接插件的某个孔，或者一个并接点。空着一端它就不算接进任何东西。',
+        detail: '一根线两端都要有落点：接插件孔、并接点、搭铁点、器件端口或保险丝端子。空着一端它就不算接进任何东西。',
         connectors: [wire.fromConnector, wire.toConnector].filter((id) => id !== ''),
         pins: []
       })
@@ -583,7 +586,7 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
       add({
         rule: 'wire-self-loop',
         level: 'warn',
-        title: `导线 ${name} 的两端是同一个${from.startsWith('node:') ? '并接点' : '孔'}`,
+        title: `导线 ${name} 的两端是同一个${from.startsWith('node:') ? '并接点' : from.startsWith('port:') ? '器件端口' : from.startsWith('fuse:') ? '保险丝端子' : from.startsWith('gnd:') ? '搭铁点' : '孔'}`,
         detail:
           '一根线的起点和终点落在同一个落点上：电气上它不接通任何东西，装车时却多占一个端子、多压一根线。' +
           '要么另一端接错了，要么这根线该删。',
@@ -827,8 +830,8 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
   const outOf = new Map<string, number>()
   for (const wire of input.wires) {
     if (wire.fromConnector !== '' || wire.fromNode === '') continue
-    // 搭铁点也走 `fromNode`，但它不是并接点，别算进并接点的挂线数（§48）
-    if (isGroundEndpoint(wire.fromNode)) continue
+    // 搭铁点 / 器件端口 / 保险丝端子也走 `fromNode`，但它们不是并接点，别算进并接点的挂线数
+    if (isExternalEndpoint(wire.fromNode)) continue
     outOf.set(wire.fromNode, (outOf.get(wire.fromNode) ?? 0) + 1)
   }
   for (const splice of input.splices ?? []) {
@@ -1201,13 +1204,29 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
         if (hit) feeds.push(`${connector}|${no}`)
       }
     }
+    // 物理导线可以直接落在保险丝端子上（`fuse:<id>:IN|OUT`），这时没有孔位 fuse 绑定可认，
+    // 但这条线同样属于该保险丝的保护范围，必须一起参与判线径。
+    for (const wire of input.wires) {
+      for (const node of [wire.fromNode, wire.toNode]) {
+        const text = (node ?? '').trim()
+        if (!text.startsWith(FUSE_PREFIX)) continue
+        const rest = text.slice(FUSE_PREFIX.length)
+        const at = rest.indexOf(':')
+        if (at <= 0 || at === rest.length - 1) continue
+        const id = rest.slice(0, at).trim()
+        const terminal = rest.slice(at + 1).trim()
+        if (id === fuse.id && (terminal === 'IN' || terminal === 'OUT')) feeds.push(text)
+      }
+    }
     const doneRoots = new Set<string>()
     for (const feedKey of feeds) {
       const root = phys.find(feedKey)
       if (doneRoots.has(root)) continue
       doneRoots.add(root)
-      const [connector, pin] = feedKey.split('|')
-      const pinName = label(connector ?? '', pin ?? '')
+      const external = isExternalEndpoint(feedKey)
+      const [connector, pin] = external ? ['', ''] : feedKey.split('|')
+      const pinName = external ? externalEndpointLabel(feedKey) || feedKey : label(connector ?? '', pin ?? '')
+      const feedWhere = external ? `从 ${pinName} 出线` : `挂在 ${pinName} 上`
 
       // 保护范围：两端都落在这个连通体里的导线
       let thinnest: { no: string; gauge: number; amp: number } | null = null
@@ -1232,10 +1251,10 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
           level: 'warn',
           title: `保险丝 ${name} 的 ${(rating / 1000).toFixed(1)} A 比它保护的最细导线还大（${thinnest.no} ${ampacityText(thinnest.gauge)}）`,
           detail:
-            `保险丝挂在 ${pinName} 上，它保护的回路里最细的一根是 ${thinnest.no}（${ampacityText(thinnest.gauge)}）—— ` +
+            `保险丝${feedWhere}，它保护的回路里最细的一根是 ${thinnest.no}（${ampacityText(thinnest.gauge)}）—— ` +
             `短路时这根线先烧，${name} 还没熔断。要么换小一档保险丝，要么把这一段线加粗。` +
             '载流按 ISO 6722 薄壁单根 30 ℃ 再乘成束系数 0.7，是保守口径；对不上时以人对图确认为准。',
-          connectors: connector === undefined || connector === '' ? [] : [connector],
+          connectors: external || connector === undefined || connector === '' ? [] : [connector],
           pins: [pinName]
         })
       }
@@ -1254,7 +1273,7 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
             `这条保险丝下游各孔声明的负载合计 ${(totalMa / 1000).toFixed(1)} A，` +
             `按 1.25 倍余量要 ${needA} A 才不熔断；现在 ${(rating / 1000).toFixed(1)} A 满载就贴着它。` +
             '换大一档的保险丝（同时确认它保护的导线扛得住），或者把一部分负载分到另一条保险丝上。',
-          connectors: connector === undefined || connector === '' ? [] : [connector],
+          connectors: external || connector === undefined || connector === '' ? [] : [connector],
           pins: [pinName]
         })
       }

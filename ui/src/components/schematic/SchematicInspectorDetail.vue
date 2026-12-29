@@ -20,11 +20,17 @@ import {
   type SchematicEditTarget,
   type SchematicSelection
 } from '../../ui/schematic'
+import type {
+  ProjectedLogicalWire,
+  ProjectedPinMark,
+  SchematicProjection
+} from '../../ui/schematicProjection'
 
 const props = defineProps<{
   doc: SchematicDoc
   selection: SchematicSelection
   issues: SchematicIssueRow[]
+  projection?: SchematicProjection | null
 }>()
 
 const emit = defineEmits<{
@@ -70,6 +76,29 @@ const pinView = computed<{ state: 'spare' | 'empty' | 'dangling'; pin: Schematic
   if (dangling) return { state: 'dangling', pin: dangling, issues: issuesForPin(props.issues, no) }
   return null
 })
+
+const selectedPinNo = computed(() => {
+  const sel = props.selection
+  if (sel?.kind === 'wire') return wire.value?.near.no ?? ''
+  if (sel?.kind === 'pin') return pinView.value?.pin.no ?? ''
+  return ''
+})
+const selectedPinMark = computed<ProjectedPinMark | null>(() => {
+  const no = selectedPinNo.value
+  return no ? props.projection?.pins[no] ?? null : null
+})
+const selectedLogicalWires = computed<ProjectedLogicalWire[]>(() => {
+  const no = selectedPinNo.value
+  if (!no || !props.projection) return []
+  return props.projection.logicalWires.filter((item) => item.hitPins.includes(no))
+})
+
+const ASSOC_KIND: Record<string, string> = {
+  port: '器件端口',
+  fuse: '保险丝',
+  ground: '搭铁',
+  logical: '逻辑导线'
+}
 
 const issue = computed<SchematicIssueRow | null>(() => {
   const sel = props.selection
@@ -244,6 +273,32 @@ function handleIssueAction(item: SchematicIssueRow): void {
         </div>
       </div>
 
+      <div v-if="selectedPinMark || selectedLogicalWires.length > 0" class="insp-section">
+        <div class="section-title">逻辑关联 <span class="count">{{ selectedPinMark?.associations.length ?? 0 }}</span></div>
+        <div v-if="selectedPinMark" class="logic-list">
+          <div v-for="(assoc, i) in selectedPinMark.associations" :key="`${assoc.kind}:${i}`" class="logic-item">
+            <span class="logic-kind" :class="{ warn: assoc.dangling }">{{ ASSOC_KIND[assoc.kind] || assoc.kind }}</span>
+            <span class="logic-body">
+              <span class="logic-label">{{ assoc.label }}</span>
+              <span class="logic-detail">{{ assoc.detail }}</span>
+            </span>
+          </div>
+        </div>
+        <div v-for="lw in selectedLogicalWires" :key="lw.wireId" class="logic-path-card">
+          <div class="logic-path-head">
+            <span class="logic-label">{{ lw.code }}</span>
+            <span class="logic-path-status" :class="lw.status">{{ lw.summary }}</span>
+          </div>
+          <div class="logic-path-endpoints">{{ lw.endpoints }}</div>
+          <div v-if="lw.steps.length > 0" class="logic-path-steps">
+            <span v-for="(step, si) in lw.steps" :key="`${lw.wireId}:${si}`" class="logic-step" :class="step.kind">{{ step.label }}</span>
+          </div>
+          <ul v-if="lw.notes.length > 0" class="logic-path-notes">
+            <li v-for="(note, ni) in lw.notes" :key="`${lw.wireId}:n:${ni}`">{{ note }}</li>
+          </ul>
+        </div>
+      </div>
+
       <div v-if="wireIssues.length > 0" class="insp-section">
         <div class="section-title">相关校核 <span class="count bad">{{ wireIssues.length }}</span></div>
         <div class="issue-list">
@@ -322,6 +377,32 @@ function handleIssueAction(item: SchematicIssueRow): void {
           <div class="kv-value">
             {{ pinView.pin.wireReq !== null && pinView.pin.wireReq !== undefined ? `${sizeText(pinView.pin.wireReq)} mm²` : '未要求' }}
           </div>
+        </div>
+      </div>
+
+      <div v-if="selectedPinMark || selectedLogicalWires.length > 0" class="insp-section">
+        <div class="section-title">逻辑关联 <span class="count">{{ selectedPinMark?.associations.length ?? 0 }}</span></div>
+        <div v-if="selectedPinMark" class="logic-list">
+          <div v-for="(assoc, i) in selectedPinMark.associations" :key="`${assoc.kind}:${i}`" class="logic-item">
+            <span class="logic-kind" :class="{ warn: assoc.dangling }">{{ ASSOC_KIND[assoc.kind] || assoc.kind }}</span>
+            <span class="logic-body">
+              <span class="logic-label">{{ assoc.label }}</span>
+              <span class="logic-detail">{{ assoc.detail }}</span>
+            </span>
+          </div>
+        </div>
+        <div v-for="lw in selectedLogicalWires" :key="lw.wireId" class="logic-path-card">
+          <div class="logic-path-head">
+            <span class="logic-label">{{ lw.code }}</span>
+            <span class="logic-path-status" :class="lw.status">{{ lw.summary }}</span>
+          </div>
+          <div class="logic-path-endpoints">{{ lw.endpoints }}</div>
+          <div v-if="lw.steps.length > 0" class="logic-path-steps">
+            <span v-for="(step, si) in lw.steps" :key="`${lw.wireId}:${si}`" class="logic-step" :class="step.kind">{{ step.label }}</span>
+          </div>
+          <ul v-if="lw.notes.length > 0" class="logic-path-notes">
+            <li v-for="(note, ni) in lw.notes" :key="`${lw.wireId}:n:${ni}`">{{ note }}</li>
+          </ul>
         </div>
       </div>
 

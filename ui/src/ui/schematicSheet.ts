@@ -9,9 +9,15 @@ import {
   EMPTY_FILTERS,
   SCHEMATIC_GEOM,
   buildSchematicLayout,
+  textWidth,
+  truncate,
   type SchematicFilters,
   type SchematicLayout
 } from './schematic'
+import type {
+  ProjectedLogicalWire,
+  SchematicProjection
+} from './schematicProjection'
 
 export const SHEET = {
   width: 1000,
@@ -65,6 +71,52 @@ export interface TerminalPinCounts {
   dangling: number
 }
 
+export type ProjectionChipKind = 'port' | 'fuse' | 'ground' | 'pin' | 'wire' | 'splice' | 'mate'
+
+export interface ProjectionChipLayout {
+  x: number
+  y: number
+  w: number
+  text: string
+  kind: ProjectionChipKind
+  title: string
+  /** 后面是否还有同一行的下一枚 chip（画 › 分隔）。 */
+  arrow: boolean
+}
+
+export interface ProjectionNoteLayout {
+  x: number
+  y: number
+  text: string
+}
+
+export interface ProjectionCardLayout {
+  key: string
+  top: number
+  height: number
+  badgeX: number
+  badgeY: number
+  badgeW: number
+  badgeText: string
+  endpointX: number
+  endpointText: string
+  summaryX: number
+  summaryY: number
+  summaryW: number
+  summaryText: string
+  status: string
+  chips: ProjectionChipLayout[]
+  notes: ProjectionNoteLayout[]
+}
+
+export interface SchematicProjectionLayout {
+  top: number
+  headerY: number
+  dividerY: number
+  bottom: number
+  cards: ProjectionCardLayout[]
+}
+
 export interface SchematicSheetLayout {
   metrics: TerminalMetrics
   layout: SchematicLayout
@@ -72,6 +124,7 @@ export interface SchematicSheetLayout {
   height: number
   titleTop: number
   bodyEmptyY: number
+  projection: SchematicProjectionLayout | null
 }
 
 export function terminalMetrics(doc: SchematicDoc): TerminalMetrics {
@@ -151,16 +204,139 @@ export function countTerminalPins(pins: TerminalPinCell[]): TerminalPinCounts {
   return counts
 }
 
-/** 图纸整体布局：端子面板变高时表格自动下移，标题栏跟在最后一行之后。 */
+const PROJ_LEFT = 46
+const PROJ_RIGHT = 954
+const PROJ_CONTENT_W = PROJ_RIGHT - PROJ_LEFT
+const PROJ_CARD_GAP = 8
+const CHIP_H = 18
+const CHIP_GAP = 11
+const NOTE_LINE_H = 13
+
+function wrapTextLines(value: string, maxWidth: number, fontPx: number): string[] {
+  const raw = String(value ?? '').trim()
+  if (!raw) return []
+  const lines: string[] = []
+  let line = ''
+  for (const ch of [...raw]) {
+    if (line !== '' && textWidth(line + ch, fontPx) > maxWidth) {
+      lines.push(line)
+      line = ch
+    } else {
+      line += ch
+    }
+  }
+  if (line !== '') lines.push(line)
+  return lines
+}
+
+function buildProjectionCard(
+  item: ProjectedLogicalWire,
+  top: number
+): ProjectionCardLayout {
+  const badgeText = truncate(item.code || '逻辑导线', 140, 9.5)
+  const badgeW = Math.max(28, textWidth(badgeText, 9.5) + 12)
+  const summaryText = item.summary
+  const summaryW = Math.max(58, textWidth(summaryText, 8.5) + 16)
+  const summaryX = PROJ_RIGHT - summaryW
+  const endpointX = PROJ_LEFT + badgeW + 10
+  const endpointText = truncate(item.endpoints || '—', Math.max(80, summaryX - endpointX - 10), 9.5)
+
+  const chips: ProjectionChipLayout[] = []
+  let chipLineTop = top + 28
+  let cursorX = PROJ_LEFT
+  for (const step of item.steps) {
+    const raw = step.label || step.detail || step.kind
+    const chipText = truncate(raw, 176, 9)
+    const w = Math.max(24, textWidth(chipText, 9) + 12)
+    if (cursorX > PROJ_LEFT && cursorX + w > PROJ_RIGHT) {
+      if (chips.length > 0) chips[chips.length - 1].arrow = false
+      cursorX = PROJ_LEFT
+      chipLineTop += CHIP_H + 4
+    }
+    chips.push({
+      x: cursorX,
+      y: chipLineTop,
+      w,
+      text: chipText,
+      kind: step.kind,
+      title: step.detail || step.label,
+      arrow: true
+    })
+    cursorX += w + CHIP_GAP
+  }
+  if (chips.length > 0) chips[chips.length - 1].arrow = false
+
+  const notes: ProjectionNoteLayout[] = []
+  const chipsBottom = chips.length > 0 ? chipLineTop + CHIP_H : top + 26
+  let noteBaseline = chips.length > 0 ? chipsBottom + 14 : top + 32
+  for (const note of item.notes) {
+    for (const line of wrapTextLines(note, PROJ_CONTENT_W, 8.5)) {
+      notes.push({ x: PROJ_LEFT, y: noteBaseline, text: line })
+      noteBaseline += NOTE_LINE_H
+    }
+  }
+  const contentBottom = notes.length > 0
+    ? notes[notes.length - 1].y + 7
+    : chips.length > 0
+      ? chipsBottom + 10
+      : top + 48
+  const height = Math.max(52, contentBottom - top)
+  return {
+    key: `lw:${item.wireId || item.code}`,
+    top,
+    height,
+    badgeX: PROJ_LEFT,
+    badgeY: top + 5,
+    badgeW,
+    badgeText,
+    endpointX,
+    endpointText,
+    summaryX,
+    summaryY: top + 16,
+    summaryW,
+    summaryText,
+    status: item.status,
+    chips,
+    notes
+  }
+}
+
+function buildSchematicProjectionLayout(
+  projection: SchematicProjection,
+  top: number
+): SchematicProjectionLayout | null {
+  if (!projection.logicalWires.length) return null
+  const cards: ProjectionCardLayout[] = []
+  let cursor = top + 30
+  for (const item of projection.logicalWires) {
+    const card = buildProjectionCard(item, cursor)
+    cards.push(card)
+    cursor += card.height + PROJ_CARD_GAP
+  }
+  return {
+    top,
+    headerY: top + 14,
+    dividerY: top + 22,
+    bottom: cards.length > 0 ? cards[cards.length - 1].top + cards[cards.length - 1].height : top + 30,
+    cards
+  }
+}
+
+/** 图纸整体布局：端子面板变高时表格自动下移，逻辑投影区接在表格后，标题栏始终在最后。 */
 export function buildSchematicSheet(
   doc: SchematicDoc,
-  filters: SchematicFilters = EMPTY_FILTERS
+  filters: SchematicFilters = EMPTY_FILTERS,
+  projection: SchematicProjection | null = null
 ): SchematicSheetLayout {
   const metrics = terminalMetrics(doc)
   const layout = buildSchematicLayout(doc, filters, metrics.tableTop)
   const ys = [...layout.wireRows.map((row) => row.y), ...layout.extras.map((row) => row.y)]
-  const lastBottom = ys.length > 0 ? Math.max(...ys) + SCHEMATIC_GEOM.rowH / 2 : metrics.tableTop + 48
-  const titleTop = Math.max(metrics.tableTop + 70, lastBottom + 16)
+  const hasRows = ys.length > 0
+  const lastBottom = hasRows ? Math.max(...ys) + SCHEMATIC_GEOM.rowH / 2 : metrics.tableTop + 48
+  const projectionTop = hasRows ? lastBottom + 14 : metrics.tableTop + 124
+  const projectionLayout = projection ? buildSchematicProjectionLayout(projection, projectionTop) : null
+  const contentBottom = projectionLayout ? projectionLayout.bottom : lastBottom
+  const titleTop = Math.max(metrics.tableTop + 70, contentBottom + 16)
   const height = titleTop + SHEET.titleBlockH + SHEET.bottomGap
   return {
     metrics,
@@ -168,6 +344,7 @@ export function buildSchematicSheet(
     width: SHEET.width,
     height,
     titleTop,
-    bodyEmptyY: Math.min(titleTop - 30, metrics.tableTop + 92)
+    bodyEmptyY: Math.min(titleTop - 30, metrics.tableTop + 92),
+    projection: projectionLayout
   }
 }

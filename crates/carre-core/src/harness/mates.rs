@@ -71,6 +71,40 @@ impl MateEntry {
             self.code.clone()
         }
     }
+
+    /// 接插件的用途分类（只读派生，不新增落盘字段）：
+    /// 挂了器件 = 器件端；没挂器件但填了配对件 = 线束对线束的中间对接；
+    /// 两样都空 = 悬空端 / 未挂器件。
+    pub fn purpose(&self) -> ConnectorPurpose {
+        if !self.device_id.trim().is_empty() {
+            ConnectorPurpose::Device
+        } else if !self.mate.trim().is_empty() {
+            ConnectorPurpose::Inline
+        } else {
+            ConnectorPurpose::Open
+        }
+    }
+}
+
+/// 接插件用途：把原来隐含在「器件为空 / 有没有配对件」里的语义说出来。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectorPurpose {
+    /// 挂在器件上的终端接插件。
+    Device,
+    /// 不挂器件、靠配对件把两条线束（或同一线束两段）对接起来的中间接插件。
+    Inline,
+    /// 既没挂器件也没配对件：暂未归属的悬空端。
+    Open,
+}
+
+impl ConnectorPurpose {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Device => "器件端",
+            Self::Inline => "中间对接",
+            Self::Open => "未挂器件",
+        }
+    }
 }
 
 /// 配对的状态。**「没填」和「对方没填」必须分开**：前者是没录，后者是录了一半。
@@ -200,6 +234,88 @@ impl MateCatalog {
     }
 }
 
+/// 一条显式对接关系：把配对表从「每个接插件各自填一个 mate 字段」收成一对一对。
+///
+/// 互指的一对只输出一次；单向也保留，`b` 是可选的对端；悬空 / 自指时 `b` 为空。
+/// `inline = true` 只给「双方都没挂器件且互指」的中间接插件 —— 这样器件视角
+/// 才能把「线束对线束的中间对接」和「暂时没挂器件的悬空端」分开显示。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MatePair {
+    pub a: MateEntry,
+    pub b: Option<MateEntry>,
+    pub state: MateState,
+    pub inline: bool,
+}
+
+/// 把全部接插件按配对关系收成一对一对（稳定顺序：按配对两端的 key 排序）。
+pub fn mate_pairs(catalog: &MateCatalog) -> Vec<MatePair> {
+    let mut pairs = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+
+    for entry in catalog.all() {
+        let raw = entry.mate.trim();
+        if raw.is_empty() {
+            continue;
+        }
+        let key = entry.key();
+        let Some((harness, connector)) = parse_mate(raw) else {
+            pairs.push(MatePair {
+                a: entry.clone(),
+                b: None,
+                state: MateState::Missing,
+                inline: false,
+            });
+            continue;
+        };
+        if harness == entry.harness_id && connector == entry.id {
+            pairs.push(MatePair {
+                a: entry.clone(),
+                b: None,
+                state: MateState::Missing,
+                inline: false,
+            });
+            continue;
+        }
+        let Some(other) = catalog.get(&harness, &connector) else {
+            pairs.push(MatePair {
+                a: entry.clone(),
+                b: None,
+                state: MateState::Missing,
+                inline: false,
+            });
+            continue;
+        };
+        let other_key = other.key();
+        let pair_key = if key <= other_key {
+            format!("{key}|{other_key}")
+        } else {
+            format!("{other_key}|{key}")
+        };
+        if !seen.insert(pair_key) {
+            continue;
+        }
+        let state = catalog.state(entry);
+        let inline = state == MateState::Ok
+            && entry.device_id.trim().is_empty()
+            && other.device_id.trim().is_empty();
+        pairs.push(MatePair {
+            a: entry.clone(),
+            b: Some(other.clone()),
+            state,
+            inline,
+        });
+    }
+
+    pairs.sort_by(|left, right| {
+        (left.a.harness_id.as_str(), left.a.code.as_str(), left.a.id.as_str()).cmp(&(
+            right.a.harness_id.as_str(),
+            right.a.code.as_str(),
+            right.a.id.as_str(),
+        ))
+    });
+    pairs
+}
+
 /// 配对关系填得对不对（空 = 没问题）。
 ///
 /// 不报「没填配对件」：现实里一条线束的大半接插件是对接件或悬空端，全都报一遍
@@ -255,11 +371,26 @@ pub fn mate_problems(harness: &Harness, catalog: &MateCatalog) -> Vec<String> {
                 connector.role.trim()
             ));
         }
-        if let Some(issue) = pin_map_issue(&connector.pin_map, connector.cavities) {
+        let mate_cavities = if other.cavities > 0 {
+            Some(other.cavities)
+        } else {
+            None
+        };
+        if let Some(issue) =
+            pin_map_issue_with_mate(&connector.pin_map, connector.cavities, mate_cavities)
+        {
             problems.push(format!(
                 "{} 的孔号映射「{}」{}",
                 entry.label(),
                 connector.pin_map,
+                issue
+            ));
+        }
+        if let Some(issue) = pin_map_symmetry_issue(&connector.pin_map, &other.pin_map) {
+            problems.push(format!(
+                "{} 与 {} 的孔号映射对不上：{}",
+                entry.label(),
+                other.label(),
                 issue
             ));
         }
@@ -268,15 +399,21 @@ pub fn mate_problems(harness: &Harness, catalog: &MateCatalog) -> Vec<String> {
     problems
 }
 
-/// 孔号映射的格式校验：`1-2,2-1`，两边都是孔数范围内的数字。
+/// 孔号映射的格式校验：`1-2,2-1`，两端都是孔数范围内的数字。
 ///
-/// 不校验「对方那边有没有这个孔」——那要读对方孔位，而且对方可能还没录。
-fn pin_map_issue(pin_map: &str, cavities: u32) -> Option<String> {
+/// `mate_cavities` 是对方接插件的孔数：有值时 `to` 按对方孔数校验；没有时（对方孔数
+/// 没录 / 单测只给一端）退回按本端孔数兜底，保持老数据的兼容口径。
+fn pin_map_issue_with_mate(
+    pin_map: &str,
+    cavities: u32,
+    mate_cavities: Option<u32>,
+) -> Option<String> {
     let raw = pin_map.trim();
     if raw.is_empty() {
         return None;
     }
-    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    let mut seen_from: BTreeSet<&str> = BTreeSet::new();
+    let mut seen_to: BTreeSet<&str> = BTreeSet::new();
     for pair in raw.split(',') {
         let pair = pair.trim();
         if pair.is_empty() {
@@ -285,15 +422,64 @@ fn pin_map_issue(pin_map: &str, cavities: u32) -> Option<String> {
         let Some((from, to)) = pair.split_once('-') else {
             return Some("看不懂：要写成 1-2,2-1".to_string());
         };
-        let (Ok(from_no), Ok(to_no)) = (from.trim().parse::<u32>(), to.trim().parse::<u32>())
-        else {
+        let (from, to) = (from.trim(), to.trim());
+        let (Ok(from_no), Ok(to_no)) = (from.parse::<u32>(), to.parse::<u32>()) else {
             return Some("里有不是数字的孔号".to_string());
         };
-        if cavities > 0 && (from_no == 0 || from_no > cavities || to_no == 0 || to_no > cavities) {
+        if cavities > 0 && (from_no == 0 || from_no > cavities) {
             return Some(format!("里有超出孔数（{} 孔）的孔号", cavities));
         }
-        if !seen.insert(from.trim()) {
+        let to_limit = mate_cavities.filter(|limit| *limit > 0).unwrap_or(cavities);
+        if to_limit > 0 && (to_no == 0 || to_no > to_limit) {
+            return Some(if mate_cavities.is_some() {
+                format!("里映射到对方 {to_no} 号孔，但对方只有 {to_limit} 孔")
+            } else {
+                format!("里有超出孔数（{to_limit} 孔）的孔号")
+            });
+        }
+        if !seen_from.insert(from) {
             return Some("里同一个孔写了两次".to_string());
+        }
+        if !seen_to.insert(to) {
+            return Some(format!("里两个孔都映射到对方 {to} 号孔"));
+        }
+    }
+    None
+}
+
+fn pin_map_issue(pin_map: &str, cavities: u32) -> Option<String> {
+    pin_map_issue_with_mate(pin_map, cavities, None)
+}
+
+/// 两端都填了孔号映射时查反向是否一致：
+/// A 写 `1-2`，反方向就必须是 `2-1`；两边都写 `1-2` 只会让追溯在两个方向得到不同结果。
+fn pin_map_symmetry_issue(a_map: &str, b_map: &str) -> Option<String> {
+    let a_raw = a_map.trim();
+    let b_raw = b_map.trim();
+    if a_raw.is_empty() || b_raw.is_empty() {
+        return None;
+    }
+    let parse = |raw: &str| -> Vec<(String, String)> {
+        raw.split(',')
+            .filter_map(|pair| {
+                let (from, to) = pair.trim().split_once('-')?;
+                let (from, to) = (from.trim(), to.trim());
+                if from.is_empty() || to.is_empty() {
+                    None
+                } else {
+                    Some((from.to_string(), to.to_string()))
+                }
+            })
+            .collect()
+    };
+    let b_pairs = parse(b_raw);
+    for (from, to) in parse(a_raw) {
+        if let Some((_, back)) = b_pairs.iter().find(|(left, _)| left == &to) {
+            if back != &from {
+                return Some(format!(
+                    "本端 {from} 号接对方 {to} 号，对方 {to} 号却接本端 {back} 号"
+                ));
+            }
         }
     }
     None

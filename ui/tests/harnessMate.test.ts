@@ -10,12 +10,16 @@ import { describe, expect, it } from 'vitest'
 
 import type { MateRow, TraceDoc } from '../src/api/harness'
 import {
+  connectorPairs,
+  connectorPurpose,
   harnessCount,
   hopText,
   hopVia,
   mateOptionLabel,
+  matePairLabel,
   mateText,
   mateTone,
+  pinMapText,
   traceSummary
 } from '../src/ui/harnessMate'
 
@@ -70,6 +74,102 @@ describe('配对', () => {
     expect(mateTone('悬空')).toBe('bad')
     expect(mateTone('未配对')).toBe('muted')
     expect(mateTone('待保存')).toBe('muted')
+  })
+})
+
+describe('用途与中间对接', () => {
+  it('用途由器件 / 配对件派生，不新增落盘字段', () => {
+    expect(connectorPurpose({ deviceId: 'd-1', mate: '' })).toEqual({
+      key: 'device',
+      label: '器件端'
+    })
+    expect(connectorPurpose({ deviceId: '', mate: 'h-2/c-1' })).toEqual({
+      key: 'inline',
+      label: '中间对接'
+    })
+    expect(connectorPurpose({ deviceId: ' ', mate: ' ' })).toEqual({
+      key: 'open',
+      label: '未挂器件'
+    })
+  })
+
+  it('互指的一对只输出一次，双方没挂器件才算中间对接', () => {
+    const a = mate({
+      key: 'h-1/c-2',
+      id: 'c-2',
+      code: 'HX-0101.C02',
+      harnessId: 'h-1',
+      harnessCode: 'HX-0101',
+      deviceId: '',
+      mate: 'h-2/c-3',
+      state: '已配对',
+      mateCode: 'HX-0102.C01',
+      pinMap: '1-2,2-1'
+    })
+    const b = mate({
+      key: 'h-2/c-3',
+      id: 'c-3',
+      code: 'HX-0102.C01',
+      harnessId: 'h-2',
+      harnessCode: 'HX-0102',
+      deviceId: '',
+      mate: 'h-1/c-2',
+      state: '已配对',
+      mateCode: 'HX-0101.C02',
+      pinMap: ''
+    })
+    const pairs = connectorPairs([b, a])
+    expect(pairs).toHaveLength(1)
+    expect(pairs[0].a.key).toBe('h-1/c-2')
+    expect(pairs[0].b?.key).toBe('h-2/c-3')
+    expect(pairs[0].inline).toBe(true)
+    expect(pairs[0].pinMap).toBe('1-2,2-1')
+    expect(matePairLabel(pairs[0])).toBe('HX-0101.C02 · 线束 HX-0101 ↔ HX-0102.C01 · 线束 HX-0102')
+
+    const hosted = connectorPairs([{ ...a, deviceId: 'd-1' }, b])
+    expect(hosted[0].inline).toBe(false)
+    expect(pinMapText({ pinMap: '' })).toBe('1-1')
+  })
+
+  it('单向、悬空、自指都保留但不算中间对接', () => {
+    const oneWay = mate({
+      key: 'h-1/c-1',
+      id: 'c-1',
+      code: 'HX-0101.C01',
+      deviceId: '',
+      mate: 'h-2/c-9',
+      state: '单向'
+    })
+    const target = mate({
+      key: 'h-2/c-9',
+      id: 'c-9',
+      code: 'HX-0102.C09',
+      harnessId: 'h-2',
+      harnessCode: 'HX-0102',
+      deviceId: '',
+      mate: '',
+      state: '未配对'
+    })
+    const missing = mate({
+      key: 'h-1/c-2',
+      id: 'c-2',
+      code: 'HX-0101.C02',
+      mate: 'h-9/c-1',
+      state: '悬空'
+    })
+    const self = mate({
+      key: 'h-1/c-3',
+      id: 'c-3',
+      code: 'HX-0101.C03',
+      mate: 'h-1/c-3',
+      state: '悬空'
+    })
+    const pairs = connectorPairs([oneWay, target, missing, self])
+    expect(pairs).toHaveLength(3)
+    expect(pairs.every((item) => !item.inline)).toBe(true)
+    expect(pairs.find((item) => item.a.key === 'h-1/c-1')?.state).toBe('单向')
+    expect(pairs.find((item) => item.a.key === 'h-1/c-2')?.b).toBeNull()
+    expect(matePairLabel(pairs.find((item) => item.a.key === 'h-1/c-2')!)).toContain('h-9/c-1')
   })
 })
 

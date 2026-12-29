@@ -38,12 +38,21 @@ use super::*;
 /// 的地和尾舱的地不是一回事（电位差、腐蚀、拆装、检修时要拆哪颗螺丝）。§48
 pub const GND_PREFIX: &str = "gnd:";
 
+/// 器件功能端口直接作为导线端点：`port:<器件id>:<端口id>`。
+///
+/// 不是所有物理落点都经过接插件：蓄电池极柱、起动机螺栓、独立控制器端口
+/// 这类「线直接进器件」的落点，没有孔位表可挂，但电气上就是器件的一个端口。
+pub const PORT_PREFIX: &str = "port:";
+
+/// 保险丝 / 配电盒端子直接作为导线端点：`fuse:<保险丝id>:<IN|OUT>`。
+pub const FUSE_PREFIX: &str = "fuse:";
+
 /// 一个端点落在哪儿。三选一，`node` 非空时前两项必为空。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WireEnd {
     pub connector: String,
     pub pin: String,
-    /// 不是孔的落点：并接点 id（`n-0007`），或者 `gnd:` 开头的搭铁点。
+    /// 不是孔的落点：并接点 id（`n-0007`），或者 `gnd:` / `port:` / `fuse:` 开头的外部端点。
     pub node: String,
 }
 
@@ -55,7 +64,7 @@ impl WireEnd {
             && self.node.trim().is_empty()
     }
 
-    /// `node` 上有落点（并接点、搭铁点都算）。
+    /// `node` 上有落点（并接点、搭铁点、器件端口、保险丝端子都算）。
     pub fn is_node(&self) -> bool {
         !self.node.trim().is_empty()
     }
@@ -71,10 +80,36 @@ impl WireEnd {
         }
     }
 
-    /// 落在并接点上。**只有裸 id 才算** —— `gnd:` 开头的是搭铁点，拿去并接点表里
-    /// 查永远查不到，当成并接点只会得到一句「并接点不存在」的假错。
+    /// 落在器件功能端口上时给出 `(器件 id, 端口 id)`。
+    pub fn device_port(&self) -> Option<(&str, &str)> {
+        let rest = self.node.trim().strip_prefix(PORT_PREFIX)?;
+        let (device, port) = rest.split_once(':')?;
+        let device = device.trim();
+        let port = port.trim();
+        if device.is_empty() || port.is_empty() {
+            None
+        } else {
+            Some((device, port))
+        }
+    }
+
+    /// 落在保险丝端子上时给出 `(保险丝 id, IN|OUT)`。
+    pub fn fuse_terminal(&self) -> Option<(&str, &str)> {
+        let rest = self.node.trim().strip_prefix(FUSE_PREFIX)?;
+        let (fuse, terminal) = rest.split_once(':')?;
+        let fuse = fuse.trim();
+        let terminal = terminal.trim();
+        if fuse.is_empty() || (terminal != "IN" && terminal != "OUT") {
+            None
+        } else {
+            Some((fuse, terminal))
+        }
+    }
+
+    /// 落在并接点上。**只有裸 id 才算** —— `gnd:` / `port:` / `fuse:` 是外部端点，
+    /// 拿去并接点表里查永远查不到，当成并接点只会得到一句「并接点不存在」的假错。
     pub fn is_splice(&self) -> bool {
-        self.is_node() && self.ground_id().is_none()
+        self.is_node() && !has_external_prefix(self.node.trim())
     }
 
     /// 两个字段填了不一样的落点 —— 数据坏了，不是「两个都连」。
@@ -82,6 +117,48 @@ impl WireEnd {
         !self.node.trim().is_empty()
             && (!self.connector.trim().is_empty() || !self.pin.trim().is_empty())
     }
+}
+
+/// 端点值是否带外部端点前缀（搭铁 / 器件端口 / 保险丝端子）。
+pub fn has_external_prefix(node: &str) -> bool {
+    let text = node.trim();
+    text.starts_with(GND_PREFIX)
+        || text.starts_with(PORT_PREFIX)
+        || text.starts_with(FUSE_PREFIX)
+}
+
+/// 外部端点的可读文字；并接点（裸 id）返回 `None`。
+///
+/// 图纸 / 校验 / 快照共用一套说法，避免 `port:d-1:1` 这种内部键漏到界面上。
+pub fn external_endpoint_label(node: &str) -> Option<String> {
+    let text = node.trim();
+    if let Some(id) = text.strip_prefix(GND_PREFIX) {
+        let id = id.trim();
+        return Some(if id.is_empty() {
+            "搭铁点（未填）".to_string()
+        } else {
+            format!("搭铁 {id}")
+        });
+    }
+    if let Some(rest) = text.strip_prefix(PORT_PREFIX) {
+        return Some(match rest.split_once(':') {
+            Some((device, port)) if !device.trim().is_empty() && !port.trim().is_empty() => {
+                format!("端口 {}.{}", device.trim(), port.trim())
+            }
+            _ => format!("端口（格式不对）{rest}"),
+        });
+    }
+    if let Some(rest) = text.strip_prefix(FUSE_PREFIX) {
+        return Some(match rest.split_once(':') {
+            Some((fuse, terminal))
+                if !fuse.trim().is_empty() && (terminal.trim() == "IN" || terminal.trim() == "OUT") =>
+            {
+                format!("保险丝 {} {}", fuse.trim(), terminal.trim())
+            }
+            _ => format!("保险丝（格式不对）{rest}"),
+        });
+    }
+    None
 }
 
 /// 取导线的一端。
@@ -189,7 +266,7 @@ pub fn splice_uses(nodes: &[Node], wires: &[Wire], connectors: &[Connector]) -> 
     for wire in wires {
         for from in [true, false] {
             let end = wire_end(wire, from);
-            // 只有裸 id 才是并接点：`gnd:` / `dev:` 是外部端点，去 rows 里查是白查
+            // 只有裸 id 才是并接点：`gnd:` / `port:` / `fuse:` 是外部端点，去 rows 里查是白查
             if !end.is_splice() {
                 continue;
             }
@@ -255,7 +332,13 @@ pub fn splice_problems(nodes: &[Node]) -> Vec<String> {
 ///
 /// `grounds` 用来确认 `gnd:` 指着的搭铁点还在 —— 搭铁点被删了而导线还指它，
 /// 图上就会画出「接到一个不存在的螺栓」，这比孔指错更难发现。
-pub fn wire_end_problems(wire: &Wire, nodes: &[Node], grounds: &[GroundPoint]) -> Vec<String> {
+pub fn wire_end_problems(
+    wire: &Wire,
+    nodes: &[Node],
+    grounds: &[GroundPoint],
+    devices: &[Device],
+    fuses: &[Fuse],
+) -> Vec<String> {
     let mut problems = Vec::new();
     let name = if wire.no.trim().is_empty() {
         String::new()
@@ -281,8 +364,9 @@ pub fn wire_end_problems(wire: &Wire, nodes: &[Node], grounds: &[GroundPoint]) -
         if !end.is_node() {
             continue;
         }
+        let node = end.node.trim();
         // `gnd:` 后面空着（只手打了前缀）也当没填：指不到具体螺栓就是接不上
-        if end.node.trim().starts_with(GND_PREFIX) {
+        if node.starts_with(GND_PREFIX) {
             match end.ground_id() {
                 None => problems.push(format!(
                     "{}{side}写了搭铁点前缀却没写是哪一个（`gnd:gp-0001` 这种）",
@@ -291,6 +375,47 @@ pub fn wire_end_problems(wire: &Wire, nodes: &[Node], grounds: &[GroundPoint]) -
                 Some(id) if !grounds.iter().any(|item| item.id.trim() == id) => {
                     problems.push(format!(
                         "{}{side}指向的搭铁点 {id} 不存在（可能被删了）",
+                        label(name.clone())
+                    ))
+                }
+                Some(_) => {}
+            }
+            continue;
+        }
+        if node.starts_with(PORT_PREFIX) {
+            match end.device_port() {
+                None => problems.push(format!(
+                    "{}{side}的器件端口格式不对（应写 `port:器件id:端口id`）",
+                    label(name.clone())
+                )),
+                Some((device_id, port_id)) => match devices.iter().find(|item| item.id.trim() == device_id) {
+                    None => problems.push(format!(
+                        "{}{side}指向的器件 {device_id} 不存在（可能被删了）",
+                        label(name.clone())
+                    )),
+                    Some(device)
+                        if !device.functional.ports.iter().any(|port| port.id.trim() == port_id) =>
+                    {
+                        problems.push(format!(
+                            "{}{side}指向 {} 上不存在的端口 {port_id}",
+                            label(name.clone()),
+                            if device.tag.trim().is_empty() { device_id } else { device.tag.trim() }
+                        ))
+                    }
+                    Some(_) => {}
+                },
+            }
+            continue;
+        }
+        if node.starts_with(FUSE_PREFIX) {
+            match end.fuse_terminal() {
+                None => problems.push(format!(
+                    "{}{side}的保险丝端子格式不对（应写 `fuse:保险丝id:IN` 或 `fuse:保险丝id:OUT`）",
+                    label(name.clone())
+                )),
+                Some((fuse_id, _)) if !fuses.iter().any(|item| item.id.trim() == fuse_id) => {
+                    problems.push(format!(
+                        "{}{side}指向的保险丝 {fuse_id} 不存在（可能被删了）",
                         label(name.clone())
                     ))
                 }

@@ -225,3 +225,46 @@
 - **绘制模式顶栏避让**：安卓端图纸页一级顶栏与二级视图胶囊是悬浮层，`SchematicEditorWorkbench.css` 为 `html.is-android .ed-shell:not(.fullscreen)` 增加 `padding-top: 112px`（`box-sizing: border-box`），让工具栏与状态条整体落到悬浮层下方；全屏时不加，保持原满屏布局。
 - **测试**：`logicalWireViews.test.ts` 增至 5 项（逻辑边元数据 / link 标识、逻辑链追踪、挂载工作台默认绘制逻辑线并点击线与标签选中 / 取消、检查器显示两端端口与备注）；`androidUiGuard.test.ts` 增加绘制工作台顶部留空守卫；`docs/android-ui-checklist.md` 增加真机验收项。
 - **拓扑节点新建上级**：`NodeCreateForm` 新增 `preferredParentId`，新建节点时优先把当前主视图选中的节点作为上级；表单打开期间切换选中节点，上级也会跟随当前选中节点，只有未选中或选中项失效时才退回第一个候选。`nodeModule.test.ts` 增至 15 项（新建默认上级、打开表单期间切换选中节点）。
+
+## 电路端点统一模型第一阶段（`feat/circuit-endpoint-model`）
+
+- **统一端点 key**：`schematicTopology.ts` 增加 `pinEndpointKey` / `spliceEndpointKey` / `groundEndpointKey` / `fuseTerminalKey` / `normalizeFuseTerminal`，`ElectricalEndpoint.kind` 复用 `CircuitEndpointKind`；器件端口、孔位、并接点、保险丝端子、搭铁点走同一套 key。
+- **只读绑定派生**：新增 `ui/src/ui/circuitBindings.ts` 的 `buildEndpointBindings({ harness, power, devices })`，生成 `pin-device-port / pin-fuse / pin-ground / fuse-device-port / ground-device-port` 绑定，带 `bound / dangling`、`reason`（`missing-device / missing-port / missing-fuse / missing-ground`）与可读 `detail`；不改后端落盘格式。
+- **并网与内部导通共用**：`ElectricalModel` 新增 `bindings` 与 `internalLinks`；`buildElectricalModel` 改为按绑定并网，旧顺序与悬空并网行为保持不变；开关档位 / 继电器 / 保险丝 / 二极管内部导通规则从 `deviceCircuitParts.ts` 抽到 `circuitBindings.ts` 的 `buildDeviceInternalLinks`，器件原理图直接消费 `model.internalLinks`。
+- **检查消费**：`deviceCircuit` 消费悬空绑定，新增「孔位绑定指向不存在的器件端口 / 保险丝 / 接地点」问题；器件缺失仍由原聚合检查负责，不重复告警。
+- **测试与验证**：新增 `ui/tests/circuitBindings.test.ts` 3 项；`deviceCircuit.test.ts` 23 项、`logicalWireViews.test.ts` 5 项、`netlistPagePlanner.test.ts` 4 项、`functionalSchematicView.test.ts` 4 项通过；`vue-tsc --noEmit` 与 `vite build` 通过。设计 / 后续阶段见 `docs/schematic-editor/endpoint-model.md`。
+
+## 电路端点统一模型第二阶段：物理导线端点扩展（`feat/circuit-endpoint-model`）
+
+- **端点协议**：物理导线继续用 `fromNode / toNode` 表达非孔位落点，新增 `port:<器件id>:<端口id>`（直接落器件功能端口）与 `fuse:<保险丝id>:IN|OUT`（直接落保险丝端子）两种前缀；`gnd:<搭铁点id>` 与裸 id 并接点保持原约定。不新增数据库字段，SQLite schema 仍为 v2，旧数据零迁移。
+- **后端校验与统计**：`WireEnd` 新增 `device_port / fuse_terminal / external_endpoint_label` 与 `has_external_prefix`；`wire_end_problems / wire_stats / wire_problems` 增加 `devices`、`fuses` 入参，校验端口格式 / 器件与端口存在 / 保险丝存在 / 端子只能 IN 或 OUT；命令层 `collect_wire_doc` 与保存校验统一加载 `power` 和 `devices`。
+- **图纸读取同步**：接线图 `schematic.rs`、器件视图 `device_view.rs`、快照差异 `snapshot_diff.rs` 使用统一外部端点文案；并接点统计与拓扑分支只认裸 id，外部端点不再被误当并接点或「已删除」。
+- **前端**：`harnessWire.ts` 增加端口 / 保险丝端点 key、解析与可读标签，端点下拉新增「器件端口」「保险丝端子」两组；`WireView` 加载器件并传入 `power.fuses`；`electricalModel` 将物理导线的 `gnd: / port: / fuse:` 端点归一成与绑定层相同的 key；`schematicBoard` 能把外部端点画到搭铁 / 保险丝 / 器件节点；`harnessCheck / drawingConsistency / schematicSearch / pinTable / schematicModel` 同步识别外部端点，避免误报。
+- **测试**：core 新增器件端口 / 保险丝端子端点校验与统计用例；前端 `harnessWire.test.ts`、`circuitBindings.test.ts`、`schematicBoard.test.ts` 新增用例，`vue-tsc --noEmit` 通过。设计和后续阶段见 `docs/schematic-editor/endpoint-model.md`。
+
+## 电路端点统一模型第三阶段：接插件配对与中间接插件显式化（`feat/circuit-endpoint-model`）
+
+- **用途派生**：不新增落盘字段，按 `deviceId / mate` 派生「器件端 / 中间对接 / 未挂器件」；Rust `MateEntry::purpose()` 与前端 `connectorPurpose(row)` 同口径。
+- **配对归一**：Rust `mate_pairs(&MateCatalog)` 与前端 `connectorPairs(rows)` 都把互指的两行收成一对、只输出一次，按 key 排序；单向 / 悬空 / 自指保留。`inline` 仅用于双方状态 `已配对` 且都不挂器件的中间接插件。
+- **孔号映射校验**：`pin_map_issue_with_mate` 按对方孔数校验目标孔，新增重复目标校验；`pin_map_symmetry_issue` 检查两端都填映射时反向一致；`mate_problems` 统一接入。
+- **连接分区**：接插件表新增「用途」列；孔号映射改为可就地编辑的 `el-input`（占位 `如 1-2,2-1`），改动走原草稿 `markDirty`；头部显示「N 对 / N 对中间对接」，配对计数只统计与本束有关的配对。
+- **器件面板**：器件接插件按线束分组展示「N 个插头 · 跨 N 条线束」；新增「中间对接」分组显示 `A ↔ B`、两端线束与映射，并把两端从「未挂器件（悬空端 / 失效引用）」中剔除。
+- **测试**：Rust `harness::mates::tests` 18 项通过，`cargo test -p carre-core --lib -- --test-threads=1` 全量 638 项通过；前端 `harnessMate.test.ts` 12 项（含用途与中间对接 3 项）、`deviceList.test.ts` 5 项、`androidUiGuard.test.ts` 10 项通过；`vue-tsc --noEmit` 与 `vite build` 通过。设计见 `docs/schematic-editor/endpoint-model.md` 第 7 节。
+
+## 电路端点统一模型第四阶段：逻辑导线的物理实现路径（`feat/circuit-endpoint-model`）
+
+- **纯前端推导**：新增 `ui/src/ui/logicalWirePath.ts`（`buildPhysicalPathGraph / deriveLogicalWirePath / deriveLogicalWirePaths / logicalWirePathSummary`），不新增后端 API / schema，读取已保存的器件、全部线束 / 物理导线与电源主数据。
+- **图规则**：节点为器件端口 / 保险丝端子 / 搭铁点（沿用统一 key）与按线束限定的孔位 / 并接点；边来自 `buildEndpointBindings` 的 bound 绑定、物理导线（含 `gnd:` / `port:` / `fuse:` 直接端点）、接插件配对（孔号映射优先，否则按同信号名已用孔；单向配对按物理插合双向可走，悬空不建边）；不沿器件内部导通边展开。无向图 BFS 取最短路径。
+- **结果状态**：`complete`（物理贯通，steps 输出 端口 → 孔位 → 导线 → 并接点 → 配对 → … → 端口，统计导线 / 并接点 / 配对数与跨线束数）、`partial`（两端各有物理连接但物理图不连通）、`logical`（至少一端未绑定物理孔位 / 导线，仅逻辑连接）；未贯通时 `notes` 说明原因。
+- **界面**：`LogicalWirePanel` 加载全部线束 / 导线 / 电源建立物理图，草稿逻辑导线实时推导；`LogicalWireCard` 底部显示「物理实现路径」汇总、链路标签与未贯通原因。
+- **测试**：新增 `logicalWirePath.test.ts` 7 项；`wireModule.test.ts` 9 项、`androidUiGuard.test.ts` 10 项通过；`vue-tsc --noEmit`、`vite build` 通过。设计见 `docs/schematic-editor/endpoint-model.md` 第 8 节。
+- **跨模块审计修复**：连接页器件面板改传全量 `connectorPairs`（器件视角跨线束，之前只传本束配对会漏掉其他线束的中间对接并把它们留在「未挂器件」）；孔号映射占位避免清空后仍显示旧映射；外部保险丝端点格式校验与 Rust 对齐（必须 `fuse:<id>:IN|OUT`，不能缺端子或多段冒号），`drawingConsistency` / `schematicBoard` / `electricalModel` 同步；`harnessCheck` 的 `fuse-match` 把物理导线直落 `fuse:` 端子的情况纳入保险丝保护范围；`LogicalWirePanel` 物理侧读取失败时不再阻塞主数据，也不按残缺物理图输出路径结论。补充 `harnessCheck` 直接保险丝端点与 `harnessWire` 格式校验用例。
+
+
+## 电路端点统一模型第五阶段：接线图逻辑投影（`feat/circuit-endpoint-model`）
+
+- **投影模型**：新增 `ui/src/ui/schematicProjection.ts`，只读派生当前接插件孔位的绑定标记（器件端口 / 保险丝 / 搭铁）与经过该接插件的显式逻辑导线；完整路径按 `steps` 归孔，`partial / logical` 按端点端口绑定归孔并保留原因。
+- **图纸渲染**：接线图导线行与备用 / 悬空孔行在孔位列旁画逻辑关联小标，端子正视图对应孔位右上角画同色圆点；表格下方新增「逻辑投影」区，显示逻辑导线编号、两端端口、物理路径 chips、状态与未贯通说明；`buildSchematicSheet` 将投影区计入图纸高度并顺延标题栏，导出 SVG / PNG 一并带出。
+- **检查器与数据加载**：右侧检查器选中导线 / 孔位时显示「逻辑关联」；`SchematicView` 接线图视图异步读取器件 / 电源 / 逻辑导线 / 全部线束物理图，读取不全时只关闭路径投影、不挡主图，线束图保持纯物理。
+- **测试与验证**：新增 `schematicProjection.test.ts` 6 项；`schematicSheet.test.ts`、`schematicView.test.ts`（共 20 项）增补用例；定向 vitest 133 项通过，`vue-tsc --noEmit`、`vite build` 通过。设计见 `docs/schematic-editor/endpoint-model.md` 第 9 节。
+- **审计修复**：端口 id 带冒号兼容 `parseDevicePortKey`；多绑定小标补 `+N`；导线行 / 备用孔描述列让小标宽度；备用 / 空置 / 悬空孔检查器补齐路径卡；线束列表 / 逻辑导线读取失败不输出残缺「仅逻辑连接」结论。

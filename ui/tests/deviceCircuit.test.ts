@@ -410,7 +410,21 @@ describe('器件原理图模型', () => {
       ],
       fuses: [],
       grounds: [],
-      boxes: []
+      boxes: [],
+      bindings: [],
+      internalLinks: [
+        {
+          id: 'd-fuse:path:path',
+          deviceId: 'd-fuse',
+          from: 'IN',
+          to: 'OUT',
+          fromKey: 'port:d-fuse:IN',
+          toKey: 'port:d-fuse:OUT',
+          kind: 'path',
+          label: 'IN ↔ OUT 熔断通路',
+          condition: '正常时导通，过流熔断'
+        }
+      ]
     })
     const fuse = circuit.devices.find((device) => device.id === 'd-fuse')!
     expect(fuse.functionalLabel).toBe('保险丝 / 熔断器')

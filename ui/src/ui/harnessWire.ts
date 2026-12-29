@@ -13,6 +13,8 @@
 
 import type {
   ConnectorRow,
+  DeviceRow,
+  FuseRow,
   GroundRow,
   PinSetRow,
   SpliceRow,
@@ -55,9 +57,9 @@ export function wireColorLabel(color: string): string {
 /** 长度来源。**填了长度就必须选一个**，空着等于「不知从哪来的」。 */
 export const LENGTH_SOURCES = ['实测', '计算', '估算']
 
-/** 一个可选的端点：某接插件的某个「已用」孔，或者一个并接点。 */
+/** 一个可选的端点：接插件孔位、并接点、搭铁点、器件功能端口或保险丝端子。 */
 export interface EndpointOption {
-  /** `接插件 id|孔号`，或者并接点的 `node:<节点 id>`。 */
+  /** `接插件 id|孔号`、`node:<节点 id>`、`gnd:<id>`、`port:<器件id>:<端口id>`、`fuse:<保险丝id>:IN|OUT`。 */
   value: string
   label: string
   connector: string
@@ -79,6 +81,12 @@ export const NODE_PREFIX = 'node:'
  */
 export const GND_PREFIX = 'gnd:'
 
+/** 器件功能端口直接作为导线端点：`port:<器件id>:<端口id>`。 */
+export const PORT_PREFIX = 'port:'
+
+/** 保险丝 / 配电盒端子直接作为导线端点：`fuse:<保险丝id>:<IN|OUT>`。 */
+export const FUSE_PREFIX = 'fuse:'
+
 /** 并接点作为端点时的值。 */
 export function nodeEndpointKey(id: string): string {
   const text = (id ?? '').trim()
@@ -91,9 +99,51 @@ export function groundEndpointKey(id: string): string {
   return text ? `${GND_PREFIX}${text}` : ''
 }
 
+/** 器件功能端口作为端点时的值（`port:d-bat:B+`）。 */
+export function portEndpointKey(deviceId: string, portId: string): string {
+  const device = (deviceId ?? '').trim()
+  const port = (portId ?? '').trim()
+  return device && port ? `${PORT_PREFIX}${device}:${port}` : ''
+}
+
+/** 保险丝端子作为端点时的值（`fuse:f-0001:IN`）。 */
+export function fuseEndpointKey(fuseId: string, terminal: string): string {
+  const id = (fuseId ?? '').trim()
+  const side = (terminal ?? '').trim().toUpperCase() === 'IN' ? 'IN' : 'OUT'
+  return id ? `${FUSE_PREFIX}${id}:${side}` : ''
+}
+
 /** 这个端点值是不是搭铁点。 */
 export function isGroundEndpoint(value: string): boolean {
   return (value ?? '').trim().startsWith(GND_PREFIX)
+}
+
+/** 这个端点值是不是外部端点（搭铁点 / 器件端口 / 保险丝端子），即不是接插件孔或裸并接点。 */
+export function isExternalEndpoint(value: string): boolean {
+  const text = (value ?? '').trim()
+  return text.startsWith(GND_PREFIX) || text.startsWith(PORT_PREFIX) || text.startsWith(FUSE_PREFIX)
+}
+
+/** 外部端点的可读文字；并接点（裸 id）返回空串。 */
+export function externalEndpointLabel(value: string): string {
+  const text = (value ?? '').trim()
+  if (text.startsWith(GND_PREFIX)) return `搭铁 ${text.slice(GND_PREFIX.length) || '（未填）'}`
+  if (text.startsWith(PORT_PREFIX)) {
+    const rest = text.slice(PORT_PREFIX.length)
+    const at = rest.indexOf(':')
+    if (at <= 0 || at === rest.length - 1) return `端口（格式不对）${rest}`
+    return `端口 ${rest.slice(0, at)}.${rest.slice(at + 1)}`
+  }
+  if (text.startsWith(FUSE_PREFIX)) {
+    const rest = text.slice(FUSE_PREFIX.length)
+    const at = rest.indexOf(':')
+    if (at <= 0 || at === rest.length - 1) return `保险丝（格式不对）${rest}`
+    const id = rest.slice(0, at).trim()
+    const terminal = rest.slice(at + 1).trim()
+    if (id === '' || (terminal !== 'IN' && terminal !== 'OUT')) return `保险丝（格式不对）${rest}`
+    return `保险丝 ${id} ${terminal}`
+  }
+  return ''
 }
 
 /** 按接插件分组（下拉框的 `el-option-group` 直接用）。 */
@@ -114,13 +164,13 @@ export function endpointKey(connector: string, pin: string): string {
  * 拆端点值；空值全给空串，不抛。
  *
  * `node:` 开头的落在 `node` 上（另外两项为空）—— 三者只有一个会非空。
- * `gnd:` 开头的是搭铁点：**整串原样落到 `node` 上**（写回 `fromNode` 时不能再加
- * `node:` 前缀，否则存进去就是 `node:gnd:gp-0001`）。
+ * `gnd:` / `port:` / `fuse:` 开头的是外部端点：**整串原样落到 `node` 上**（写回
+ * `fromNode` 时不能再加 `node:` 前缀，否则存进去就是 `node:gnd:gp-0001`）。
  */
 export function splitEndpoint(value: string): { connector: string; pin: string; node: string } {
   const text = (value ?? '').trim()
   if (!text) return { connector: '', pin: '', node: '' }
-  if (isGroundEndpoint(text)) return { connector: '', pin: '', node: text }
+  if (isExternalEndpoint(text)) return { connector: '', pin: '', node: text }
   if (text.startsWith(NODE_PREFIX)) {
     return { connector: '', pin: '', node: text.slice(NODE_PREFIX.length) }
   }
@@ -129,11 +179,11 @@ export function splitEndpoint(value: string): { connector: string; pin: string; 
   return { connector: text.slice(0, at), pin: text.slice(at + 1), node: '' }
 }
 
-/** 一根导线某一端的端点值（`接插件id|孔号` / `node:id` / `gnd:gp-0001`）。 */
+/** 一根导线某一端的端点值（`接插件id|孔号` / `node:id` / `gnd:` / `port:` / `fuse:`）。 */
 export function endpointOf(wire: WireRow, side: 'from' | 'to'): string {
   const node = (side === 'from' ? wire.fromNode : wire.toNode) ?? ''
-  // 搭铁点存的就是整串（带前缀），原样交回去
-  if (isGroundEndpoint(node)) return node.trim()
+  // 外部端点存的就是整串（带前缀），原样交回去
+  if (isExternalEndpoint(node)) return node.trim()
   if (node.trim()) return nodeEndpointKey(node)
   return side === 'from'
     ? endpointKey(wire.fromConnector, wire.fromPin)
@@ -150,7 +200,9 @@ export function endpointGroups(
   connectors: ConnectorRow[],
   pinSets: PinSetRow[],
   splices: SpliceRow[] = [],
-  grounds: GroundRow[] = []
+  grounds: GroundRow[] = [],
+  devices: DeviceRow[] = [],
+  fuses: FuseRow[] = []
 ): EndpointGroup[] {
   const rows: EndpointGroup[] = connectors.map((connector) => {
     const set = pinSets.find((item) => item.connector === connector.id)
@@ -197,6 +249,50 @@ export function endpointGroups(
       }))
     })
   }
+
+  // 器件功能端口：蓄电池极柱、起动机螺栓这类「线直接进器件」的落点，没有孔位表可挂。
+  const portOptions: EndpointOption[] = []
+  for (const device of devices) {
+    const ports = device.functional?.ports ?? []
+    for (const port of ports) {
+      if (!port.id) continue
+      const tag = device.tag || device.id
+      const portName = port.name || port.id
+      portOptions.push({
+        value: portEndpointKey(device.id, port.id),
+        label: `${tag} ${device.name || ''} · ${port.id} ${portName}`.replace(/\s+/g, ' ').trim(),
+        connector: PORT_PREFIX,
+        pin: ''
+      })
+    }
+  }
+  if (portOptions.length) {
+    rows.push({ connector: PORT_PREFIX, label: '器件端口', options: portOptions })
+  }
+
+  // 保险丝端子：直接压在保险丝盒 IN / OUT 端子上，不经过接插件孔。
+  const fuseOptions: EndpointOption[] = []
+  for (const fuse of fuses) {
+    if (!fuse.id) continue
+    const code = fuse.code || fuse.id
+    fuseOptions.push(
+      {
+        value: fuseEndpointKey(fuse.id, 'IN'),
+        label: `${code} IN`,
+        connector: FUSE_PREFIX,
+        pin: ''
+      },
+      {
+        value: fuseEndpointKey(fuse.id, 'OUT'),
+        label: `${code} OUT`,
+        connector: FUSE_PREFIX,
+        pin: ''
+      }
+    )
+  }
+  if (fuseOptions.length) {
+    rows.push({ connector: FUSE_PREFIX, label: '保险丝端子', options: fuseOptions })
+  }
   return rows
 }
 
@@ -231,23 +327,25 @@ export function endpointTree(groups: EndpointGroup[]): EndpointNode[] {
   return groups.map((group) => {
     const empty = group.options.length === 0
     const splice = group.connector === NODE_PREFIX
-    const ground = group.connector === GND_PREFIX
+    const external =
+      group.connector === GND_PREFIX ||
+      group.connector === PORT_PREFIX ||
+      group.connector === FUSE_PREFIX
     return {
       value: group.connector || `group:${group.label}`,
       label: empty
-        ? `${group.label}（无已用孔）`
-        : splice || ground
+        ? `${group.label}（${external ? '无可选项' : '无已用孔'}）`
+        : external || splice
           ? `${group.label}（${group.options.length} 个）`
           : `${group.label} · ${group.options.length} 孔`,
       disabled: empty || undefined,
-      // 第二级的 value：孔号；并接点组给**节点 id**、搭铁点组给**搭铁点 id**
-      // （都不带前缀 —— 前缀由第一级那格表达，拼值的时候再加，不然会拼成
-      // `node:node:n-0003` / `gnd:gnd:gp-0001`）
+      // 第二级的 value 都不带前缀 —— 前缀由第一级那格表达，拼值的时候再加，
+      // 不然会拼成 `node:node:n-0003` / `port:port:d-1:1` 这种重复前缀。
       children: group.options.map((option) => ({
         value: splice
           ? splitEndpoint(option.value).node
-          : ground
-            ? option.value.slice(GND_PREFIX.length)
+          : external
+            ? option.value.slice(group.connector.length)
             : option.pin,
         label: option.label
       }))
@@ -264,13 +362,12 @@ export function endpointTree(groups: EndpointGroup[]): EndpointNode[] {
 export function endpointPath(value: string): string[] {
   const text = (value ?? '').trim()
   if (!text) return []
-  if (isGroundEndpoint(text)) {
-    const id = text.slice(GND_PREFIX.length)
-    return id ? [GND_PREFIX, id] : []
-  }
-  if (text.startsWith(NODE_PREFIX)) {
-    const id = text.slice(NODE_PREFIX.length)
-    return id ? [NODE_PREFIX, id] : []
+  const prefix = [GND_PREFIX, PORT_PREFIX, FUSE_PREFIX, NODE_PREFIX].find((item) =>
+    text.startsWith(item)
+  )
+  if (prefix !== undefined) {
+    const id = text.slice(prefix.length)
+    return id ? [prefix, id] : []
   }
   const at = text.indexOf('|')
   if (at <= 0 || at === text.length - 1) return []
@@ -282,8 +379,14 @@ export function endpointFromPath(path: Array<string | number>): string {
   const parent = String(path[0] ?? '').trim()
   const child = String(path[1] ?? '').trim()
   if (!parent || !child) return ''
-  if (parent === NODE_PREFIX) return `${NODE_PREFIX}${child}`
-  if (parent === GND_PREFIX) return `${GND_PREFIX}${child}`
+  if (
+    parent === NODE_PREFIX ||
+    parent === GND_PREFIX ||
+    parent === PORT_PREFIX ||
+    parent === FUSE_PREFIX
+  ) {
+    return `${parent}${child}`
+  }
   return `${parent}|${child}`
 }
 
@@ -319,6 +422,8 @@ export function endpointLabel(value: string, options: EndpointOption[]): string 
   const hit = options.find((option) => option.value === text)
   if (hit) return hit.label
   if (isGroundEndpoint(text)) return `${text.slice(GND_PREFIX.length) || '(空)'}（搭铁点已删除）`
+  if (text.startsWith(PORT_PREFIX)) return `${externalEndpointLabel(text)}（器件端口已失效）`
+  if (text.startsWith(FUSE_PREFIX)) return `${externalEndpointLabel(text)}（保险丝端子已失效）`
   const parts = splitEndpoint(text)
   return parts.node ? '（并接点已删除）' : `${parts.pin}（已失效）`
 }
@@ -371,8 +476,8 @@ export function localIssues(
 
     const from = endpointOf(wire, 'from')
     const to = endpointOf(wire, 'to')
-    if (!from) issues.push(`${name}：起点没选（接插件 + 孔，或者一个并接点 / 搭铁点）`)
-    if (!to) issues.push(`${name}：终点没选（接插件 + 孔，或者一个并接点 / 搭铁点）`)
+    if (!from) issues.push(`${name}：起点没选（接插件孔、并接点、搭铁点、器件端口或保险丝端子）`)
+    if (!to) issues.push(`${name}：终点没选（接插件孔、并接点、搭铁点、器件端口或保险丝端子）`)
     if (from && !known.has(from)) {
       issues.push(`${name}：起点 ${endpointLabel(from, options)} 找不到落点`)
     }
@@ -483,12 +588,12 @@ export function wireRowIssues(
     const from = endpointOf(wire, 'from')
     const to = endpointOf(wire, 'to')
     if (!from) {
-      out.push({ field: 'from', level: 'bad', text: '起点没选（接插件 + 孔，或者一个并接点 / 搭铁点）' })
+      out.push({ field: 'from', level: 'bad', text: '起点没选（接插件孔、并接点、搭铁点、器件端口或保险丝端子）' })
     } else if (!known.has(from)) {
       out.push({ field: 'from', level: 'bad', text: `起点 ${endpointLabel(from, options)} 找不到落点` })
     }
     if (!to) {
-      out.push({ field: 'to', level: 'bad', text: '终点没选（接插件 + 孔，或者一个并接点 / 搭铁点）' })
+      out.push({ field: 'to', level: 'bad', text: '终点没选（接插件孔、并接点、搭铁点、器件端口或保险丝端子）' })
     } else if (!known.has(to)) {
       out.push({ field: 'to', level: 'bad', text: `终点 ${endpointLabel(to, options)} 找不到落点` })
     }

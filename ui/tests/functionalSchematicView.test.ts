@@ -114,7 +114,9 @@ const model: ElectricalModel = {
       deviceIds: [],
       spliceNames: []
     }
-  ]
+  ],
+  bindings: [],
+  internalLinks: []
 }
 
 const meta: DrawingMeta = {

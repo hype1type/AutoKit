@@ -58,6 +58,9 @@ export interface CircuitInternalEdge {
   deviceId: string
   from: string
   to: string
+  /** 规范化端口 key（`port:<deviceId>:<portId>`），供跨视图复用同一端点口径。 */
+  fromKey: string
+  toKey: string
   kind: CircuitInternalKind
   label: string
   condition: string

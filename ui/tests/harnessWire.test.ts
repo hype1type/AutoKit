@@ -9,10 +9,15 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import type { ConnectorRow, GroundRow, PinSetRow, WireRow } from '../src/api/harness'
+import type { ConnectorRow, DeviceRow, FuseRow, GroundRow, PinSetRow, WireRow } from '../src/api/harness'
 import {
+  FUSE_PREFIX,
   GND_PREFIX,
   NODE_PREFIX,
+  PORT_PREFIX,
+  fuseEndpointKey,
+  isExternalEndpoint,
+  portEndpointKey,
   WIRE_COLORS,
   WIRE_COLOR_CODES,
   emptyWire,
@@ -21,6 +26,7 @@ import {
   endpointOf,
   endpointPath,
   endpointTree,
+  externalEndpointLabel,
   groundEndpointKey,
   isGroundEndpoint,
   nextSpliceName,
@@ -429,6 +435,104 @@ describe('搭铁点端点', () => {
     expect(endpointLabel('gnd:gp-9999', options)).toBe('gp-9999（搭铁点已删除）')
     const wire: WireRow = { ...emptyWire(), no: 'W1', fromConnector: 'c-1', fromPin: '1', toNode: 'gnd:gp-9999' }
     expect(localStats([wire], options).dangling).toBe(1)
+  })
+})
+
+describe('器件端口 / 保险丝端子端点', () => {
+  const devices: DeviceRow[] = [
+    {
+      id: 'd-bat',
+      tag: 'BAT',
+      name: '蓄电池',
+      category: '电源',
+      systemTag: '',
+      location: '',
+      coord: '',
+      remark: '',
+      functional: {
+        kind: 'source',
+        ports: [{ id: 'B+', name: '正极', role: 'supply' }],
+        links: [],
+        positions: []
+      }
+    }
+  ]
+  const fuses: FuseRow[] = [
+    {
+      id: 'f-0001',
+      code: 'F01',
+      ratingMa: 10000,
+      kind: '片式',
+      upstream: 'BAT',
+      place: '',
+      boxId: '',
+      slot: '',
+      remark: ''
+    }
+  ]
+
+  it('值带前缀、整串写回 node，并能来回拼路径', () => {
+    expect(portEndpointKey('d-bat', 'B+')).toBe('port:d-bat:B+')
+    expect(fuseEndpointKey('f-0001', 'in')).toBe('fuse:f-0001:IN')
+    expect(isExternalEndpoint('port:d-bat:B+')).toBe(true)
+    expect(isExternalEndpoint('fuse:f-0001:OUT')).toBe(true)
+    expect(isExternalEndpoint('gnd:gp-0001')).toBe(true)
+    expect(isExternalEndpoint('n-0001')).toBe(false)
+
+    for (const value of ['port:d-bat:B+', 'fuse:f-0001:OUT']) {
+      const wire: WireRow = { ...emptyWire(), no: 'W1', fromConnector: 'c-1', fromPin: '1', toNode: value }
+      expect(endpointOf(wire, 'to')).toBe(value)
+      expect(splitEndpoint(value)).toEqual({ connector: '', pin: '', node: value })
+    }
+    expect(endpointPath('port:d-bat:B+')).toEqual([PORT_PREFIX, 'd-bat:B+'])
+    expect(endpointFromPath([PORT_PREFIX, 'd-bat:B+'])).toBe('port:d-bat:B+')
+    expect(endpointPath('fuse:f-0001:IN')).toEqual([FUSE_PREFIX, 'f-0001:IN'])
+    expect(endpointFromPath([FUSE_PREFIX, 'f-0001:IN'])).toBe('fuse:f-0001:IN')
+    expect(externalEndpointLabel('fuse:f-0001')).toContain('格式不对')
+    expect(externalEndpointLabel('fuse:f-0001:SIDE')).toContain('格式不对')
+    expect(externalEndpointLabel('fuse:f-0001:OUT')).toBe('保险丝 f-0001 OUT')
+  })
+
+  it('候选各自成组，二级菜单给去掉前缀的值', () => {
+    const groups = endpointGroups(
+      [connector('c-1', 'CN1')],
+      [pinSet('c-1', ['已用'])],
+      [],
+      [],
+      devices,
+      fuses
+    )
+    const portGroup = groups.find((item) => item.connector === PORT_PREFIX)
+    expect(portGroup?.label).toBe('器件端口')
+    expect(portGroup?.options.map((item) => item.value)).toEqual(['port:d-bat:B+'])
+    expect(portGroup?.options[0].label).toContain('BAT 蓄电池')
+
+    const fuseGroup = groups.find((item) => item.connector === FUSE_PREFIX)
+    expect(fuseGroup?.label).toBe('保险丝端子')
+    expect(fuseGroup?.options.map((item) => item.value)).toEqual(['fuse:f-0001:IN', 'fuse:f-0001:OUT'])
+
+    const tree = endpointTree(groups)
+    const portNode = tree.find((item) => item.value === PORT_PREFIX)
+    expect(portNode?.children?.map((item) => item.value)).toEqual(['d-bat:B+'])
+    const fuseNode = tree.find((item) => item.value === FUSE_PREFIX)
+    expect(fuseNode?.children?.map((item) => item.value)).toEqual(['f-0001:IN', 'f-0001:OUT'])
+  })
+
+  it('落在已存在端口 / 保险丝上不算悬空；删掉后显示失效', () => {
+    const options = flattenOptions(
+      endpointGroups([connector('c-1', 'CN1')], [pinSet('c-1', ['已用'])], [], [], devices, fuses)
+    )
+    const wire: WireRow = {
+      ...emptyWire(),
+      no: 'W1',
+      fromConnector: 'c-1',
+      fromPin: '1',
+      toNode: 'fuse:f-0001:OUT'
+    }
+    expect(localIssues([wire], options)).toEqual([])
+    expect(localStats([wire], options).dangling).toBe(0)
+    expect(endpointLabel('port:d-missing:1', options)).toContain('器件端口已失效')
+    expect(endpointLabel('fuse:f-missing:IN', options)).toContain('保险丝端子已失效')
   })
 })
 

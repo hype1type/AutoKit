@@ -15,10 +15,12 @@ import {
   harnessGroups,
   harnessTree,
   harnessWires,
+  listDevices,
   listHarness,
   loadHarness,
   restoreHarnessWires,
   saveHarnessWires,
+  type DeviceRow,
   type HarnessDoc,
   type HarnessRow,
   type TreeDoc,
@@ -45,6 +47,7 @@ const topTab = ref<TopTab>('physical')
 const physicalTab = ref<PhysicalTab>('wires')
 
 const harnesses = ref<HarnessRow[]>([])
+const devices = ref<DeviceRow[]>([])
 const harnessId = ref('')
 const doc = ref<HarnessDoc | null>(null)
 const treeDoc = ref<TreeDoc | null>(null)
@@ -79,7 +82,9 @@ const wireView = useWireEndpoints(
   () => wires.splices.value,
   () => wires.rows.value,
   () => treeDoc.value,
-  () => power.grounds.value
+  () => power.grounds.value,
+  () => devices.value,
+  () => power.fuses.value
 )
 const endpointGroupList = wireView.groups
 const endpointList = wireView.options
@@ -96,6 +101,15 @@ async function loadHarnessList(): Promise<void> {
     harnesses.value = await listHarness()
   } catch (err) {
     toastError(err, '读线束清单')
+  }
+}
+
+/** 器件端口是导线端点候选之一；读不到器件只少一组候选，不挡导线表打开。 */
+async function loadDeviceOptions(): Promise<void> {
+  try {
+    devices.value = await listDevices()
+  } catch {
+    devices.value = []
   }
 }
 
@@ -275,7 +289,7 @@ const leaveGuard = async (): Promise<boolean> => {
 
 onMounted(async () => {
   setLeaveGuard(leaveGuard)
-  await loadHarnessList()
+  await Promise.all([loadHarnessList(), loadDeviceOptions()])
   if (await applyNav()) return
   if (!harnessId.value && harnesses.value.length) {
     harnessId.value = harnesses.value[0].id

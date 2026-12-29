@@ -150,7 +150,8 @@ pub fn save_splices(
         harness.save_wires(&wires).map_err(invalid_owned)?;
     }
     let power = harness::load_power(project.trim());
-    Ok(collect_wire_doc(&harness, &power.grounds))
+    let devices = harness::load_devices(project.trim());
+    Ok(collect_wire_doc(&harness, &power, &devices))
 }
 
 #[tauri::command]

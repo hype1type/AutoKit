@@ -22,8 +22,12 @@ import {
   listDevices,
   listHarness,
   loadHarness,
+  type DeviceRow,
   type HarnessDoc,
-  type HarnessRow
+  type HarnessRow,
+  type LogicalWireRow,
+  type PowerDoc,
+  type WireDoc
 } from '../api/harness'
 import { openSchematicWindow, type SchematicWindowMode } from '../api/boardWindow'
 import { listCustomSymbols } from '../api/symbols'
@@ -50,6 +54,12 @@ import { useAppStore } from '../stores/app'
 import { toastError, toastOk } from '../ui/feedback'
 import { buildBoardModel, type BoardModel, type SheetLayoutPreset } from '../ui/schematicBoard'
 import { buildElectricalModel, type ElectricalModel } from '../ui/electricalModel'
+import {
+  buildPhysicalPathGraph,
+  deriveLogicalWirePaths,
+  type LogicalWirePath
+} from '../ui/logicalWirePath'
+import { buildSchematicProjection } from '../ui/schematicProjection'
 import { resolveDrawingMeta } from '../ui/drawingSheet'
 import { VIEW_SCOPE_NOTES } from '../ui/schematicBoardCopy'
 import type { SchematicEditTarget, SchematicFilters, SchematicSelection } from '../ui/schematic'
@@ -144,6 +154,16 @@ const history = ref<{ connectorId: string; code: string }[]>([])
 const busy = ref(false)
 const searchEntries = ref<SearchEntry[]>([])
 let indexSeq = 0
+// 接线图逻辑投影的数据源：与全束搜索分开加载，失败不影响主图。
+const wireHarness = ref<HarnessDoc | null>(null)
+const wireDevices = ref<DeviceRow[]>([])
+const wirePower = ref<PowerDoc | null>(null)
+const wireLogicalWires = ref<LogicalWireRow[]>([])
+const wireLogicalPaths = ref<LogicalWirePath[]>([])
+const wireProjectionLoaded = ref(false)
+/** 投影基础数据是否成功读过（器件 / 供电主数据）；失败时不拿空数组把绑定误报成悬空。 */
+const wireProjectionOk = ref(false)
+let projectionSeq = 0
 
 // 整束原理图（A3 图纸含四区模块预设 / 泳道共用；泳道里再切网络优先）
 const board = ref<BoardModel | null>(null)
@@ -208,6 +228,18 @@ const currentHarness = computed(() => harnesses.value.find((item) => item.id ===
 const harnessTitle = computed(() => {
   const row = currentHarness.value
   return row ? `${row.code} ${row.name}`.trim() : ''
+})
+const wireProjection = computed(() => {
+  if (section.value !== 'wire' || !doc.value || !wireProjectionOk.value) return null
+  return buildSchematicProjection({
+    harnessId: harnessId.value,
+    connectorId: doc.value.connector,
+    harness: wireHarness.value,
+    devices: wireDevices.value,
+    power: wirePower.value,
+    logicalWires: wireLogicalWires.value,
+    logicalPaths: wireLogicalPaths.value
+  })
 })
 const scopeNote = computed(() => {
   if (section.value === 'wire') {
@@ -297,11 +329,13 @@ async function loadIndex(id: string): Promise<void> {
   const seq = ++indexSeq
   if (!id) {
     searchEntries.value = []
+    wireHarness.value = null
     return
   }
   try {
     const [harnessDoc, wireDoc] = await Promise.all([loadHarness(id), harnessWires(id)])
     if (seq !== indexSeq) return
+    wireHarness.value = harnessDoc
     searchEntries.value = buildSchematicSearchIndex({
       connectors: harnessDoc.connectors,
       pins: harnessDoc.pins,
@@ -309,7 +343,67 @@ async function loadIndex(id: string): Promise<void> {
       splices: wireDoc.splices
     })
   } catch {
-    if (seq === indexSeq) searchEntries.value = []
+    if (seq === indexSeq) {
+      searchEntries.value = []
+      wireHarness.value = null
+    }
+  }
+}
+
+/**
+ * 读逻辑投影所需的只读数据：器件、电源主数据、显式逻辑导线，以及全束物理图。
+ * 主图（harnessSchematic）不依赖这里；读不全时只关掉路径投影，不把残缺图当成「仅逻辑连接」。
+ */
+async function loadWireProjection(id: string): Promise<void> {
+  const seq = ++projectionSeq
+  wireProjectionLoaded.value = true
+  wireProjectionOk.value = false
+  if (!id) {
+    wireDevices.value = []
+    wirePower.value = null
+    wireLogicalWires.value = []
+    wireLogicalPaths.value = []
+    return
+  }
+  try {
+    // 各数据源失败用 null 表示（和「合法为空数组」区分）：读不到时不拿空图硬推
+    // 「仅逻辑连接」，只保留已经能确认的孔位绑定小标。
+    const [devices, power, logicalWires, harnessRows] = await Promise.all([
+      listDevices(),
+      harnessPower().catch(() => null),
+      harnessLogicalWires().catch(() => null),
+      listHarness().catch(() => null)
+    ])
+    if (seq !== projectionSeq) return
+    wireDevices.value = devices
+    wirePower.value = power
+    wireLogicalWires.value = logicalWires ?? []
+    wireLogicalPaths.value = []
+    wireProjectionOk.value = true
+    if (power === null || logicalWires === null || harnessRows === null) return
+    if (logicalWires.length === 0) return
+    const loaded = await Promise.all(
+      harnessRows.map(async (row): Promise<{ harness: HarnessDoc; wires: WireDoc } | null> => {
+        try {
+          const [harness, wires] = await Promise.all([loadHarness(row.id), harnessWires(row.id)])
+          return { harness, wires }
+        } catch {
+          return null
+        }
+      })
+    )
+    if (seq !== projectionSeq) return
+    if (loaded.some((item) => item === null)) return
+    const harnesses = loaded.filter((item): item is { harness: HarnessDoc; wires: WireDoc } => item !== null)
+    const graph = buildPhysicalPathGraph({ devices, harnesses, power })
+    wireLogicalPaths.value = deriveLogicalWirePaths(logicalWires, graph)
+  } catch {
+    if (seq !== projectionSeq) return
+    wireDevices.value = []
+    wirePower.value = null
+    wireLogicalWires.value = []
+    wireLogicalPaths.value = []
+    wireProjectionOk.value = false
   }
 }
 
@@ -390,6 +484,7 @@ function loadCurrent(id: string): void {
   if (!id) return
   if (section.value === 'wire') {
     void loadIndex(id)
+    void loadWireProjection(id)
     void load(id)
   } else if (section.value === 'schematic') {
     void loadBoard(id)
@@ -448,6 +543,7 @@ function ensureSchematic(): void {
   if (section.value === 'wire') {
     if (!doc.value) void load(id)
     if (!searchEntries.value.length) void loadIndex(id)
+    if (!wireProjectionLoaded.value) void loadWireProjection(id)
   } else if (section.value === 'schematic' && mode.value !== 'draw' && !board.value) {
     void loadBoard(id)
   }
@@ -511,6 +607,13 @@ async function onHarness(id: string): Promise<void> {
   doc.value = null
   board.value = null
   electrical.value = null
+  wireHarness.value = null
+  wireDevices.value = []
+  wirePower.value = null
+  wireLogicalWires.value = []
+  wireLogicalPaths.value = []
+  wireProjectionLoaded.value = false
+  wireProjectionOk.value = false
   loadCurrent(id)
 }
 
@@ -550,6 +653,7 @@ async function reloadCurrent(): Promise<void> {
   }
   if (section.value === 'wire') {
     void loadIndex(harnessId.value)
+    void loadWireProjection(harnessId.value)
     void load(harnessId.value, connectorId.value, { keepHistory: true, preserve: true })
   } else if (section.value === 'schematic' && mode.value === 'draw') {
     editorKey.value += 1
@@ -862,6 +966,7 @@ watch(
             v-model:filters="filters"
             :doc="doc"
             :selection="selection"
+            :projection="wireProjection"
             :fullscreen="app.boardFullscreen"
             @select="onSelect"
             @drill="drill"
@@ -887,6 +992,7 @@ watch(
                     v-else
                     :doc="doc"
                     :selection="selection"
+                    :projection="wireProjection"
                     @select="onSelect"
                     @drill="drill"
                     @navigate="navigateEdit"
@@ -908,6 +1014,7 @@ watch(
             v-model:filters="filters"
             :doc="doc"
             :selection="selection"
+            :projection="wireProjection"
             :fullscreen="app.boardFullscreen"
             @select="onSelect"
             @drill="drill"
@@ -917,6 +1024,7 @@ watch(
             v-if="!app.boardFullscreen && wireRightOpen"
             :doc="doc"
             :selection="selection"
+            :projection="wireProjection"
             @select="onSelect"
             @drill="drill"
             @navigate="navigateEdit"
