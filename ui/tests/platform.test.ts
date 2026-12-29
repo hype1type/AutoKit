@@ -53,7 +53,7 @@ describe('平台能力过滤', () => {
     expect(android.electrical).toBe('readWrite')
   })
 
-  it('Android 设置保留外观、三类代号册、线束颜色、双端同步、关于；隐藏外部程序与备份清理', () => {
+  it('Android 设置保留外观、三类代号册、线束颜色、双端同步、MCP 接入、关于；隐藏外部程序与备份清理', () => {
     expect(visibleTabs(android).map((tab) => tab.value)).toEqual([
       'look',
       'terminal',
@@ -61,12 +61,14 @@ describe('平台能力过滤', () => {
       'connector-code',
       'harness-colors',
       'sync',
+      'mcp',
       'about'
     ])
     expect(visibleTabs(android).map((tab) => tab.value)).not.toContain('paths')
     expect(visibleTabs(android).map((tab) => tab.value)).not.toContain('data')
     expect(visibleTabs(android).map((tab) => tab.value)).not.toContain('clean')
     expect(visibleTabs(desktopCapabilities).map((tab) => tab.value)).toContain('paths')
+    expect(visibleTabs(desktopCapabilities).map((tab) => tab.value)).toContain('mcp')
   })
 
   it('路径展示按目录本身的分隔符拼接', () => {

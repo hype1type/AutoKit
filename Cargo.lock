@@ -575,12 +575,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "carre-mcp"
+version = "1.30.40"
+dependencies = [
+ "carre-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "carre-tauri"
 version = "1.30.40"
 dependencies = [
  "base64 0.22.1",
  "calamine",
  "carre-core",
+ "carre-mcp",
  "chrono",
  "encoding_rs",
  "image",

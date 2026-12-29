@@ -33,6 +33,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 
 [dependencies]
 carre-core = { path = "../carre-core" }
+carre-mcp = { path = "../carre-mcp" }
 tauri = { version = "2", features = [] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-opener = "2"

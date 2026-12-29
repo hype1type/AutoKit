@@ -22,6 +22,7 @@ pub mod image_history;
 pub mod image_window;
 pub mod kb;
 pub mod maintenance;
+pub mod mcp;
 pub mod page_io;
 pub mod pages;
 pub mod parser;
@@ -333,6 +334,11 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         sync::sync_pull,
         sync::sync_qr_matrix,
         sync::sync_scan_qr,
+        mcp::mcp_status,
+        mcp::mcp_check,
+        mcp::mcp_start,
+        mcp::mcp_stop,
+        mcp::mcp_regenerate_token,
         maintenance::scan_orphans,
         maintenance::trash_orphan,
         maintenance::trash_all_orphans,

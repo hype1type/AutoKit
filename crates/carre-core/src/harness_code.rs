@@ -130,6 +130,22 @@ impl Store {
     }
 
     /// 目录里所有册子的摘要，按名称排。
+    /// 只读列册（MCP 等只读入口）：不触发内置种子写入，未落种子时返回空清单。
+    pub fn list_readonly(&self) -> Result<Vec<BookSummary>, String> {
+        if !self.db {
+            return Err("只读查询需要在 SQLite 数据库模式下使用".to_string());
+        }
+        db::list_books_readonly(self)
+    }
+
+    /// 只读读一册（MCP 等只读入口）：不触发内置种子写入。
+    pub fn load_readonly(&self, id: &str) -> Result<CodeBook, String> {
+        if !self.db {
+            return Err("只读查询需要在 SQLite 数据库模式下使用".to_string());
+        }
+        db::load_book_readonly(self, id)
+    }
+
     pub fn list(&self) -> Result<Vec<BookSummary>, String> {
         if self.db {
             return db::list_books(self);
@@ -255,7 +271,13 @@ impl Store {
 
     /// 当前用哪一册；文件不在 / 指向不存在的册子时退回第一册。
     pub fn current_id(&self) -> String {
+        // 首次启动时目录还是空的：先落种子，再把第一册写成当前（免得界面拿到空 id）
         let _ = self.ensure_seeded();
+        self.current_id_readonly()
+    }
+
+    /// 只读取当前册 id：不触发内置种子落库，供只读入口（MCP）使用。
+    fn current_id_readonly(&self) -> String {
         let raw = std::fs::read_to_string(&self.current_file).unwrap_or_default();
         let parsed: serde_json::Value =
             serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null);
@@ -288,12 +310,8 @@ impl Store {
         };
         names.sort();
         let fallback = names.first().cloned().unwrap_or_default();
-        if !fallback.is_empty() {
-            let _ = self.write_current(&fallback);
-        }
         fallback
     }
-
     fn book_exists(&self, id: &str) -> bool {
         if self.db {
             code_book_db::exists(code_book_db::KIND_HARNESS, id).unwrap_or(false)
@@ -400,6 +418,14 @@ fn new_id() -> String {
 
 pub fn list() -> Result<Vec<BookSummary>, String> {
     Store::app().list()
+}
+
+pub fn list_readonly() -> Result<Vec<BookSummary>, String> {
+    Store::app().list_readonly()
+}
+
+pub fn load_readonly(id: &str) -> Result<CodeBook, String> {
+    Store::app().load_readonly(id)
 }
 
 pub fn load(id: &str) -> Result<CodeBook, String> {

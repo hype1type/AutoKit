@@ -98,6 +98,51 @@ fn ensure_ready_inner() -> Result<bool, String> {
     Ok(migrated)
 }
 
+/// 只读检查数据库是否已完成初始化与迁移。
+///
+/// MCP 等只读入口在调用业务读取前先走这里：用只读方式打开，不建目录、不写
+/// schema、不导入旧 JSON。只有当前 schema 版本已经一致且一次性导入标记齐全，
+/// 后续 `with_conn` 里的 `ensure_ready()` 才会全部跳过写入路径。
+pub fn check_ready_readonly() -> Result<(), String> {
+    let path = db_file();
+    if !path.is_file() {
+        return Err(format!(
+            "数据库尚未初始化（{} 不存在）：请先打开一次汽车工具箱完成初始化",
+            path.display()
+        ));
+    }
+    let conn = Connection::open_with_flags(
+        &path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|e| db_err("只读打开数据库失败", e))?;
+    let version: i32 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .map_err(|e| db_err("读取数据库版本失败", e))?;
+    if version != SCHEMA_VERSION {
+        return Err(format!(
+            "数据库版本 {version} 与当前只读入口要求的 {SCHEMA_VERSION} 不一致：请先打开一次汽车工具箱完成升级后再使用 MCP"
+        ));
+    }
+    for key in [
+        "legacy_imported",
+        "codebooks_imported",
+        "catalog_edits_imported",
+        "ui_extra_split_imported",
+    ] {
+        let value: Option<String> = conn
+            .query_row("SELECT value FROM meta WHERE key = ?1", [key], |row| row.get(0))
+            .optional()
+            .map_err(|e| db_err("读取数据库导入状态失败", e))?;
+        if value.as_deref() != Some("1") {
+            return Err(format!(
+                "数据库初始化尚未完成（缺少 {key} 标记）：请先打开一次汽车工具箱完成迁移后再使用 MCP"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// 在已就绪的数据库上执行一段操作。
 pub(crate) fn with_conn<T>(
     f: impl FnOnce(&mut Connection) -> Result<T, String>,

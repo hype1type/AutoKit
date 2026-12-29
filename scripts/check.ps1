@@ -70,6 +70,7 @@ if ($over.Count -eq 0) {
 }
 
 Step 'core 单测' { cargo test -p carre-core --quiet }
+Step 'MCP 单测' { cargo test -p carre-mcp --quiet }
 Step 'command 层单测' { cargo test -p carre-tauri --lib --quiet }
 if (-not $Fast) {
     Step '端到端测试' { cargo test -p carre-tauri --tests --quiet }

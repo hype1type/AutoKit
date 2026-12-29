@@ -61,6 +61,11 @@ const ALLOWED: &[&str] = &[
     "terminal_book",
     "terminal_current",
     // ---- 备份 / 回收站 / 日志（只读查看）----
+    "mcp_status",
+    "mcp_check",
+    "mcp_start",
+    "mcp_stop",
+    "mcp_regenerate_token",
     "list_backups",
     "recent_logs",
     "scan_orphans",

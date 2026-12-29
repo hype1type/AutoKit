@@ -7,7 +7,7 @@
 
 import type { PlatformCapabilities } from '../api/system'
 
-export type SettingsTab = 'look' | 'terminal' | 'harness-code' | 'connector-code' | 'harness-colors' | 'paths' | 'data' | 'sync' | 'clean' | 'about'
+export type SettingsTab = 'look' | 'terminal' | 'harness-code' | 'connector-code' | 'harness-colors' | 'paths' | 'data' | 'sync' | 'mcp' | 'clean' | 'about'
 
 export interface TabDef {
   value: SettingsTab
@@ -36,6 +36,7 @@ export function visibleTabs(caps: PlatformCapabilities | null | undefined): read
     'connector-code',
     'harness-colors',
     'sync',
+    'mcp',
     'about'
   ])
   return TABS.filter((tab) => allowed.has(tab.value))
@@ -94,6 +95,13 @@ export const TABS: readonly TabDef[] = [
     navDesc: '局域网共享与覆盖 / 增量同步',
     pageDesc:
       '同一局域网内的 Windows 与 Android 可以互相同步内容数据：一端开启共享，另一端选择增量或覆盖同步；每次同步前自动备份，可随时还原。'
+  },
+  {
+    value: 'mcp',
+    label: 'MCP 接入',
+    navDesc: '只读 MCP Server、配置与自检',
+    pageDesc:
+      '让外部 AI 客户端以只读方式查询线束、器件、电源、节点与资料库；Windows 使用独立 stdio 程序，Android 使用应用内本机 loopback HTTP 服务。'
   },
   {
     value: 'clean',
