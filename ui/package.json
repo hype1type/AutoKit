@@ -1,7 +1,7 @@
 {
   "name": "autokit-ui",
   "private": true,
-  "version": "1.30.39",
+  "version": "1.30.40",
   "type": "module",
   "description": "汽车工具箱（AutoKit）前端（Vue 3 + Vite + @virt-table/vanilla）",
   "scripts": {
