@@ -69,6 +69,7 @@ function blockZones(model: BoardModel, width: number, height: number): BoardZone
       .sort()
   const power = [...codes('fuse'), ...codes('ground')]
   const connectors = codes('connector')
+  const devices = codes('device')
   const splices = codes('splice')
   const linked = new Set<string>()
   for (const item of model.links) {
@@ -113,7 +114,7 @@ function blockZones(model: BoardModel, width: number, height: number): BoardZone
       key: 'load',
       no: '04',
       label: '负载接插件',
-      sub: `${loadCount} 个负载插件 · 按孔位核对`,
+      sub: `${loadCount} 个负载插件${devices.length ? ` · ${devices.length} 个独立器件` : ''} · 按孔位核对`,
       x: BLOCK_ZONE_X.load,
       y: 40,
       width: Math.max(300, width - BLOCK_ZONE_X.load - 24),
@@ -212,7 +213,7 @@ export function buildBoardGeometry(
     }
   }
   const lanes: BoardGeometry['lanes'] = []
-  const middle = model.nodes.filter((node) => node.kind === 'connector' || node.kind === 'splice')
+  const middle = model.nodes.filter((node) => node.kind === 'connector' || node.kind === 'device' || node.kind === 'splice')
   const middleBottom = Math.max(320, ...middle.map((node) => (positions[node.key]?.y ?? 0) + node.height))
   lanes.push(
     { key: 'power', label: '01 电源 · 保护', y: 48, height: 128 },

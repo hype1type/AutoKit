@@ -143,6 +143,7 @@ const ALLOWED: &[&str] = &[
     "harness_power",
     "harness_schematic",
     "harness_schematic_layout",
+    "harness_get_board_layout",
     "harness_tree",
     "harness_segment_table_csv",
     "harness_projects",

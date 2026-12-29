@@ -20,6 +20,8 @@ import type {
   WireDoc
 } from '../api/harness'
 import { effectiveBoxFeeds, resolveFuseBoxFeed } from './power'
+import { devicePortKey, logicalWirePortKeys, parseDevicePortKey } from './schematicTopology'
+export { devicePortKey } from './schematicTopology'
 
 export type NetKind = 'power' | 'ground' | 'signal'
 export type FuseTerminal = 'IN' | 'OUT'
@@ -194,11 +196,6 @@ export function normalizeFuseTerminal(raw?: string | null): FuseTerminal {
   return (raw || '').trim().toUpperCase() === 'IN' ? 'IN' : 'OUT'
 }
 
-/** 器件功能端口在网络里的节点 key：端口成为正式电气节点，不只是一段挂接说明。 */
-export function devicePortKey(deviceId: string, portId: string): string {
-  return `port:${deviceId}:${portId}`
-}
-
 export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
   const { harness, wires: wireDoc, power, devices } = input
   const connectorMap = new Map(harness.connectors.map((item) => [item.id, item]))
@@ -300,8 +297,9 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
   // 显式逻辑导线：两端都是已定义的器件端口时，直接并网并留下 touched，
   // 这样即使端口没绑孔位，也会形成一条可被器件原理图看到的连接。
   for (const wire of input.logicalWires ?? []) {
-    const a = devicePortKey(wire.fromDevice, wire.fromPort)
-    const b = devicePortKey(wire.toDevice, wire.toPort)
+    const ports = logicalWirePortKeys(wire)
+    const a = ports.from
+    const b = ports.to
     if (!portMeta.has(a) || !portMeta.has(b)) continue
     touch(a)
     touch(b)
@@ -414,11 +412,11 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
       return {
         key,
         kind: 'devicePort',
-        label: `${device?.tag || meta?.device?.id || key.split(':')[1] || '器件'}.${meta?.portId || key.split(':')[2] || ''}`,
+        label: `${device?.tag || meta?.device?.id || parseDevicePortKey(key)?.deviceId || '器件'}.${meta?.portId || parseDevicePortKey(key)?.portId || ''}`,
         detail: [device?.name, meta?.name && meta.name !== meta.portId ? meta.name : ''].filter(Boolean).join(' · ') || meta?.role || '器件端口',
-        deviceId: device?.id || key.split(':')[1] || '',
+        deviceId: device?.id || parseDevicePortKey(key)?.deviceId || '',
         deviceTag: device?.tag || '',
-        devicePort: meta?.portId || key.split(':')[2] || ''
+        devicePort: meta?.portId || parseDevicePortKey(key)?.portId || ''
       }
     }
     return { key, kind: 'splice', label: key, detail: '' }
@@ -469,7 +467,7 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
       if (pin.deviceId && !deviceIds.includes(pin.deviceId)) deviceIds.push(pin.deviceId)
     }
     for (const port of devicePorts) {
-      const deviceId = port.deviceId || port.key.split(':')[1] || ''
+      const deviceId = port.deviceId || parseDevicePortKey(port.key)?.deviceId || ''
       if (deviceId && !deviceIds.includes(deviceId)) deviceIds.push(deviceId)
     }
     const wireList: ElectricalNetWire[] = []

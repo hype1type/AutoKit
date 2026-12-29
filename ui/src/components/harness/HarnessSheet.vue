@@ -20,7 +20,8 @@ import {
   type WireDoc
 } from '../../api/harness'
 import { writeTextFile } from '../../api/system'
-import { uiExtraGet } from '../../api/uiExtra'
+import { uiExtraGet, uiExtraSet } from '../../api/uiExtra'
+import { getHarnessBoardLayout, saveHarnessBoardLayout } from '../../api/schematic'
 import { toastError, toastOk } from '../../ui/feedback'
 import { metersText } from '../../ui/harnessWire'
 import {
@@ -160,14 +161,30 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    const [d, treeDoc, wireDoc, bomDoc, powerDoc, rawLayout] = await Promise.all([
+    const layoutKey = harnessBoardLayoutKey(props.harnessId)
+    const [d, treeDoc, wireDoc, bomDoc, powerDoc, savedBoardLayout] = await Promise.all([
       loadHarness(props.harnessId),
       harnessTree(props.harnessId).catch(() => null),
       harnessWires(props.harnessId).catch(() => null),
       harnessBom(props.harnessId).catch(() => null),
       harnessPower().catch(() => null),
-      uiExtraGet<HarnessBoardLayout>(harnessBoardLayoutKey(props.harnessId)).catch(() => null)
+      getHarnessBoardLayout(props.harnessId).catch(() => null)
     ])
+    if (seq !== loadSeq) return
+    let rawLayout = savedBoardLayout
+    if (rawLayout === null || rawLayout === undefined) {
+      const legacy = await uiExtraGet<HarnessBoardLayout>(layoutKey).catch(() => null)
+      if (legacy) {
+        rawLayout = legacy
+        // 只有后端写入成功才清理旧键；只读模式保存被拦截时保留旧数据，避免版面丢失。
+        try {
+          await saveHarnessBoardLayout(props.harnessId, legacy)
+          await uiExtraSet(layoutKey, null)
+        } catch {
+          /* 保留 ui_extra 旧版面，下次可继续读取 */
+        }
+      }
+    }
     if (seq !== loadSeq) return
     const layout = normalizeHarnessBoardLayout(rawLayout ?? null)
     const tree: TreeDoc = treeDoc ?? { nodes: [], segments: [], problems: [] }

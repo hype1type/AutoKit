@@ -33,6 +33,7 @@ import {
 import { openBoardWindow } from '../../api/boardWindow'
 import { listElectric, type PartRow } from '../../api/electric'
 import { uiExtraGet, uiExtraSet } from '../../api/uiExtra'
+import { getHarnessBoardLayout, saveHarnessBoardLayout } from '../../api/schematic'
 import { useTreeDraft } from '../../composables/useTreeDraft'
 import { isAndroidClient } from '../../ui/platform'
 import { useBoardViewport } from '../../composables/useBoardViewport'
@@ -590,14 +591,30 @@ async function loadData(): Promise<void> {
   loading.value = true
   try {
     const layoutKey = harnessBoardLayoutKey(props.harnessId)
-    const [doc, tree, wireDoc, terminalList, power, rawLayout] = await Promise.all([
+    const [doc, tree, wireDoc, terminalList, power, savedBoardLayout] = await Promise.all([
       loadHarness(props.harnessId),
       harnessTree(props.harnessId),
       harnessWires(props.harnessId),
       listElectric('', '端子').catch(() => []),
       harnessPower().catch(() => null),
-      uiExtraGet<HarnessBoardLayout>(layoutKey).catch(() => null)
+      getHarnessBoardLayout(props.harnessId).catch(() => null)
     ])
+    if (seq !== loadSeq) return
+    let rawLayout = savedBoardLayout
+    if (rawLayout === null || rawLayout === undefined) {
+      // 老数据兼容：此前线束图版面存在 ui_extra；首次读到时迁移进 harness_layout 并清理旧键。
+      const legacy = await uiExtraGet<HarnessBoardLayout>(layoutKey).catch(() => null)
+      if (legacy) {
+        rawLayout = legacy
+        // 只有后端写入成功才清理旧键；只读模式保存被拦截时保留旧数据，避免版面丢失。
+        try {
+          await saveHarnessBoardLayout(props.harnessId, legacy)
+          await uiExtraSet(layoutKey, null)
+        } catch {
+          /* 保留 ui_extra 旧版面，下次可继续读取 */
+        }
+      }
+    }
     if (seq !== loadSeq) return
     connectors.value = doc.connectors
     pinRows.value = doc.pins
@@ -860,7 +877,7 @@ async function persistLayout(): Promise<void> {
   const value =
     payload.positions || payload.spliceAnchors || payload.exits || payload.bundlePorts ? payload : null
   try {
-    await uiExtraSet(harnessBoardLayoutKey(props.harnessId), value)
+    await saveHarnessBoardLayout(props.harnessId, value)
   } catch (err) {
     toastError(err, '保存版面')
   }

@@ -6,6 +6,7 @@ import { nextTick } from 'vue'
 import HarnessBoardWorkbench from '../src/components/harness/HarnessBoardWorkbench.vue'
 import { harnessTree, harnessWires, loadHarness } from '../src/api/harness'
 import { uiExtraGet, uiExtraSet } from '../src/api/uiExtra'
+import { saveHarnessBoardLayout } from '../src/api/schematic'
 
 const connectors = [
   {
@@ -76,6 +77,10 @@ vi.mock('../src/api/electric', () => ({ listElectric: vi.fn(async () => []) }))
 vi.mock('../src/api/uiExtra', () => ({
   uiExtraGet: vi.fn(async () => null),
   uiExtraSet: vi.fn(async () => undefined)
+}))
+vi.mock('../src/api/schematic', () => ({
+  getHarnessBoardLayout: vi.fn(async () => null),
+  saveHarnessBoardLayout: vi.fn(async () => null)
 }))
 vi.mock('../src/api/boardWindow', () => ({ openBoardWindow: vi.fn(async () => undefined) }))
 vi.mock('../src/ui/feedback', () => ({
@@ -199,6 +204,7 @@ describe('线束图画板工作台', () => {
   it('接插件检查器可手动覆盖出线方向并随版面保存', async () => {
     fakeResizeObserver()
     vi.mocked(uiExtraSet).mockClear()
+    vi.mocked(saveHarnessBoardLayout).mockClear()
     const wrapper = mount(HarnessBoardWorkbench, {
       props: { harnessId: 'h-1' },
       global: { stubs }
@@ -228,19 +234,20 @@ describe('线束图画板工作台', () => {
     editSelect.vm.$emit('change', { target: { value: 'up' } })
     await flushPromises()
     await nextTick()
-    expect(vi.mocked(uiExtraSet)).toHaveBeenLastCalledWith('harness-board-layout-v2:h-1', {
+    expect(vi.mocked(saveHarnessBoardLayout)).toHaveBeenLastCalledWith('h-1', {
       exits: { 'house:c-1': 'up' }
     })
     expect(findExitSelect().props('value')).toBe('up')
 
     findExitSelect().vm.$emit('change', { target: { value: 'auto' } })
     await flushPromises()
-    expect(vi.mocked(uiExtraSet)).toHaveBeenLastCalledWith('harness-board-layout-v2:h-1', null)
+    expect(vi.mocked(saveHarnessBoardLayout)).toHaveBeenLastCalledWith('h-1', null)
   })
 
   it('接插件检查器可新增 / 删除出线口，并作为版面数据保存', async () => {
     fakeResizeObserver()
     vi.mocked(uiExtraSet).mockClear()
+    vi.mocked(saveHarnessBoardLayout).mockClear()
     const wrapper = mount(HarnessBoardWorkbench, {
       props: { harnessId: 'h-1' },
       global: { stubs }
@@ -268,8 +275,8 @@ describe('线束图画板工作台', () => {
     await flushPromises()
     await nextTick()
     expect(wrapper.findAll('.bp-card')).toHaveLength(2)
-    const saved = vi.mocked(uiExtraSet).mock.calls.at(-1)
-    expect(saved?.[0]).toBe('harness-board-layout-v2:h-1')
+    const saved = vi.mocked(saveHarnessBoardLayout).mock.calls.at(-1)
+    expect(saved?.[0]).toBe('h-1')
     const payload = saved?.[1] as { bundlePorts?: { id: string; connector: string; name: string; links: string[] }[] }
     expect(payload.bundlePorts).toHaveLength(1)
     expect(payload.bundlePorts?.[0]).toMatchObject({
@@ -283,7 +290,7 @@ describe('线束图画板工作台', () => {
     await flushPromises()
     await nextTick()
     expect(wrapper.findAll('.bp-card')).toHaveLength(1)
-    expect(vi.mocked(uiExtraSet)).toHaveBeenLastCalledWith('harness-board-layout-v2:h-1', null)
+    expect(vi.mocked(saveHarnessBoardLayout)).toHaveBeenLastCalledWith('h-1', null)
   })
 
   it('点击分支点：检查器显示上下级思维导图，且上下级与相关信息只在结构编辑里可改', async () => {
@@ -481,6 +488,7 @@ describe('线束图画板工作台', () => {
       }
     } as never)
     vi.mocked(uiExtraSet).mockClear()
+    vi.mocked(saveHarnessBoardLayout).mockClear()
     const wrapper = mount(HarnessBoardWorkbench, {
       props: { harnessId: 'h-1' },
       global: { stubs }
@@ -515,7 +523,7 @@ describe('线束图画板工作台', () => {
     await nextTick()
     await flushPromises()
 
-    const saved = vi.mocked(uiExtraSet).mock.calls.at(-1)?.[1] as {
+    const saved = vi.mocked(saveHarnessBoardLayout).mock.calls.at(-1)?.[1] as {
       positions?: Record<string, { x: number; y: number }>
     }
     expect(saved?.positions).toBeTruthy()
@@ -614,6 +622,7 @@ describe('线束图画板工作台', () => {
   it('可切换原理图 / 束线图视图：隐藏孔位标注、保存本地偏好且不改版面数据', async () => {
     fakeResizeObserver()
     vi.mocked(uiExtraSet).mockClear()
+    vi.mocked(saveHarnessBoardLayout).mockClear()
     const wrapper = mount(HarnessBoardWorkbench, {
       props: { harnessId: 'h-1' },
       global: { stubs }
@@ -638,7 +647,7 @@ describe('线束图画板工作台', () => {
     expect(wrapper.findAll('button').some((b) => b.text() === '孔位标注')).toBe(false)
     expect(wrapper.text()).toContain('束线图')
     // 视图只是界面偏好：不写版面数据
-    expect(vi.mocked(uiExtraSet)).not.toHaveBeenCalled()
+    expect(vi.mocked(saveHarnessBoardLayout)).not.toHaveBeenCalled()
 
     const schematicBtn = wrapper.findAll('button').find((b) => b.text() === '原理图')!
     await schematicBtn.trigger('click')

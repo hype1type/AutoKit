@@ -318,6 +318,7 @@ function onKindPick(event: Event): void {
       <AppSelect class="tb-select" title="按类型选择当前页元件" aria-label="按类型选择" @change="onKindPick">
         <option value="">按类型选…</option>
         <option value="connector">接插件</option>
+        <option value="device">独立器件</option>
         <option value="splice">并接点</option>
         <option value="fuse">保险丝</option>
         <option value="ground">搭铁点</option>

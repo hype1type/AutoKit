@@ -16,8 +16,9 @@ import type {
 
 import type { ElectricalModel, NetKind } from './electricalModel'
 import { buildElectricalModel } from './electricalModel'
-import { functionalBlockHeight, functionalProblems, groundPortId } from './deviceFunctional'
-import { parsePortRef } from './powerPorts'
+import { functionalBlockHeight, functionalKindLabel, functionalProblems, groundPortId } from './deviceFunctional'
+import { devicePortKey, logicalWireDeviceIds, logicalWirePortKeys } from './schematicTopology'
+import { isSourceRole, parsePortRef, portRoleLabel } from './powerPorts'
 import { resolveDeviceSymbol } from './deviceSymbols'
 import { countSplicePorts, spliceBusHeight, type SplicePortCounts } from './schematicBoardSplice'
 import { buildBoardPages, type BoardPageIndex } from './schematicPaging'
@@ -25,12 +26,14 @@ import type { SymbolDef } from './symbolLibrary'
 import { classifyDevice, type SymbolKind } from './schematicSymbols'
 import {
   BOARD_CONN_W,
+  BOARD_DEVICE_W,
   BOARD_FUSE_H,
   BOARD_FUSE_W,
   BOARD_GROUND_H,
   BOARD_GROUND_W,
   BOARD_SPLICE_W,
   connKey,
+  deviceKey,
   connectorHeight,
   fuseKey,
   groundKey,
@@ -40,7 +43,7 @@ import {
 export type BoardView = 'sheet' | 'lanes' | 'blocks'
 /** A3 图纸布局预设：标准横向 / 四区模块（旧版独立「模块」视图并入 A3 后保留的版面键）。 */
 export type SheetLayoutPreset = 'standard' | 'blocks'
-export type BoardNodeKind = 'connector' | 'splice' | 'fuse' | 'ground'
+export type BoardNodeKind = 'connector' | 'device' | 'splice' | 'fuse' | 'ground'
 
 export interface BoardPinRow {
   pin: string
@@ -300,14 +303,15 @@ export function buildBoardModel(input: BoardInput): BoardModel {
   // 显式逻辑导线落在孔位上的器件：即使这个接插件没有普通导线，也要画出来承载归属线。
   const logicalPairs = new Set<string>()
   for (const wire of logicalWires) {
-    logicalPairs.add(`${wire.fromDevice}:${wire.fromPort}`)
-    logicalPairs.add(`${wire.toDevice}:${wire.toPort}`)
+    const ports = logicalWirePortKeys(wire)
+    logicalPairs.add(ports.from)
+    logicalPairs.add(ports.to)
   }
   if (logicalPairs.size > 0) {
     for (const set of harness.pins) {
       if (logicalPairs.size === 0) break
       for (const pin of defaultPins(set)) {
-        if (pin.deviceId && pin.devicePort && logicalPairs.has(`${pin.deviceId}:${pin.devicePort}`)) {
+        if (pin.deviceId && pin.devicePort && logicalPairs.has(devicePortKey(pin.deviceId, pin.devicePort))) {
           addUnique(connectorIds, set.connector)
         }
       }
@@ -347,25 +351,49 @@ export function buildBoardModel(input: BoardInput): BoardModel {
   // 连到本束器件），就把那条保险丝也画成节点，供显式逻辑导线按 fuseId 落点。
   // 不再按「器件位号 == 保险丝编号」猜。
   const boardDeviceIds = new Set<string>()
+  const addDevice = (id: string): boolean => {
+    const text = (id || '').trim()
+    if (!text || boardDeviceIds.has(text) || !deviceMap.has(text)) return false
+    boardDeviceIds.add(text)
+    return true
+  }
   for (const connId of connectorIds) {
     const set = harness.pins.find((item) => item.connector === connId)
     for (const pin of set ? defaultPins(set) : []) {
-      if (pin.deviceId) boardDeviceIds.add(pin.deviceId)
+      if (pin.deviceId) addDevice(pin.deviceId)
     }
   }
+  // 没有接插件的板子：显式逻辑导线的两端器件也要上板，否则整张图什么都画不出来。
+  for (const id of logicalWireDeviceIds(logicalWires)) addDevice(id)
   let expanded = true
   while (expanded) {
     expanded = false
-    for (const wire of logicalWires) {
-      if (boardDeviceIds.has(wire.fromDevice) || boardDeviceIds.has(wire.toDevice)) {
-        if (wire.fromDevice && !boardDeviceIds.has(wire.fromDevice)) {
-          boardDeviceIds.add(wire.fromDevice)
-          expanded = true
+    for (const id of [...boardDeviceIds]) {
+      const device = deviceMap.get(id)
+      const fn = device?.functional
+      if (fn?.kind === 'fuse') {
+        const fuse = fuseMap.get((fn.fuseId ?? '').trim())?.fuse
+        if (!fuse) continue
+        const explicit = parsePortRef(fuse.upstreamPort)
+        if (explicit && addDevice(explicit.deviceId)) expanded = true
+        if (fuse.boxId) {
+          const boxDevice = devices.find(
+            (item) => item.functional?.kind === 'fuseBox' && (item.functional.boxId ?? '').trim() === fuse.boxId
+          )
+          if (boxDevice && addDevice(boxDevice.id)) expanded = true
         }
-        if (wire.toDevice && !boardDeviceIds.has(wire.toDevice)) {
-          boardDeviceIds.add(wire.toDevice)
-          expanded = true
-        }
+      }
+    }
+    for (const fuseId of fuseRefs) {
+      const fuse = fuseMap.get(fuseId)?.fuse
+      if (!fuse) continue
+      const explicit = parsePortRef(fuse.upstreamPort)
+      if (explicit && addDevice(explicit.deviceId)) expanded = true
+      if (fuse.boxId) {
+        const boxDevice = devices.find(
+          (item) => item.functional?.kind === 'fuseBox' && (item.functional.boxId ?? '').trim() === fuse.boxId
+        )
+        if (boxDevice && addDevice(boxDevice.id)) expanded = true
       }
     }
   }
@@ -502,6 +530,58 @@ export function buildBoardModel(input: BoardInput): BoardModel {
       sheets: connector?.sheets ? [...connector.sheets] : []
     })
   }
+  // 独立器件节点：没有挂载接插件的器件（电源 / 开关 / 继电器 / 搭铁点器件等）
+  // 直接画成器件卡片，显式逻辑导线才有落点；挂了接插件的器件仍由接插件承载，避免同器件画两遍。
+  const hostedDeviceIds = new Set<string>()
+  for (const id of connectorIds) {
+    const deviceId = connectorMap.get(id)?.deviceId
+    if (deviceId) hostedDeviceIds.add(deviceId)
+  }
+  const standaloneDeviceIds = [...boardDeviceIds].filter((id) => !hostedDeviceIds.has(id))
+  for (const id of standaloneDeviceIds) {
+    const device = deviceMap.get(id)
+    if (!device) continue
+    const fn = device.functional
+    const ports = fn?.ports ?? []
+    const rows: BoardPinRow[] = ports.length > 0
+      ? ports.map((port) => ({
+          pin: port.id,
+          signal: port.name || port.id,
+          desc: port.role ? portRoleLabel(port.role) : '',
+          kind: port.role === 'ground' ? '接地' : isSourceRole(port.role) ? '电源' : '',
+          fuse: '',
+          ground: '',
+          bind: (portBinds.get(id)?.[port.id] ?? []).join(' / ')
+        }))
+      : [{ pin: '', signal: '未定义功能端口', desc: '', kind: '', fuse: '', ground: '', bind: '' }]
+    nodes.push({
+      key: deviceKey(device.id),
+      kind: 'device',
+      id: device.id,
+      code: device.tag || device.id,
+      name: device.name || '',
+      sub: fn?.kind ? functionalKindLabel(fn.kind) : device.category || '',
+      width: BOARD_DEVICE_W,
+      height: connectorHeight(rows.length),
+      rows,
+      rating: '',
+      detail: [device.category, device.systemTag, fn?.kind ? functionalKindLabel(fn.kind) : '']
+        .filter(Boolean)
+        .join(' · '),
+      order: order++,
+      device: {
+        tag: device.tag || '',
+        name: device.name || '',
+        category: device.category || '',
+        systemTag: device.systemTag || ''
+      },
+      functional: fn?.kind ? fn : undefined,
+      portBinds: portBinds.get(id),
+      symbol: classifyDevice(device) || 'load',
+      symbolDef: resolveDeviceSymbol(device.symbolId, device, symbols).symbol ?? undefined
+    })
+  }
+  // 供电上游器件引用（用于补独立器件到保险丝的 supply 边）
   for (const id of spliceIds) {
     const name = spliceMap.get(id)?.name || id
     const splicePorts = splicePortCounts.get(id) ?? { inCount: 0, outCount: 0 }
@@ -627,6 +707,10 @@ export function buildBoardModel(input: BoardInput): BoardModel {
       }
       if (sourceEnd) break
     }
+    if (!sourceEnd) {
+      const deviceNode = nodeMap.get(deviceKey(sourceDeviceId))
+      if (deviceNode) sourceEnd = { nodeKey: deviceNode.key, pin: sourcePortId }
+    }
     if (!sourceEnd) continue
     const fuseNode = nodeMap.get(fuseKey(fuse.id))
     links.push({
@@ -674,6 +758,8 @@ export function buildBoardModel(input: BoardInput): BoardModel {
       const hit = nodeMap.get(groundKey(groundId))
       if (hit) return { nodeKey: hit.key }
     }
+    const standalone = nodeMap.get(deviceKey(deviceId))
+    if (standalone) return { nodeKey: standalone.key, pin: portId }
     return null
   }
   const missingEndpointHint = (side: string, deviceId: string, portId: string): string => {
@@ -780,7 +866,11 @@ export function buildBoardModel(input: BoardInput): BoardModel {
     const functional = device.functional
     if (!functional?.kind) continue
     const host = connectorIds.find((id) => connectorMap.get(id)?.deviceId === device.id)
-    const target = host ? connKey(host) : device.id
+    const target = host
+      ? connKey(host)
+      : nodeMap.has(deviceKey(device.id))
+        ? deviceKey(device.id)
+        : device.id
     for (const [index, problem] of functionalProblems(functional).entries()) {
       issues.push({
         id: `func:${device.id}:def:${index}`,

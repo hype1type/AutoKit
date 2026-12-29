@@ -152,7 +152,7 @@ function endDisplay(node: NetTopoNode): EndDisplay {
       tip: `${code} · 并接点 · ${node.degree} 根线`
     }
   }
-  const chip = node.kind === 'fuse' ? '保险丝' : node.kind === 'ground' ? '搭铁' : '节点'
+  const chip = node.kind === 'fuse' ? '保险丝' : node.kind === 'ground' ? '搭铁' : node.kind === 'device' ? '器件' : '节点'
   return {
     title: short(code, 12),
     chip,

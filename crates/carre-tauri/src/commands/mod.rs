@@ -124,6 +124,8 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         harness::harness_schematic,
         harness::harness_schematic_layout,
         harness::harness_save_schematic_layout,
+        harness::harness_get_board_layout,
+        harness::harness_save_board_layout,
         harness::harness_tree,
         harness::harness_save_tree,
         harness::harness_save_extras,
