@@ -255,7 +255,6 @@ describe('CatalogDetail', () => {
     for (const [label, event] of [
       ['框选裁剪', 'crop'],
       ['PDF 取图', 'pdf'],
-      ['交换槽位', 'swap'],
       ['打开文件夹', 'folder'],
       ['刷新', 'refresh']
     ] as const) {
@@ -268,7 +267,7 @@ describe('CatalogDetail', () => {
     const wrapper = mountDetail({ canCrop: false })
     const labels = wrapper.findAll('.el-button').map((item) => item.text())
     expect(labels).not.toContain('框选裁剪')
-    expect(labels).toContain('交换槽位')
+    expect(labels).not.toContain('交换槽位')
     expect(labels).toContain('刷新')
   })
 

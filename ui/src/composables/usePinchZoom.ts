@@ -41,6 +41,8 @@ export interface PinchZoomOptions {
   panBy: (dx: number, dy: number) => void
   /** 第二根手指落下、准备进入捏合时调用（取消单指手势）。 */
   onPinchStart?: () => void
+  /** 捏合结束（抬起任一指 / pointercancel / 组件卸载）时调用，用于恢复手势期间的临时 UI 状态。 */
+  onPinchEnd?: () => void
   /** 可选：当前平移。与 `setViewport` 一起启用「手势中直接写 DOM」的高性能路径。 */
   getPan?: () => ViewPoint
   /** 可选：直接把最终视口写回状态（不做坐标换算，手势结束时调用一次）。 */
@@ -106,9 +108,11 @@ export function usePinchZoom(options: PinchZoomOptions): void {
   }
 
   function reset(): void {
+    const wasPinching = pinch !== null
     if (pinch && pinch.raf) cancelFrame(pinch.raf)
     pointers.clear()
     pinch = null
+    if (wasPinching) options.onPinchEnd?.()
   }
 
   function beginPinch(): void {
@@ -175,13 +179,15 @@ export function usePinchZoom(options: PinchZoomOptions): void {
     }
 
     // 兼容旧调用方：没有 getPan / setViewport 时按增量走原来的两条回调。
+    // 先把两指中点的位移补上，再以新中点为中心缩放：上一帧中点下的内容先被平移到
+    // 当前中点，再被 zoomAtPoint 原地留住。反过来先缩放再平移会把中点位移按旧比例
+    // 漏掉一部分（放大时画面会往一根手指那边偏）。
     const rect = target.getBoundingClientRect()
     let nextZoom = Math.min(maxZoom, Math.max(minZoom, raw))
     if (raw <= minZoom || raw >= maxZoom) {
       p.startZoom = nextZoom
       p.startDist = p.dist
     }
-    options.zoomAtPoint(nextZoom, p.midX - rect.left, p.midY - rect.top)
     const dx = p.midX - p.lastMidX
     const dy = p.midY - p.lastMidY
     if (dx !== 0 || dy !== 0) {
@@ -189,6 +195,7 @@ export function usePinchZoom(options: PinchZoomOptions): void {
       p.lastMidX = p.midX
       p.lastMidY = p.midY
     }
+    options.zoomAtPoint(nextZoom, p.midX - rect.left, p.midY - rect.top)
   }
 
   function flushFrame(): void {
@@ -217,6 +224,7 @@ export function usePinchZoom(options: PinchZoomOptions): void {
       options.setViewport(p.result.zoom, p.result.pan)
     }
     pinch = null
+    options.onPinchEnd?.()
   }
 
   function onPointerDown(event: PointerEvent): void {

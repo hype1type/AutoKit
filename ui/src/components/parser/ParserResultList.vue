@@ -62,6 +62,21 @@ function nameTitle(row: TableRow): string {
   return row.remark ? `${row.name} · ${row.remark}` : row.name
 }
 
+/**
+ * 结果行的右键：桌面鼠标右键去标准件目录。
+ * Android 长按在可选文本上时留给系统文本选择 / 复制，不再抢成目录右键菜单。
+ */
+function onRowContextMenu(event: MouseEvent, row: TableRow) {
+  const target = event.target as Element | null
+  const onText = target?.closest('.selectable') !== null && target !== null
+  // 已经选中文本时右键：留给系统复制菜单（桌面）或文本选择菜单（Android）。
+  if (onText && (window.getSelection()?.toString() ?? '') !== '') return
+  if (onText && document.documentElement.classList.contains('is-android')) return
+  event.preventDefault()
+  event.stopPropagation()
+  emit('catalog', row)
+}
+
 /** 标记圈的悬停提示：和演示稿同一套说法。 */
 function dotTitle(row: TableRow): string {
   if (row.isError) return '错误记录不能标记为已录入'
@@ -116,7 +131,7 @@ function dotTitle(row: TableRow): string {
           </button>
         </label>
       </div>
-      <div class="c-sum">{{ summary }}</div>
+      <div class="c-sum selectable">{{ summary }}</div>
     </div>
 
     <!-- 本批操作：演示稿里这一条就在筛选下面，窄一些的按钮正好一行放下 -->
@@ -125,7 +140,7 @@ function dotTitle(row: TableRow): string {
       <el-button text size="small" :disabled="!hasBatch" @click="emit('undo')">撤销</el-button>
       <el-button text size="small" :disabled="!hasBatch" @click="emit('clear-marks')">清除标记</el-button>
       <span class="fill" />
-      <el-button text size="small" :disabled="!hasBatch" @click="emit('export-items')">
+      <el-button size="small" :disabled="!hasBatch" @click="emit('export-items')">
         导出项{{ exportPicked ? `（${exportPicked}）` : '' }}
       </el-button>
       <el-dropdown trigger="click" :disabled="!hasBatch" @command="(cmd: string) => emit('export', cmd)">
@@ -151,13 +166,13 @@ function dotTitle(row: TableRow): string {
         :data-index="i"
         title="选中这条；右键去标准件目录"
         @click="emit('select', row)"
-        @contextmenu.prevent.stop="emit('catalog', row)"
+        @contextmenu="onRowContextMenu($event, row)"
       >
         <button type="button" class="dot-btn" :title="dotTitle(row)" @click.stop="emit('mark', row)">
           <span class="dot" :class="row.mark" />
         </button>
-        <span class="cr-code" :title="row.code">{{ row.code }}</span>
-        <span class="cr-name" :title="nameTitle(row)">
+        <span class="cr-code selectable" :title="row.code">{{ row.code }}</span>
+        <span class="cr-name selectable" :title="nameTitle(row)">
           <span class="nm-t" :class="{ err: row.isError }">{{ row.name }}</span>
           <span v-if="row.remark" class="nm-rm">· {{ row.remark }}</span>
         </span>

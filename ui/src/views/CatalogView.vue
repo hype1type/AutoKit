@@ -51,9 +51,7 @@ import {
   type GroupContext
 } from '../api/catalogGroup'
 import { undoLastImageEdit } from '../api/imageHistory'
-import { open as openDialogFn } from '@tauri-apps/plugin-dialog'
 
-import { checkImport, checkRead, type CheckDoc } from '../api/checks'
 import { copyText } from '../api/clipboard'
 import { openPdfWindow, syncPdfWindow } from '../api/pdf'
 import { useAppStore } from '../stores/app'
@@ -72,7 +70,6 @@ import EntryHistoryDialog from '../components/catalog/EntryHistoryDialog.vue'
 import GroupShareDialog from '../components/catalog/GroupShareDialog.vue'
 import ImageHistoryDialog from '../components/catalog/ImageHistoryDialog.vue'
 import PickTray from '../components/catalog/PickTray.vue'
-import CheckDocDialog from '../components/catalog/CheckDocDialog.vue'
 import RowMenu from '../components/catalog/RowMenu.vue'
 import SlotPanel from '../components/catalog/SlotPanel.vue'
 
@@ -93,62 +90,6 @@ function onNarrowMq(event: MediaQueryListEvent) {
 }
 narrowMq.addEventListener('change', onNarrowMq)
 onBeforeUnmount(() => narrowMq.removeEventListener('change', onNarrowMq))
-
-/**
- * 校核文件：目录里直接看 / 导入。
- *
- * 有文件就弹「校核文件」表格（列 = 校核表里的参数名 + 单位，行 = 规格），
- * 没有就先选文件导入。以前只能去「资料进度」里导入，看完还得回来对参数。
- */
-const showCheckDoc = ref(false)
-const checkDoc = ref<CheckDoc | null>(null)
-
-async function loadCheckDoc(code: string) {
-  if (!code) {
-    checkDoc.value = null
-    return
-  }
-  try {
-    checkDoc.value = await checkRead(code)
-  } catch (err) {
-    checkDoc.value = null
-    toastError(err, '读校核文件失败')
-  }
-}
-
-/** 工具栏「校核文件」：有就预览，没有就让选文件导入。 */
-async function openCheckDoc() {
-  const code = active.value
-  if (!code) {
-    app.setStatus('先在清单里选一个编号', 'error')
-    return
-  }
-  await loadCheckDoc(code)
-  if (!checkDoc.value) {
-    await importCheckDoc()
-    return
-  }
-  showCheckDoc.value = true
-}
-
-/** 选一份 JSON 当这个编号的校核文件（按它的组 / 品种存）。 */
-async function importCheckDoc() {
-  const code = active.value
-  if (!code) return
-  try {
-    const picked = await openDialogFn({
-      multiple: false,
-      filters: [{ name: '校核文件 JSON', extensions: ['json'] }]
-    })
-    if (!picked || Array.isArray(picked)) return
-    const row = await checkImport(code, picked)
-    await loadCheckDoc(code)
-    showCheckDoc.value = true
-    toastOk(`已导入校核文件：${row.group || row.variety} 组 · ${row.columns} 列 / ${row.rows} 行（同一页共用一份）`)
-  } catch (err) {
-    toastError(err, '导入校核文件失败')
-  }
-}
 
 const rows = ref<CatalogRow[]>([])
 const groups = ref<GroupRow[]>([])
@@ -599,7 +540,6 @@ watch(
       <div v-if="moreOpen" class="menu-mask" @click="moreOpen = false" />
       <div v-if="moreOpen" class="more-menu">
         <button v-if="app.capabilities.multiWindow" type="button" @click="moreOpen = false; previewActive()">看大图</button>
-        <button type="button" @click="moreOpen = false; openCheckDoc()">校核文件</button>
         <button type="button" @click="moreOpen = false; showHistory = true">图片历史</button>
         <button type="button" @click="moreOpen = false; showEditHistory = true">条目历史</button>
         <button type="button" @click="openDedupeMenu">去重检查</button>
@@ -717,12 +657,6 @@ watch(
       </div>
     </div>
 
-    <CheckDocDialog
-      v-model="showCheckDoc"
-      :doc="checkDoc"
-      :code="active"
-      @replace="importCheckDoc"
-    />
     <EditEntryDialog v-model="editing" :row="editingRow" @saved="onEdited" />
     <EntryHistoryDialog
       v-model="showEditHistory"

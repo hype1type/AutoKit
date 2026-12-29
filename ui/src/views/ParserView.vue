@@ -27,7 +27,6 @@ import {
   parserBatch,
   parserClear,
   parserConfig,
-  saveParserConfig,
   setMarked,
   undoMarks,
   type ParseBatch,
@@ -42,7 +41,6 @@ import { useAppStore } from '../stores/app'
 import { confirmAction, toast, toastError, toastOk } from '../ui/feedback'
 import { useHotkeys } from '../ui/hotkeys'
 import { inputLineCount, tableRowsOf, type TableRow } from '../ui/parserTable'
-import FieldPanel from '../components/parser/FieldPanel.vue'
 import HistoryPanel from '../components/parser/HistoryPanel.vue'
 import ParserInspector from '../components/parser/ParserInspector.vue'
 import ParserResultList from '../components/parser/ParserResultList.vue'
@@ -58,7 +56,6 @@ const filter = ref<RecordFilter>('all')
 const keyword = ref('')
 const busy = ref(false)
 const config = ref<ParserConfig | null>(null)
-const showFields = ref(false)
 const showHistory = ref(false)
 /**
  * 选中行的 `record.index`（不是数组下标）。
@@ -430,22 +427,6 @@ function onExport(command: unknown) {
   else if (command === 'copy') void doCopy()
 }
 
-async function onSaveFields(payload: {
-  order: string[]
-  checked: Record<string, boolean>
-  enableDupCheck: boolean
-  autoAddHistory: boolean
-}) {
-  try {
-    await saveParserConfig(payload)
-    showFields.value = false
-    await loadConfig()
-    toastOk('输出字段已保存（下次解析生效）')
-  } catch (err) {
-    toastError(err, '保存设置失败')
-  }
-}
-
 /** 结果行上下挪（无输入焦点时；旧版 key_idle 的 ↑↓）。挪完检查器跟着换。 */
 function moveFocus(delta: number) {
   if (records.value.length === 0) return
@@ -535,7 +516,7 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
 
 <template>
   <div class="view parser-view">
-    <!-- 顶栏：标题 · 收起输入栏 · 本批提示 · 输出字段 / 历史库 -->
+    <!-- 顶栏：标题 · 收起输入栏 · 本批提示 · 历史库 -->
     <div class="parse-top">
       <span class="p-title">
         <span class="ico" aria-hidden="true">
@@ -561,7 +542,6 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
         查重 {{ config?.enableDupCheck ? '开' : '关' }} · 自动记历史
         {{ config?.autoAddHistory ? '开' : '关' }} · 本批标记 {{ markedCount }}
       </span>
-      <el-button size="small" @click="showFields = true">输出字段</el-button>
       <el-button size="small" @click="showHistory = true">历史库</el-button>
     </div>
 
@@ -625,12 +605,6 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
       />
     </div>
 
-    <FieldPanel
-      v-if="showFields && config"
-      :config="config"
-      @close="showFields = false"
-      @save="onSaveFields"
-    />
     <HistoryPanel v-model="showHistory" @updated="loadConfig()" />
 
     <!-- 导出项：CSV / Excel 按勾选项做表头，TXT 只输出勾选的字段 -->
@@ -685,7 +659,7 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
   background: var(--color-bg);
 }
 
-/* 顶栏 40px：标题 + 收起输入栏 + 提示 + 输出字段 / 历史库（演示稿 C 的 .p-top） */
+/* 顶栏 40px：标题 + 收起输入栏 + 提示 + 历史库（演示稿 C 的 .p-top） */
 .parse-top {
   flex: none;
   display: flex;
