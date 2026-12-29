@@ -576,7 +576,7 @@ dependencies = [
 
 [[package]]
 name = "carre-tauri"
-version = "1.30.35"
+version = "1.30.37"
 dependencies = [
  "base64 0.22.1",
  "calamine",

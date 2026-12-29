@@ -37,6 +37,31 @@ fn ground(id: &str, code: &str) -> GroundPoint {
     }
 }
 
+fn device(id: &str, tag: &str, ports: &[&str]) -> Device {
+    Device {
+        id: id.to_string(),
+        tag: tag.to_string(),
+        functional: DeviceFunctional {
+            ports: ports
+                .iter()
+                .map(|port| FunctionalPort {
+                    id: (*port).to_string(),
+                    ..FunctionalPort::default()
+                })
+                .collect(),
+            ..DeviceFunctional::default()
+        },
+        ..Device::default()
+    }
+}
+
+fn fuse(id: &str) -> Fuse {
+    Fuse {
+        id: id.to_string(),
+        ..Fuse::default()
+    }
+}
+
 /* ---------- 搭铁点当端点（§48） ---------- */
 
 #[test]
@@ -63,7 +88,7 @@ fn splice_end_has_no_ground_id() {
 #[test]
 fn missing_ground_is_reported() {
     let item = wire("W1", "gnd:gp-0009", "c-0001", "1");
-    let problems = wire_end_problems(&item, &[], &[ground("gp-0001", "G1")]);
+    let problems = wire_end_problems(&item, &[], &[ground("gp-0001", "G1")], &[], &[]);
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(
         problems[0].contains("搭铁点 gp-0009 不存在"),
@@ -74,14 +99,14 @@ fn missing_ground_is_reported() {
 #[test]
 fn existing_ground_passes() {
     let item = wire("W1", "gnd:gp-0001", "c-0001", "1");
-    let problems = wire_end_problems(&item, &[], &[ground("gp-0001", "G1")]);
+    let problems = wire_end_problems(&item, &[], &[ground("gp-0001", "G1")], &[], &[]);
     assert!(problems.is_empty(), "{problems:?}");
 }
 
 #[test]
 fn ground_prefix_without_id_is_reported() {
     let item = wire("W1", "gnd:", "c-0001", "1");
-    let problems = wire_end_problems(&item, &[], &[ground("gp-0001", "G1")]);
+    let problems = wire_end_problems(&item, &[], &[ground("gp-0001", "G1")], &[], &[]);
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].contains("没写是哪一个"), "{problems:?}");
 }
@@ -262,7 +287,7 @@ fn unnamed_splice_is_not_an_error() {
 fn wire_to_missing_splice_is_reported() {
     let nodes = vec![node("n-0001", NodeKind::Splice, "466")];
     let item = wire("A", "n-0002", "c-0001", "1");
-    let problems = wire_end_problems(&item, &nodes, &[]);
+    let problems = wire_end_problems(&item, &nodes, &[], &[], &[]);
     assert_eq!(problems.len(), 1);
     assert!(problems[0].contains("起点"), "{problems:?}");
     assert!(problems[0].contains("不存在"), "{problems:?}");
@@ -272,7 +297,7 @@ fn wire_to_missing_splice_is_reported() {
 fn wire_to_unnamed_splice_is_reported() {
     let nodes = vec![node("n-0001", NodeKind::Splice, "")];
     let item = wire("A", "n-0001", "c-0001", "1");
-    let problems = wire_end_problems(&item, &nodes, &[]);
+    let problems = wire_end_problems(&item, &nodes, &[], &[], &[]);
     assert!(problems[0].contains("没起名"), "{problems:?}");
 }
 
@@ -282,7 +307,7 @@ fn conflict_is_reported_once_per_end() {
     let mut item = wire("A", "n-0001", "c-0001", "1");
     item.from_connector = "c-0001".to_string();
     item.from_pin = "1".to_string();
-    let problems = wire_end_problems(&item, &nodes, &[]);
+    let problems = wire_end_problems(&item, &nodes, &[], &[], &[]);
     // 只报一条：起点两个落点；终点是接插件孔，这半不归这里管
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].contains("同时指了"), "{problems:?}");
@@ -322,4 +347,72 @@ fn self_loop_on_a_splice_is_caught() {
     assert!(item.is_self_loop());
     item.to_node = "n-0002".to_string();
     assert!(!item.is_self_loop());
+}
+
+/* ---------- 器件端口 / 保险丝端子当端点（§56） ---------- */
+
+#[test]
+fn device_port_end_is_read_back_whole() {
+    let item = wire("W1", "port:d-bat:B+", "c-0001", "1");
+    let from = wire_end(&item, true);
+    assert!(from.is_node());
+    assert!(!from.is_splice());
+    assert_eq!(from.device_port(), Some(("d-bat", "B+")));
+    assert_eq!(external_endpoint_label(&item.from_node).as_deref(), Some("端口 d-bat.B+"));
+}
+
+#[test]
+fn missing_device_or_port_is_reported() {
+    let devices = vec![device("d-bat", "BAT", &["B+"])];
+    let ok = wire("W1", "port:d-bat:B+", "c-0001", "1");
+    assert!(wire_end_problems(&ok, &[], &[], &devices, &[]).is_empty());
+
+    let missing_device = wire("W2", "port:d-nope:B+", "c-0001", "1");
+    let problems = wire_end_problems(&missing_device, &[], &[], &devices, &[]);
+    assert!(problems[0].contains("器件 d-nope 不存在"), "{problems:?}");
+
+    let missing_port = wire("W3", "port:d-bat:OUT", "c-0001", "1");
+    let problems = wire_end_problems(&missing_port, &[], &[], &devices, &[]);
+    assert!(problems[0].contains("不存在的端口 OUT"), "{problems:?}");
+
+    let malformed = wire("W4", "port:d-bat", "c-0001", "1");
+    let problems = wire_end_problems(&malformed, &[], &[], &devices, &[]);
+    assert!(problems[0].contains("格式不对"), "{problems:?}");
+}
+
+#[test]
+fn fuse_terminal_end_is_read_back_whole() {
+    let item = wire("W1", "fuse:f-0001:IN", "c-0001", "1");
+    let from = wire_end(&item, true);
+    assert!(from.is_node());
+    assert!(!from.is_splice());
+    assert_eq!(from.fuse_terminal(), Some(("f-0001", "IN")));
+    assert_eq!(external_endpoint_label(&item.from_node).as_deref(), Some("保险丝 f-0001 IN"));
+}
+
+#[test]
+fn missing_or_malformed_fuse_terminal_is_reported() {
+    let fuses = vec![fuse("f-0001")];
+    let ok = wire("W1", "fuse:f-0001:OUT", "c-0001", "1");
+    assert!(wire_end_problems(&ok, &[], &[], &[], &fuses).is_empty());
+
+    let missing = wire("W2", "fuse:f-0009:IN", "c-0001", "1");
+    let problems = wire_end_problems(&missing, &[], &[], &[], &fuses);
+    assert!(problems[0].contains("保险丝 f-0009 不存在"), "{problems:?}");
+
+    let bad_terminal = wire("W3", "fuse:f-0001:SIDE", "c-0001", "1");
+    let problems = wire_end_problems(&bad_terminal, &[], &[], &[], &fuses);
+    assert!(problems[0].contains("格式不对"), "{problems:?}");
+}
+
+#[test]
+fn external_ends_are_not_counted_as_splice() {
+    let nodes = vec![node("n-0001", NodeKind::Splice, "466")];
+    let wires = vec![
+        wire("A", "n-0001", "c-0001", "1"),
+        wire("B", "port:d-bat:B+", "c-0002", "2"),
+        wire("C", "fuse:f-0001:IN", "c-0003", "3"),
+    ];
+    let uses = splice_uses(&nodes, &wires, &[]);
+    assert_eq!(uses[0].wires, 1, "器件端口 / 保险丝端子不能算进并接点");
 }

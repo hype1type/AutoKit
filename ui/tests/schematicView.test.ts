@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
   harnessWires: vi.fn(),
   harnessSchematic: vi.fn(),
   harnessPower: vi.fn(),
-  harnessLogicalWires: vi.fn(async () => []),
+  harnessLogicalWires: vi.fn(async (): Promise<Array<{ id: string; code: string; fromDevice: string; fromPort: string; toDevice: string; toPort: string; remark: string }>> => []),
   listDevices: vi.fn(),
   harnessSchematicLayout: vi.fn(),
   saveSchematicLayout: vi.fn(),
@@ -372,6 +372,193 @@ describe('回路图三栏', () => {
     await back!.trigger('click')
     await flushPromises()
     expect(mocks.harnessSchematic).toHaveBeenLastCalledWith('h-0003', 'c-0001')
+  })
+})
+
+describe('接线图逻辑投影（第 5 阶段）', () => {
+  it('孔位行旁有逻辑关联小标，底部画出逻辑导线物理路径，点导线检查器能看到关联', async () => {
+    mocks.listDevices.mockResolvedValue([
+      {
+        id: 'd-1',
+        tag: 'ECU',
+        name: '控制器',
+        category: '',
+        systemTag: '',
+        location: '',
+        coord: '',
+        remark: '',
+        functional: { kind: 'module', ports: [{ id: 'A1', name: '雾灯输出', role: 'out' }], links: [], positions: [] }
+      },
+      {
+        id: 'd-2',
+        tag: 'LAMP',
+        name: '雾灯',
+        category: '',
+        systemTag: '',
+        location: '',
+        coord: '',
+        remark: '',
+        functional: { kind: 'module', ports: [{ id: 'B1', name: '正极', role: 'in' }], links: [], positions: [] }
+      }
+    ])
+    mocks.harnessLogicalWires.mockResolvedValue([
+      { id: 'lw-1', code: 'L01', fromDevice: 'd-1', fromPort: 'A1', toDevice: 'd-2', toPort: 'B1', remark: '' }
+    ])
+    mocks.loadHarness.mockResolvedValue({
+      id: 'h-0003',
+      code: 'HX-0101',
+      name: '仪表线束（演示）',
+      remark: '',
+      drawings: [],
+      progress: {},
+      connectors: [
+        { id: 'c-0001', code: 'CN6A', name: '仪表插头', deviceId: '', role: '插头', model: 'DJ7041-1.5-21', cavities: 4, mate: 'CN1', pinMap: '', sheets: [], remark: '' },
+        { id: 'c-0002', code: 'CN1', name: '车身插头', deviceId: '', role: '插座', model: 'DJ7081-6.3-21', cavities: 8, mate: 'CN6A', pinMap: '', sheets: [], remark: '' }
+      ],
+      pins: [
+        {
+          connector: 'c-0001',
+          configs: {
+            标准: [
+              { no: '1', state: '已用', signal: 'SPD_OUT', code: '', desc: '车速信号输出(624*8)', descSrc: '', kind: '信号', dir: '', currentMa: null, wire: 75, terminal: '', fuse: '', fuseTerminal: '', ground: '', deviceId: 'd-1', devicePort: 'A1', remark: '' },
+              { no: '2', state: '已用', signal: 'KL30', code: '', desc: '', descSrc: '', kind: '电源', dir: '', currentMa: null, wire: 75, terminal: '', fuse: 'f-1', fuseTerminal: 'OUT', ground: '', deviceId: '', devicePort: '', remark: '' },
+              { no: '4', state: '已用', signal: 'REV_PWR', code: '', desc: '', descSrc: '', kind: '电源', dir: '', currentMa: null, wire: 75, terminal: '', fuse: '', fuseTerminal: '', ground: '', deviceId: '', devicePort: '', remark: '' }
+            ]
+          }
+        },
+        {
+          connector: 'c-0002',
+          configs: {
+            标准: [
+              { no: '3', state: '已用', signal: 'SPD', code: '', desc: '', descSrc: '', kind: '信号', dir: '', currentMa: null, wire: 75, terminal: '', fuse: '', fuseTerminal: '', ground: '', deviceId: 'd-2', devicePort: 'B1', remark: '' }
+            ]
+          }
+        }
+      ]
+    })
+    mocks.harnessPower.mockResolvedValue({
+      fuses: [
+        {
+          fuse: { id: 'f-1', code: 'F01', ratingMa: 15000, kind: '', upstream: 'BAT', place: '', remark: '' },
+          members: [],
+          loadMa: 0,
+          chain: [],
+          sourceText: '常电 BAT',
+          overload: false
+        }
+      ],
+      grounds: [],
+      barePower: [],
+      bareGround: [],
+      problems: [],
+      notes: [],
+      unreadable: []
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('.pin-logical-mark').text()).toContain('ECU.A1 · L01')
+    const projectionText = wrapper.find('.logical-projection').text()
+    expect(projectionText).toContain('逻辑投影')
+    expect(projectionText).toContain('L01')
+    expect(projectionText).toContain('物理贯通')
+    expect(projectionText).toContain('导线 C1')
+    expect(wrapper.findAll('.pin-logical-dot')).toHaveLength(2)
+
+    await wrapper.findAll('rect.hit.near-hit')[0].trigger('click')
+    const detail = wrapper.find('.insp-detail')
+    expect(detail.text()).toContain('逻辑关联')
+    expect(detail.text()).toContain('ECU.A1')
+    expect(detail.text()).toContain('L01')
+    expect(detail.text()).toContain('物理贯通')
+  })
+
+  it('备用孔的逻辑关联也能在检查器里看到完整路径卡与未贯通原因', async () => {
+    mocks.listDevices.mockResolvedValue([
+      {
+        id: 'd-1', tag: 'ECU', name: '控制器', category: '', systemTag: '', location: '', coord: '', remark: '',
+        functional: { kind: 'module', ports: [{ id: 'A1', name: '输出', role: 'out' }], links: [], positions: [] }
+      },
+      {
+        id: 'd-2', tag: 'LAMP', name: '雾灯', category: '', systemTag: '', location: '', coord: '', remark: '',
+        functional: { kind: 'module', ports: [{ id: 'B1', name: '正极', role: 'in' }], links: [], positions: [] }
+      }
+    ])
+    mocks.harnessLogicalWires.mockResolvedValue([
+      { id: 'lw-1', code: 'L01', fromDevice: 'd-1', fromPort: 'A1', toDevice: 'd-2', toPort: 'B1', remark: '' }
+    ])
+    const pinRow = (no: string, over: Record<string, unknown> = {}) => ({
+      no, state: '已用', signal: '', code: '', desc: '', descSrc: '', kind: '信号', dir: '', currentMa: null, wire: 75,
+      terminal: '', fuse: '', fuseTerminal: '', ground: '', deviceId: '', devicePort: '', remark: '', ...over
+    })
+    mocks.loadHarness.mockResolvedValue({
+      id: 'h-0003', code: 'HX-0101', name: '仪表线束（演示）', remark: '', drawings: [], progress: {},
+      connectors: [
+        { id: 'c-0001', code: 'CN6A', name: '仪表插头', deviceId: '', role: '插头', model: 'DJ7041-1.5-21', cavities: 4, mate: 'CN1', pinMap: '', sheets: [], remark: '' },
+        { id: 'c-0002', code: 'CN1', name: '车身插头', deviceId: '', role: '插座', model: 'DJ7081-6.3-21', cavities: 8, mate: 'CN6A', pinMap: '', sheets: [], remark: '' }
+      ],
+      pins: [
+        {
+          connector: 'c-0001',
+          configs: {
+            标准: [
+              pinRow('1'),
+              pinRow('3', { state: '备用', deviceId: 'd-1', devicePort: 'A1' })
+            ]
+          }
+        },
+        { connector: 'c-0002', configs: { 标准: [pinRow('3', { deviceId: 'd-2', devicePort: 'B1' })] } }
+      ]
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('.logical-projection').text()).toContain('物理图不连通')
+    await wrapper.find('rect.hit.extra-hit').trigger('click')
+    const detail = wrapper.find('.insp-detail')
+    expect(detail.text()).toContain('逻辑关联')
+    expect(detail.find('.logic-path-card').text()).toContain('ECU.A1 → LAMP.B1')
+    expect(detail.find('.logic-path-notes').text()).toContain('物理图里不连通')
+  })
+
+  it('线束列表读取失败时只关掉路径投影，不把显式逻辑导线误报成仅逻辑连接', async () => {
+    mocks.listHarness.mockReset()
+    mocks.listHarness.mockResolvedValueOnce([
+      { id: 'h-0003', code: 'HX-0101', name: '仪表线束（演示）', connectorCount: 4, remark: '' }
+    ])
+    mocks.listHarness.mockRejectedValue(new Error('线束列表读取失败'))
+    mocks.listDevices.mockResolvedValue([
+      {
+        id: 'd-1', tag: 'ECU', name: '控制器', category: '', systemTag: '', location: '', coord: '', remark: '',
+        functional: { kind: 'module', ports: [{ id: 'A1', name: '输出', role: 'out' }], links: [], positions: [] }
+      },
+      {
+        id: 'd-2', tag: 'LAMP', name: '雾灯', category: '', systemTag: '', location: '', coord: '', remark: '',
+        functional: { kind: 'module', ports: [{ id: 'B1', name: '正极', role: 'in' }], links: [], positions: [] }
+      }
+    ])
+    mocks.harnessLogicalWires.mockResolvedValue([
+      { id: 'lw-1', code: 'L01', fromDevice: 'd-1', fromPort: 'A1', toDevice: 'd-2', toPort: 'B1', remark: '' }
+    ])
+    const pinRow = (no: string, over: Record<string, unknown> = {}) => ({
+      no, state: '已用', signal: '', code: '', desc: '', descSrc: '', kind: '信号', dir: '', currentMa: null, wire: 75,
+      terminal: '', fuse: '', fuseTerminal: '', ground: '', deviceId: '', devicePort: '', remark: '', ...over
+    })
+    mocks.loadHarness.mockResolvedValue({
+      id: 'h-0003', code: 'HX-0101', name: '仪表线束（演示）', remark: '', drawings: [], progress: {},
+      connectors: [
+        { id: 'c-0001', code: 'CN6A', name: '仪表插头', deviceId: '', role: '插头', model: 'DJ7041-1.5-21', cavities: 4, mate: 'CN1', pinMap: '', sheets: [], remark: '' },
+        { id: 'c-0002', code: 'CN1', name: '车身插头', deviceId: '', role: '插座', model: 'DJ7081-6.3-21', cavities: 8, mate: 'CN6A', pinMap: '', sheets: [], remark: '' }
+      ],
+      pins: [
+        { connector: 'c-0001', configs: { 标准: [pinRow('1', { deviceId: 'd-1', devicePort: 'A1' })] } },
+        { connector: 'c-0002', configs: { 标准: [pinRow('3', { deviceId: 'd-2', devicePort: 'B1' })] } }
+      ]
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('.pin-logical-mark').text()).toContain('ECU.A1')
+    expect(wrapper.find('.pin-logical-mark').text()).not.toContain('L01')
+    expect(wrapper.find('.logical-projection').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('仅逻辑连接')
   })
 })
 

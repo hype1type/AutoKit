@@ -180,6 +180,12 @@ describe('显式逻辑导线页', () => {
     expect(values).toContain('常电进保险丝')
     expect(wrapper.text()).toContain('已用于原理图')
     expect(wrapper.emitted('update:count')?.at(-1)).toEqual([1])
+    // 已加载全部线束 / 电源并推导物理路径：没有物理孔位时明确标为仅逻辑连接，不装作贯通。
+    const path = wrapper.find('.lw-path')
+    expect(path.exists()).toBe(true)
+    expect(path.text()).toContain('物理实现路径')
+    expect(path.text()).toContain('仅逻辑连接')
+    expect(path.find('.lw-path-notes').text()).toContain('没有绑定物理孔位')
 
     await wrapper.find('.lw-jump').trigger('click')
     expect(wrapper.emitted('open-device')?.[0]).toEqual(['d-1'])

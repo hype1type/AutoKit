@@ -8,7 +8,7 @@
 
 use tauri::State;
 
-use carre_core::harness::{self, GroundPoint, Harness, Node, PinSet, Wire};
+use carre_core::harness::{self, Device, Harness, Node, PinSet, PowerSet, Wire};
 
 use crate::error::{invalid, CmdResult};
 use crate::state::AppState;
@@ -28,21 +28,34 @@ fn id_number(id: &str, prefix: &str) -> u32 {
 pub fn wire_doc(project: &str, harness_id: &str) -> CmdResult<WireDoc> {
     let harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
     let power = harness::load_power(project.trim());
-    Ok(collect_wire_doc(&harness, &power.grounds))
+    let devices = harness::load_devices(project.trim());
+    Ok(collect_wire_doc(&harness, &power, &devices))
 }
 
 /// 组装导线页：表从分片读，统计与历史都是现算的（**不落盘**）。
 ///
 /// 统计必须带上搭铁点：`gnd:` 端点不在本束接插件里，少了它就会把一根
 /// 正常压到车身螺栓上的地线一直报成「端点失效」。
-pub(super) fn collect_wire_doc(harness: &Harness, grounds: &[GroundPoint]) -> WireDoc {
+pub(super) fn collect_wire_doc(
+    harness: &Harness,
+    power: &PowerSet,
+    devices: &[Device],
+) -> WireDoc {
     let wires = harness.load_wires();
     let sets: Vec<PinSet> = harness
         .connectors
         .iter()
         .map(|connector| harness.load_pins(&connector.id))
         .collect();
-    let stats = harness::wire_stats(&wires, &harness.connectors, &sets, &harness.nodes, grounds);
+    let stats = harness::wire_stats(
+        &wires,
+        &harness.connectors,
+        &sets,
+        &harness.nodes,
+        &power.grounds,
+        devices,
+        &power.fuses,
+    );
     WireDoc {
         wires: wires.iter().map(WireRow::of).collect(),
         splices: harness::splices(&harness.nodes)
@@ -173,12 +186,15 @@ pub fn save_wires(
     // 端点可以直接压在搭铁螺栓上（§48）：搭铁点不在本束的接插件里，在项目的
     // `power.json`（`load_power` 读不出来就当没有，和孔位表同一个处理）
     let power = harness::load_power(project.trim());
+    let devices = harness::load_devices(project.trim());
     let problems = harness::wire_problems(
         &wires,
         &harness.connectors,
         &sets,
         &all_nodes,
         &power.grounds,
+        &devices,
+        &power.fuses,
     );
     if !problems.is_empty() {
         return Err(invalid(&problems_message(&problems)));
@@ -190,7 +206,7 @@ pub fn save_wires(
     }
     harness.save().map_err(invalid_owned)?;
     harness.save_wires(&wires).map_err(invalid_owned)?;
-    Ok(collect_wire_doc(&harness, &power.grounds))
+    Ok(collect_wire_doc(&harness, &power, &devices))
 }
 
 /// 恢复到某份历史快照。
@@ -205,7 +221,8 @@ pub fn restore_wires(project: &str, harness_id: &str, stamp: &str) -> CmdResult<
     }
     harness.save_wires(&wires).map_err(invalid_owned)?;
     let power = harness::load_power(project.trim());
-    Ok(collect_wire_doc(&harness, &power.grounds))
+    let devices = harness::load_devices(project.trim());
+    Ok(collect_wire_doc(&harness, &power, &devices))
 }
 
 #[tauri::command]

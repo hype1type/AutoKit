@@ -230,6 +230,8 @@ fn end_ok(
     used: &BTreeSet<(String, String)>,
     live: &BTreeSet<&str>,
     grounds: &[GroundPoint],
+    devices: &[Device],
+    fuses: &[Fuse],
 ) -> bool {
     let end = wire_end(wire, from);
     if end.is_conflict() {
@@ -237,6 +239,25 @@ fn end_ok(
     }
     if let Some(id) = end.ground_id() {
         return grounds.iter().any(|item| item.id.trim() == id);
+    }
+    if end.node.trim().starts_with(PORT_PREFIX) {
+        let Some((device_id, port_id)) = end.device_port() else {
+            return false;
+        };
+        return devices.iter().any(|device| {
+            device.id.trim() == device_id
+                && device
+                    .functional
+                    .ports
+                    .iter()
+                    .any(|port| port.id.trim() == port_id)
+        });
+    }
+    if end.node.trim().starts_with(FUSE_PREFIX) {
+        let Some((fuse_id, _)) = end.fuse_terminal() else {
+            return false;
+        };
+        return fuses.iter().any(|fuse| fuse.id.trim() == fuse_id);
     }
     if end.is_node() {
         return live.contains(end.node.trim());
@@ -266,6 +287,8 @@ pub fn wire_stats(
     sets: &[PinSet],
     nodes: &[Node],
     grounds: &[GroundPoint],
+    devices: &[Device],
+    fuses: &[Fuse],
 ) -> WireStats {
     let used = used_pins(connectors, sets);
     let live = node_ids(nodes);
@@ -283,7 +306,8 @@ pub fn wire_stats(
             Some(_) if wire.length_src.trim().is_empty() => out.no_length_src += 1,
             Some(_) => {}
         }
-        if !end_ok(wire, true, &used, &live, grounds) || !end_ok(wire, false, &used, &live, grounds)
+        if !end_ok(wire, true, &used, &live, grounds, devices, fuses)
+            || !end_ok(wire, false, &used, &live, grounds, devices, fuses)
         {
             out.dangling += 1;
         }
@@ -315,6 +339,8 @@ pub fn wire_problems(
     sets: &[PinSet],
     nodes: &[Node],
     grounds: &[GroundPoint],
+    devices: &[Device],
+    fuses: &[Fuse],
 ) -> Vec<String> {
     let used = used_pins(connectors, sets);
     let mut problems = splice_problems(nodes);
@@ -333,13 +359,13 @@ pub fn wire_problems(
             *seen.entry(wire.no.trim()).or_insert(0) += 1;
         }
         // 「不是孔」的那一半（并接点 / 搭铁点）单独判
-        problems.extend(wire_end_problems(wire, nodes, grounds));
+        problems.extend(wire_end_problems(wire, nodes, grounds, devices, fuses));
 
         for (from, side) in [(true, "起点"), (false, "终点")] {
             let end = wire_end(wire, from);
             if end.is_empty() {
                 problems.push(format!(
-                    "{name}：{side}没选（接插件 + 孔，或者一个并接点 / 搭铁点）"
+                    "{name}：{side}没选（接插件孔、并接点、搭铁点、器件端口或保险丝端子）"
                 ));
             } else if end.is_node() {
                 // 并接点、搭铁点都算有落点，存在性由上面那条判

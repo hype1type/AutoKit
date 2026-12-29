@@ -3,6 +3,7 @@
 import { computed } from 'vue'
 
 import type { SchematicDoc } from '../../api/schematic'
+import type { SchematicProjection } from '../../ui/schematicProjection'
 import {
   fallbackIssues,
   summarize,
@@ -15,6 +16,7 @@ import SchematicInspectorOverview from './SchematicInspectorOverview.vue'
 const props = defineProps<{
   doc: SchematicDoc
   selection: SchematicSelection
+  projection?: SchematicProjection | null
 }>()
 
 const emit = defineEmits<{
@@ -40,6 +42,7 @@ const hasSelection = computed(() => props.selection !== null)
         :doc="doc"
         :selection="selection"
         :issues="issues"
+        :projection="projection"
         @select="(sel) => emit('select', sel)"
         @drill="(id) => emit('drill', id)"
         @navigate="(target) => emit('navigate', target)"

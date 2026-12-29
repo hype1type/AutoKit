@@ -17,6 +17,7 @@ import type {
   TreeSegmentRow,
   WireRow
 } from '../../api/harness'
+import { externalEndpointLabel, isExternalEndpoint } from '../harnessWire'
 
 import { buildBoard, type BoardScope, type BoardSource } from './boardModel'
 import { readFlow } from './boardFlow'
@@ -1151,7 +1152,7 @@ export function buildHarnessSchematicBoard(
       }
       if (ref.node === '') continue
       if (spliceById.has(ref.node)) continue
-      if (ref.node.startsWith('gnd:')) continue
+      if (isExternalEndpoint(ref.node)) continue
       if (treeNodeById.has(ref.node)) {
         if (!visibility.visibleNodeIds.has(ref.node)) return false
         if (!branchByTreeNodeId.has(ref.node)) {
@@ -1225,7 +1226,7 @@ export function buildHarnessSchematicBoard(
       const other = rawCenterOf(wireRefs(wire, side === 'from' ? 'to' : 'from'))
       const bx = other?.x ?? maxX + 200
       const by = other?.y ?? 100
-      const label = ref.node !== '' ? clip(ref.node, 10) : '悬空'
+      const label = ref.node !== '' ? clip(externalEndpointLabel(ref.node) || ref.node, 18) : '悬空'
       const node: SchematicFloat = {
         key,
         id: `${wire.id}:${side}`,

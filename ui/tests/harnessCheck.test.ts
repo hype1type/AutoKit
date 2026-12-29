@@ -781,6 +781,19 @@ describe('扇出汇总与保险丝匹配', () => {
     ).find((issue) => issue.rule === 'fuse-match')
     expect(hit).toBeDefined()
   })
+
+  it('物理导线直接落在保险丝端子上：fuse-match 也纳入保护范围', () => {
+    const input = base({
+      connectors: [conn('c1', 'CN1', 2)],
+      pins: [pinsOf('c1', [{ ...pin('1', 'B+'), dir: '入', wire: 50, currentMa: 2000 }])],
+      wires: [{ ...wire('w1', '', '', 'c1', '1'), fromNode: 'fuse:f-0001:OUT', wire: 50 }],
+      fuses: [fuseOf(15000)]
+    })
+    const hit = checkHarness(input).find((issue) => issue.rule === 'fuse-match')
+    expect(hit).toBeDefined()
+    expect(hit!.title).toContain('7.7 A')
+    expect(hit!.detail).toContain('保险丝 f-0001 OUT')
+  })
 })
 
 describe('导线线径：导线表与孔位表要对得上', () => {

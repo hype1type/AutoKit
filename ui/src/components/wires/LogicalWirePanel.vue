@@ -7,11 +7,15 @@
  * `harness_save_logical_wires`，最终校验在后端 `logical_wire_problems`；
  * 本页只把同一套规则提前显示出来，并支持按器件 / 关键字筛选与跳转器件。
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 
 import {
   harnessLogicalWires,
+  harnessPower,
+  harnessWires,
   listDevices,
+  listHarness,
+  loadHarness,
   saveHarnessLogicalWires,
   type DeviceRow,
   type LogicalWireRow
@@ -25,6 +29,12 @@ import {
   logicalWireIssues,
   logicalWireLabel
 } from '../../ui/logicalWires'
+import {
+  buildPhysicalPathGraph,
+  deriveLogicalWirePaths,
+  type PhysicalPathGraph,
+  type PhysicalPathHarness
+} from '../../ui/logicalWirePath'
 import LogicalWireCard from './LogicalWireCard.vue'
 
 const props = defineProps<{
@@ -42,6 +52,7 @@ const emit = defineEmits<{
 
 const devices = ref<DeviceRow[]>([])
 const draft = ref<LogicalWireRow[]>([])
+const pathGraph = shallowRef<PhysicalPathGraph | null>(null)
 const loading = ref(true)
 const busy = ref(false)
 const dirty = ref(false)
@@ -90,8 +101,38 @@ watch(
 async function load(): Promise<void> {
   loading.value = true
   try {
-    const [deviceRows, wires] = await Promise.all([listDevices(), harnessLogicalWires()])
+    const [deviceRows, wires, power] = await Promise.all([
+      listDevices(),
+      harnessLogicalWires(),
+      harnessPower().catch(() => null)
+    ])
+    // 路径推导只读已保存的物理数据。先保证主数据（器件 / 显式逻辑导线）能显示：
+    // 物理侧任何一块读不出来（线束列表、单束、电源主数据）就把整张物理图置空，不拿残缺图硬推
+    // 「完整 / 仅逻辑连接」的结论；下次重读会重新拉取。
+    let physicalOk = power !== null
+    let harnessRows: Awaited<ReturnType<typeof listHarness>> = []
+    try {
+      harnessRows = await listHarness()
+    } catch {
+      physicalOk = false
+    }
+    const loaded = await Promise.all(
+      (physicalOk ? harnessRows : []).map(async (row): Promise<PhysicalPathHarness | null> => {
+        try {
+          const [harness, wireDoc] = await Promise.all([loadHarness(row.id), harnessWires(row.id)])
+          return { harness, wires: wireDoc }
+        } catch {
+          physicalOk = false
+          return null
+        }
+      })
+    )
+    const harnessInputs = loaded.filter((item): item is PhysicalPathHarness => item !== null)
     devices.value = deviceRows
+    pathGraph.value =
+      physicalOk && power !== null
+        ? buildPhysicalPathGraph({ devices: deviceRows, harnesses: harnessInputs, power })
+        : null
     baseline = JSON.stringify(wires)
     draft.value = clone(wires)
     error.value = ''
@@ -106,6 +147,10 @@ async function load(): Promise<void> {
 onMounted(() => void load())
 
 const issues = computed(() => logicalWireIssues(draft.value, devices.value))
+const paths = computed(() => {
+  const graph = pathGraph.value
+  return graph ? deriveLogicalWirePaths(draft.value, graph) : []
+})
 const problemCount = computed(() => issues.value.reduce((sum, list) => sum + list.length, 0))
 const filterOptions = computed(() => logicalDeviceOptions(devices.value, deviceFilter.value))
 const filtered = computed(() =>
@@ -283,13 +328,13 @@ async function save(): Promise<void> {
 
     <p class="lw-note">
       一条导线 = 起点器件端口 → 终点器件端口；保存时由后端校验两端存在、不自己连自己、不重复连同一对端口。
-      这里只维护逻辑连接，不会改动物理线束导线。
+      这里只维护逻辑连接，不会改动物理线束导线；卡片下方按已保存的物理数据推导中间经过的导线、并接点与配对件。
     </p>
 
     <p v-if="error" class="lw-error" role="alert">{{ error }}</p>
 
     <div class="lw-scroll">
-      <div v-if="loading" class="lw-empty">正在读取器件与显式逻辑导线…</div>
+      <div v-if="loading" class="lw-empty">正在读取器件、线束与显式逻辑导线…</div>
       <div v-else-if="!draft.length" class="lw-empty">
         还没有显式逻辑导线。点「+ 添加一条」选择起点 / 终点器件端口；保存后器件原理图、A3 图纸与泳道会立即出现连接。
       </div>
@@ -306,6 +351,7 @@ async function save(): Promise<void> {
         :issues="item.issues"
         :status="statusOf(item.wire, item.issues)"
         :devices="devices"
+        :path="paths[item.index]"
         @patch="patch"
         @remove="removeWire"
         @jump="jump"

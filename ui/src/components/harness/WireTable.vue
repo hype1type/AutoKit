@@ -28,7 +28,7 @@ import type {
   WireStatsRow
 } from '../../api/harness'
 import type { EndpointGroup, EndpointOption, WireRowIssue } from '../../ui/harnessWire'
-import { endpointTree, visibleRange } from '../../ui/harnessWire'
+import { endpointTree, isExternalEndpoint, visibleRange } from '../../ui/harnessWire'
 import { confirmAction } from '../../ui/feedback'
 import WireRowCells from './WireRowCells.vue'
 
@@ -126,7 +126,12 @@ function spliceEnd(value: string | undefined): string {
  * 并接点该显示什么，是「并接点」那一页的事。
  */
 function onSpliceEnd(wire: WireRow): boolean {
-  return spliceEnd(wire.fromNode) !== '' || spliceEnd(wire.toNode) !== ''
+  // 搭铁点 / 器件端口 / 保险丝端子也存左 fromNode/toNode 上（带前缀），
+  // 但它们不是并接点，不能打并接点记号、也不能算进并接点行数。
+  return [wire.fromNode, wire.toNode].some((value) => {
+    const node = spliceEnd(value)
+    return node !== '' && !isExternalEndpoint(node)
+  })
 }
 /**
  * 端点选择的二级菜单：**先选接插件，再选孔**。在这里算一次、整表共用。

@@ -6,6 +6,7 @@
  * 导线表 + 孔位表现算，不存第二份「去向」。
  */
 import type { ConnectorRow, PinRow, PinSetRow, SpliceRow, WireRow } from '../../api/harness'
+import { externalEndpointLabel } from '../harnessWire'
 
 /** 一个孔的只读一行。 */
 export interface PinViewRow {
@@ -51,7 +52,8 @@ export function wireEndLabel(
     return `${code}-${pinNo}`
   }
   if (node !== '') {
-    if (node.startsWith('gnd:')) return `搭铁 ${node.slice('gnd:'.length)}`
+    const external = externalEndpointLabel(node)
+    if (external !== '') return external
     const splice = splices.find((item) => item.id === node)
     if (splice !== undefined) return `并接点 ${splice.name || splice.id}`
     return node

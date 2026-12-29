@@ -192,6 +192,102 @@ fn pin_map_rejects_garbage_and_out_of_range() {
     assert!(pin_map_issue("1-2,1-3", 4).unwrap().contains("两次"));
 }
 
+#[test]
+fn pin_map_checks_mate_cavities_and_duplicate_targets() {
+    // 本端 2 孔、对方 4 孔：1-3 合法（目标看对方孔数）
+    assert!(pin_map_issue_with_mate("1-3,2-4", 2, Some(4)).is_none());
+    // 目标超过对方孔数
+    let issue = pin_map_issue_with_mate("1-5", 2, Some(4)).unwrap();
+    assert!(issue.contains("对方只有 4 孔"), "{issue}");
+    // 两个本端孔映射到同一个对方孔
+    let issue = pin_map_issue_with_mate("1-2,2-2", 4, Some(4)).unwrap();
+    assert!(issue.contains("都映射到对方 2 号"), "{issue}");
+}
+
+#[test]
+fn mate_problems_reports_conflicting_pin_maps() {
+    let mut harness = Harness::new("h-1", "HX-h1");
+    harness.connectors = vec![Connector {
+        id: "c-1".to_string(),
+        code: "HX-h1.C01".to_string(),
+        cavities: 2,
+        mate: "h-2/c-2".to_string(),
+        pin_map: "1-2,2-1".to_string(),
+        ..Connector::default()
+    }];
+    let book = catalog(
+        vec![
+            entry("c-1", "h-1", "HX-h1.C01", "h-2/c-2"),
+            MateEntry {
+                pin_map: "2-2,1-1".to_string(),
+                ..entry("c-2", "h-2", "HX-h2.C02", "h-1/c-1")
+            },
+        ],
+        Vec::new(),
+        Vec::new(),
+    );
+    let problems = mate_problems(&harness, &book);
+    assert!(
+        problems.iter().any(|item| item.contains("孔号映射对不上")
+            && item.contains("对方 2 号却接本端 2 号")),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn purpose_separates_device_inline_and_open() {
+    let device_entry = MateEntry {
+        device_id: "d-1".to_string(),
+        ..entry("c-1", "h-1", "HX-h1.C01", "h-2/c-2")
+    };
+    let inline_entry = entry("c-2", "h-1", "HX-h1.C02", "h-2/c-3");
+    let open_entry = entry("c-3", "h-1", "HX-h1.C03", "");
+    assert_eq!(device_entry.purpose(), ConnectorPurpose::Device);
+    assert_eq!(inline_entry.purpose(), ConnectorPurpose::Inline);
+    assert_eq!(open_entry.purpose(), ConnectorPurpose::Open);
+    assert_eq!(ConnectorPurpose::Inline.as_str(), "中间对接");
+}
+
+#[test]
+fn mate_pairs_groups_mutual_pairs_once_and_marks_inline() {
+    let book = across_harnesses();
+    let pairs = mate_pairs(&book);
+    assert_eq!(pairs.len(), 1, "c-2 和 c-3 互指只输出一对：{pairs:?}");
+    assert_eq!(pairs[0].state, MateState::Ok);
+    assert_eq!(pairs[0].a.id, "c-2");
+    assert_eq!(pairs[0].b.as_ref().map(|item| item.id.as_str()), Some("c-3"));
+    assert!(pairs[0].inline, "双方都没挂器件，属于中间对接");
+
+    let mut hosted = across_harnesses();
+    hosted.entries.get_mut("h-1/c-2").unwrap().device_id = "d-1".to_string();
+    let pairs = mate_pairs(&hosted);
+    assert!(!pairs[0].inline, "任一端挂了器件就不是纯中间对接");
+}
+
+#[test]
+fn mate_pairs_keeps_one_way_missing_and_self_as_not_inline() {
+    let book = catalog(
+        vec![
+            entry("c-1", "h-1", "HX-h1.C01", "h-1/c-2"),
+            entry("c-2", "h-1", "HX-h1.C02", ""),
+            entry("c-3", "h-1", "HX-h1.C03", "h-1/c-404"),
+            entry("c-4", "h-1", "HX-h1.C04", "h-1/c-4"),
+        ],
+        Vec::new(),
+        Vec::new(),
+    );
+    let pairs = mate_pairs(&book);
+    assert_eq!(pairs.len(), 3, "{pairs:?}");
+    for pair in &pairs {
+        assert!(!pair.inline, "单向 / 悬空 / 自指都不能算中间对接");
+    }
+    assert!(pairs.iter().any(|pair| pair.state == MateState::OneWay
+        && pair.b.as_ref().map(|item| item.id.as_str()) == Some("c-2")));
+    assert!(pairs
+        .iter()
+        .any(|pair| pair.state == MateState::Missing && pair.b.is_none()));
+}
+
 // ───────────────────────────── 全路径 ─────────────────────────────
 
 #[test]

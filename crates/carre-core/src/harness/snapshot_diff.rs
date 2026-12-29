@@ -574,6 +574,9 @@ fn node_label(version: &HarnessVersion, id: &str) -> String {
 
 fn endpoint(version: &HarnessVersion, connector: &str, pin: &str, node: &str) -> String {
     if !node.trim().is_empty() {
+        if let Some(label) = external_endpoint_label(node.trim()) {
+            return label;
+        }
         return format!("并接点 {}", node_label(version, node));
     }
     if connector.trim().is_empty() {

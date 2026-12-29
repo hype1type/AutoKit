@@ -18,6 +18,7 @@ import type {
   WireDoc,
   WireRow
 } from '../../api/harness'
+import { externalEndpointLabel, isExternalEndpoint } from '../harnessWire'
 
 export type ConsistencySource = '原理图' | '线束图' | '展开图'
 
@@ -74,8 +75,21 @@ function checkWireEnd(
         severity: 'error',
         source: '原理图',
         kind: 'consistency',
-        text: `导线 ${no} ${side}同时填了并接点和接插件孔位，图上会产生两个不同端点`
+        text: `导线 ${no} ${side}同时填了节点端点和接插件孔位，图上会产生两个不同端点`
       })
+    }
+    if (isExternalEndpoint(node)) {
+      const label = externalEndpointLabel(node)
+      if (label.includes('格式不对')) {
+        out.push({
+          id: `wire:${wire.id}:${side}:external`,
+          severity: 'error',
+          source: '原理图',
+          kind: 'consistency',
+          text: `导线 ${no} ${side}的外部端点格式不对：${node}`
+        })
+      }
+      return
     }
     if (!ctx.spliceIds.has(node)) {
       out.push({

@@ -119,3 +119,21 @@ export function pinKindColor(kind: string, p: SchematicPalette): string {
   if (kind === '接地') return p.ok
   return p.accent
 }
+
+/** 逻辑投影小标 / 路径 chip 的配色：统一从调色板取，不散落在各个 SVG 组件里。 */
+export function projectionToneStyle(
+  tone: string,
+  p: SchematicPalette
+): { fill: string; stroke: string; text: string } {
+  if (tone === 'dangling') return { fill: p.errorSoft, stroke: p.error, text: p.error }
+  if (tone === 'fuse' || tone === 'splice') {
+    return { fill: p.warnSoft, stroke: p.warn, text: p.warn }
+  }
+  if (tone === 'ground') return { fill: p.panelAlt, stroke: p.borderStrong, text: p.text }
+  if (tone === 'wire') return { fill: p.panelAlt, stroke: p.border, text: p.text }
+  if (tone === 'logical' || tone === 'mate') {
+    return { fill: p.chipBg, stroke: p.accentBorder, text: p.accentDeep }
+  }
+  // port / pin 等默认走主题强调色
+  return { fill: p.accentSoft, stroke: p.accentBorder, text: p.accentDeep }
+}

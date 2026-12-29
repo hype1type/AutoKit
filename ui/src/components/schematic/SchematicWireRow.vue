@@ -13,6 +13,8 @@ import {
   type LayoutWireRow,
   type SchematicPalette
 } from '../../ui/schematic'
+import { projectionToneStyle } from '../../ui/schematicStyle'
+import type { ProjectedPinMark } from '../../ui/schematicProjection'
 
 const props = defineProps<{
   row: LayoutWireRow
@@ -20,6 +22,7 @@ const props = defineProps<{
   width: number
   selected: boolean
   outlineIds: string[]
+  pinMark?: ProjectedPinMark | null
 }>()
 
 const emit = defineEmits<{
@@ -29,6 +32,8 @@ const emit = defineEmits<{
 
 const G = SCHEMATIC_GEOM
 const startX = G.leftX + G.leftW + 6
+const markX = G.leftX + 150
+const markW = 98
 const endXForRow = computed(() => (props.row.row.farNode ? G.busX - 6 : G.busX + 6))
 
 const rawLabel = computed(() => {
@@ -86,7 +91,8 @@ const hitTitle = computed(() => {
     : line.far.no
       ? `${line.farCode}.${line.far.no}`
       : line.farCode
-  return `${wireLabel(w)} ${colorText(w.color, w.color2)}${w.group ? ` · 线组 ${w.group}` : ''}\n${line.near.signal || line.near.no} → ${far || '未知对端'}`
+  const mark = props.pinMark ? `\n逻辑关联：${props.pinMark.markerDetail}` : ''
+  return `${wireLabel(w)} ${colorText(w.color, w.color2)}${w.group ? ` · 线组 ${w.group}` : ''}\n${line.near.signal || line.near.no} → ${far || '未知对端'}${mark}`
 })
 const tint = computed(() => {
   if (props.selected) return props.p.accentSoft
@@ -95,6 +101,12 @@ const tint = computed(() => {
   return 'none'
 })
 const badgeColor = computed(() => (props.row.severity === 'error' ? props.p.error : props.p.warn))
+const markLabel = computed(() => truncate(props.pinMark?.marker ?? '', markW - 12, 8.5))
+const markStyle = computed(() =>
+  projectionToneStyle(props.pinMark?.tone ?? 'port', props.p)
+)
+const signalMaxWidth = computed(() => (props.pinMark ? 98 : 170))
+const subMaxWidth = computed(() => (props.pinMark ? 98 : 190))
 </script>
 
 <template>
@@ -144,11 +156,36 @@ const badgeColor = computed(() => (props.row.severity === 'error' ? props.p.erro
       font-weight="600"
       :font-family="p.font"
     >
-      {{ truncate(row.row.near.signal || '—', 170, 11.5) }}
+      {{ truncate(row.row.near.signal || '—', signalMaxWidth, 11.5) }}
     </text>
     <text :x="G.leftX + 44" :y="row.y + 11" :fill="p.muted" font-size="9.5" :font-family="p.font">
-      {{ truncate(nearSub, 190, 9.5) }}
+      {{ truncate(nearSub, subMaxWidth, 9.5) }}
     </text>
+    <!-- 逻辑关联小标：孔位绑定的器件端口 / 保险丝 / 搭铁 / 经过的逻辑导线 -->
+    <g v-if="pinMark" class="pin-logical-mark" pointer-events="none">
+      <title>{{ pinMark.markerDetail }}</title>
+      <rect
+        :x="markX"
+        :y="row.y - 13"
+        :width="markW"
+        height="16"
+        rx="4"
+        :fill="markStyle.fill"
+        :stroke="markStyle.stroke"
+        stroke-width="0.8"
+      />
+      <text
+        :x="markX + markW / 2"
+        :y="row.y - 1.2"
+        text-anchor="middle"
+        :fill="markStyle.text"
+        font-size="8.5"
+        font-weight="600"
+        :font-family="p.mono"
+      >
+        {{ markLabel }}
+      </text>
+    </g>
     <g v-if="row.issues.length > 0" pointer-events="none">
       <circle :cx="G.leftX + 258" :cy="row.y - 10" r="4.2" :fill="badgeColor" :stroke="p.paper" stroke-width="1.2" />
       <text

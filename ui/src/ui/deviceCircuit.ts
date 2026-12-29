@@ -32,7 +32,6 @@ import type {
 import {
   buildCircuitBoxes,
   buildCircuitLinks,
-  buildInternalEdges,
   formatRating,
   makeCircuitBoxFeed,
   roleLabelOf,
@@ -153,7 +152,6 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
     for (const portId of extraPortIds) {
       basePorts.push({ id: portId, name: '未定义端口', role: '' })
     }
-    const portIds = new Set(basePorts.map((port) => port.id))
     for (const port of basePorts) {
       const key = devicePortKey(device.id, port.id)
       portNameByKey.set(key, port.name || port.id)
@@ -198,7 +196,7 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
       })
     }
 
-    const internalEdges = buildInternalEdges(device, kind, basePorts, portIds)
+    const internalEdges = (model.internalLinks ?? []).filter((edge) => edge.deviceId === device.id)
     devices.push({
       id: device.id,
       tag: device.tag || device.id,
@@ -248,6 +246,19 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
           device.id
         )
       }
+    }
+  }
+
+  // 孔位绑定了不存在的器件 / 端口 / 保险丝 / 接地点：统一读端点绑定结果，
+  // 器件 / 保险丝 / 接地点本身缺失仍由下面各自的聚合检查负责，避免重复告警。
+  for (const binding of model.bindings ?? []) {
+    if (binding.status !== 'dangling') continue
+    if (binding.kind === 'pin-device-port' && binding.reason === 'missing-port') {
+      addIssue('error', '孔位绑定指向不存在的器件端口', `${binding.detail}；请在孔位表里重新绑定器件端口。`)
+    } else if (binding.kind === 'pin-fuse') {
+      addIssue('error', '孔位绑定指向不存在的保险丝', `${binding.detail}；请在电源页补建或重新选择保险丝。`)
+    } else if (binding.kind === 'pin-ground') {
+      addIssue('error', '孔位绑定指向不存在的接地点', `${binding.detail}；请在电源页补建或重新选择接地点。`)
     }
   }
 

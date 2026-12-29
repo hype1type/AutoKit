@@ -192,7 +192,29 @@ function defaultPins(set: PinSetRow): PinRow[] {
 }
 
 function endpoint(connector: string, pin: string, node: string): BoardEnd | null {
-  if (node) return { nodeKey: spliceKey(node) }
+  const text = (node ?? '').trim()
+  if (text) {
+    if (text.startsWith('gnd:')) {
+      const id = text.slice(4).trim()
+      return id ? { nodeKey: groundKey(id) } : null
+    }
+    if (text.startsWith('fuse:')) {
+      const rest = text.slice(5)
+      const at = rest.indexOf(':')
+      if (at <= 0) return null
+      const id = rest.slice(0, at).trim()
+      const terminal = rest.slice(at + 1).trim()
+      if (id === '' || (terminal !== 'IN' && terminal !== 'OUT')) return null
+      return { nodeKey: fuseKey(id) }
+    }
+    if (text.startsWith('port:')) {
+      const rest = text.slice(5)
+      const at = rest.indexOf(':')
+      if (at <= 0 || at === rest.length - 1) return null
+      return { nodeKey: deviceKey(rest.slice(0, at).trim()), pin: rest.slice(at + 1).trim() }
+    }
+    return { nodeKey: spliceKey(text) }
+  }
   if (connector && pin) return { nodeKey: connKey(connector), pin }
   return null
 }
@@ -309,10 +331,16 @@ export function buildBoardModel(input: BoardInput): BoardModel {
   const addUnique = (list: string[], value: string) => {
     if (value && !list.includes(value)) list.push(value)
   }
+  const directGroundIds: string[] = []
+  const directFuseIds: string[] = []
+  const directPortDeviceIds = new Set<string>()
   for (const item of rawWires) {
     for (const end of [item.from, item.to]) {
       if (end.nodeKey.startsWith('conn:')) addUnique(connectorIds, end.nodeKey.slice(5))
       else if (end.nodeKey.startsWith('node:')) addUnique(spliceIds, end.nodeKey.slice(5))
+      else if (end.nodeKey.startsWith('ground:')) addUnique(directGroundIds, end.nodeKey.slice(7))
+      else if (end.nodeKey.startsWith('fuse:')) addUnique(directFuseIds, end.nodeKey.slice(5))
+      else if (end.nodeKey.startsWith('device:')) directPortDeviceIds.add(end.nodeKey.slice(7))
     }
   }
   // 显式逻辑导线落在孔位上的器件：即使这个接插件没有普通导线，也要画出来承载归属线。
@@ -362,6 +390,14 @@ export function buildBoardModel(input: BoardInput): BoardModel {
     }
   }
 
+  // 物理导线直接落在搭铁点 / 保险丝端子上：也把这些点画成节点，别让整根线在图上消失。
+  for (const id of directGroundIds) {
+    if (groundMap.has(id)) addUnique(groundRefs, id)
+  }
+  for (const id of directFuseIds) {
+    if (fuseMap.has(id)) addUnique(fuseRefs, id)
+  }
+
   // 绑定电源页真实保险丝的保险丝器件：只要它落在本束（端口绑了本束孔位，或经显式逻辑导线
   // 连到本束器件），就把那条保险丝也画成节点，供显式逻辑导线按 fuseId 落点。
   // 不再按「器件位号 == 保险丝编号」猜。
@@ -372,6 +408,8 @@ export function buildBoardModel(input: BoardInput): BoardModel {
     boardDeviceIds.add(text)
     return true
   }
+  // 物理导线直接落在器件端口上：即使该器件已挂了接插件，也要为直接落点画出器件卡片。
+  for (const id of directPortDeviceIds) addDevice(id)
   for (const connId of connectorIds) {
     const set = harness.pins.find((item) => item.connector === connId)
     for (const pin of set ? defaultPins(set) : []) {
@@ -552,7 +590,9 @@ export function buildBoardModel(input: BoardInput): BoardModel {
     const deviceId = connectorMap.get(id)?.deviceId
     if (deviceId) hostedDeviceIds.add(deviceId)
   }
-  const standaloneDeviceIds = [...boardDeviceIds].filter((id) => !hostedDeviceIds.has(id))
+  const standaloneDeviceIds = [...boardDeviceIds].filter(
+    (id) => !hostedDeviceIds.has(id) || directPortDeviceIds.has(id)
+  )
   for (const id of standaloneDeviceIds) {
     const device = deviceMap.get(id)
     if (!device) continue

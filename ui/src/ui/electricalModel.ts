@@ -6,7 +6,7 @@
  * 孔上的保险丝 / 接地点也算入同一网；孔绑定的器件功能端口（`devicePort`）是正式电气节点，
  * 孔位绑定 `pin ↔ devicePort` 并网 —— 所以绑定到同一个功能端口的多个孔、以及端口对端口的
  * 物理连接，能在同一张网络里被看见。器件内部导通（开关档位 / 继电器等）不在这里并网，
- * 由 `deviceCircuit.ts` 按条件表达。
+ * 由 `circuitBindings.ts` 生成、`deviceCircuit.ts` 按条件表达。
  */
 
 import type {
@@ -20,15 +20,28 @@ import type {
   WireDoc
 } from '../api/harness'
 import { effectiveBoxFeeds, resolveFuseBoxFeed } from './power'
-import { devicePortKey, logicalWirePortKeys, parseDevicePortKey } from './schematicTopology'
-export { devicePortKey } from './schematicTopology'
+import { buildDeviceInternalLinks, buildEndpointBindings } from './circuitBindings'
+import type { CircuitEndpointKind, EndpointBinding } from './circuitBindings'
+import type { CircuitInternalEdge } from './deviceCircuitTypes'
+import {
+  devicePortKey,
+  fuseTerminalKey,
+  groundEndpointKey,
+  logicalWirePortKeys,
+  normalizeFuseTerminal,
+  parseDevicePortKey,
+  pinEndpointKey,
+  spliceEndpointKey
+} from './schematicTopology'
+import type { FuseTerminal } from './schematicTopology'
+export { devicePortKey, fuseTerminalKey, normalizeFuseTerminal } from './schematicTopology'
+export type { FuseTerminal } from './schematicTopology'
 
 export type NetKind = 'power' | 'ground' | 'signal'
-export type FuseTerminal = 'IN' | 'OUT'
 
 export interface ElectricalEndpoint {
   key: string
-  kind: 'pin' | 'splice' | 'fuse' | 'ground' | 'devicePort'
+  kind: CircuitEndpointKind
   label: string
   detail: string
   /** 保险丝 / 配电盒等虚拟逻辑端子；真实接插件孔位没有这一项。 */
@@ -161,6 +174,10 @@ export interface ElectricalModel {
   boxes: ElectricalBox[]
   /** 原理图显式逻辑导线（已在连通关系里把这些端口并网）。 */
   logicalWires?: LogicalWireRow[]
+  /** 孔位 / 器件端口 / 保险丝 / 搭铁之间的显式绑定（含悬空状态）。 */
+  bindings: EndpointBinding[]
+  /** 器件内部导通（开关档位 / 继电器 / 保险丝 / 二极管），不直接并入物理网络。 */
+  internalLinks: CircuitInternalEdge[]
 }
 
 export interface ElectricalInput {
@@ -177,25 +194,6 @@ function defaultPins(set: PinSetRow): PinRow[] {
   return Array.isArray(first) ? first : []
 }
 
-function pinKey(connector: string, pin: string): string {
-  return `pin:${connector}:${pin}`
-}
-function spliceKey(id: string): string {
-  return `splice:${id}`
-}
-function groundKey(id: string): string {
-  return `ground:${id}`
-}
-
-/** 保险丝虚拟端子 key：IN / OUT 分开，老数据（未写端子）一律按 OUT。 */
-export function fuseTerminalKey(fuseId: string, terminal: FuseTerminal): string {
-  return `fuse:${fuseId}:${terminal}`
-}
-
-export function normalizeFuseTerminal(raw?: string | null): FuseTerminal {
-  return (raw || '').trim().toUpperCase() === 'IN' ? 'IN' : 'OUT'
-}
-
 export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
   const { harness, wires: wireDoc, power, devices } = input
   const connectorMap = new Map(harness.connectors.map((item) => [item.id, item]))
@@ -206,7 +204,7 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
 
   const pinMeta = new Map<string, { connector: string; row: PinRow }>()
   for (const set of harness.pins) {
-    for (const row of defaultPins(set)) pinMeta.set(pinKey(set.connector, row.no), { connector: set.connector, row })
+    for (const row of defaultPins(set)) pinMeta.set(pinEndpointKey(set.connector, row.no), { connector: set.connector, row })
   }
   const portMeta = new Map<string, { device?: DeviceRow; portId: string; name: string; role: string }>()
   for (const device of devices) {
@@ -254,44 +252,22 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
     return key
   }
 
-  // 保险丝器件绑定电源页保险丝：把它的 IN / OUT 功能端口与那条真实保险丝的虚拟端子并网，
-  // 让物理孔位、电源链路与器件原理图说的是同一条保险丝，而不是两套表达。
-  for (const device of devices) {
-    const fn = device.functional
-    if (fn?.kind !== 'fuse') continue
-    const fuseId = (fn.fuseId ?? '').trim()
-    if (!fuseId || !fuseMap.has(fuseId)) continue
-    const ports = fn.ports ?? []
-    const inPort = ports.find((port) => (port.role ?? '').trim() === 'in') || ports[0]
-    const outPort =
-      ports.find((port) => (port.role ?? '').trim() === 'out') ||
-      ports.find((port) => port.id !== inPort?.id)
-    if (inPort?.id) {
-      const key = devicePortKey(device.id, inPort.id)
-      touch(key)
-      union(key, touch(fuseTerminalKey(fuseId, 'IN')))
-    }
-    if (outPort?.id) {
-      const key = devicePortKey(device.id, outPort.id)
-      touch(key)
-      union(key, touch(fuseTerminalKey(fuseId, 'OUT')))
-    }
+  // 所有端点绑定先在只读层算出来：器件端口 ↔ 孔位 / 保险丝 / 搭铁，
+  // 这里只负责按绑定并网，图纸与校验都读同一组 `bindings`。
+  const bindings = buildEndpointBindings({ harness, power, devices })
+  const internalLinks = devices.flatMap((device) => buildDeviceInternalLinks(device))
+  const applyBinding = (binding: EndpointBinding): void => {
+    touch(binding.fromKey)
+    touch(binding.toKey)
+    union(binding.fromKey, binding.toKey)
   }
 
-  // 搭铁点器件绑定电源页接地点：把它的主搭铁端口与那个真实接地点并网，
-  // 和保险丝器件绑定保险丝同口径，孔位 / 逻辑导线 / 器件原理图看到的是同一个接地点。
-  for (const device of devices) {
-    const fn = device.functional
-    if (fn?.kind !== 'ground') continue
-    const groundId = (fn.groundId ?? '').trim()
-    if (!groundId || !groundMap.has(groundId)) continue
-    const ports = fn.ports ?? []
-    const groundPort =
-      ports.find((port) => (port.role ?? '').trim() === 'ground') ?? ports[0]
-    if (!groundPort?.id) continue
-    const key = devicePortKey(device.id, groundPort.id)
-    touch(key)
-    union(key, touch(groundKey(groundId)))
+  // 保险丝 / 搭铁器件绑定电源页主数据：和以前一样，目标主数据不存在时不并网，
+  // 但绑定仍保留为 dangling，供器件原理图与图纸提示。
+  for (const binding of bindings) {
+    if (binding.kind !== 'fuse-device-port' && binding.kind !== 'ground-device-port') continue
+    if (binding.status !== 'bound') continue
+    applyBinding(binding)
   }
 
   // 显式逻辑导线：两端都是已定义的器件端口时，直接并网并留下 touched，
@@ -307,8 +283,35 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
   }
 
   const endKey = (connector: string, pin: string, node: string): string => {
-    if (node) return spliceKey(node)
-    if (connector && pin) return pinKey(connector, pin)
+    const text = (node ?? '').trim()
+    if (text) {
+      // 物理导线的“非孔位”端点可能带外部前缀（搭铁 / 器件端口 / 保险丝端子），
+      // 统一归一成和绑定层相同的端点 key，才能和孔位绑定并到同一个网络里。
+      if (text.startsWith('gnd:')) {
+        const id = text.slice(4).trim()
+        return id ? groundEndpointKey(id) : ''
+      }
+      if (text.startsWith('port:')) {
+        const rest = text.slice(5)
+        const at = rest.indexOf(':')
+        if (at <= 0 || at === rest.length - 1) return text
+        const deviceId = rest.slice(0, at).trim()
+        const portId = rest.slice(at + 1).trim()
+        if (deviceId === '' || portId === '') return text
+        return devicePortKey(deviceId, portId)
+      }
+      if (text.startsWith('fuse:')) {
+        const rest = text.slice(5)
+        const at = rest.indexOf(':')
+        if (at <= 0 || at === rest.length - 1) return text
+        const id = rest.slice(0, at).trim()
+        const terminal = rest.slice(at + 1).trim()
+        if (id === '' || (terminal !== 'IN' && terminal !== 'OUT')) return text
+        return fuseTerminalKey(id, normalizeFuseTerminal(terminal))
+      }
+      return spliceEndpointKey(text)
+    }
+    if (connector && pin) return pinEndpointKey(connector, pin)
     return ''
   }
 
@@ -317,30 +320,11 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
     const b = touch(endKey(wire.toConnector, wire.toPin, wire.toNode))
     if (a && b) union(a, b)
   }
-  for (const [key, meta] of pinMeta) {
-    const { row, connector } = meta
-    if (row.deviceId && row.devicePort) {
-      touch(key)
-      union(key, touch(devicePortKey(row.deviceId, row.devicePort)))
-    }
-    if (row.fuse) {
-      touch(key)
-      union(key, touch(fuseTerminalKey(row.fuse, normalizeFuseTerminal(row.fuseTerminal))))
-    }
-    if (row.ground) {
-      touch(key)
-      union(key, touch(groundKey(row.ground)))
-    }
-    // 绑定了器件功能端口但暂时无导线 / 电源 / 接地的孔，也给它一个单独端点，
-    // 这样模块页上能看出「这个孔接到器件哪个端口」。
-    if (row.deviceId && row.devicePort && !row.fuse && !row.ground) {
-      const used = wireDoc.wires.some(
-        (wire) =>
-          (wire.fromConnector === connector && wire.fromPin === row.no) ||
-          (wire.toConnector === connector && wire.toPin === row.no)
-      )
-      if (!used) touch(key)
-    }
+  // 孔位绑定（器件端口 / 保险丝 / 搭铁）在物理导线之后再并网；顺序与旧实现一致，
+  // 悬空引用也照样保留端点，让检查器能看到“孔位指向已不存在的目标”。
+  for (const binding of bindings) {
+    if (binding.kind === 'fuse-device-port' || binding.kind === 'ground-device-port') continue
+    applyBinding(binding)
   }
 
   const wireNoByEndpoint = new Map<string, string[]>()
@@ -511,7 +495,7 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
     const device = connector.deviceId ? deviceMap.get(connector.deviceId) : undefined
     const set = harness.pins.find((item) => item.connector === connector.id)
     const pins: ElectricalConnectorPin[] = (set ? defaultPins(set) : []).map((row) => {
-      const key = pinKey(connector.id, row.no)
+      const key = pinEndpointKey(connector.id, row.no)
       return {
         no: row.no,
         signal: row.signal || '',
@@ -589,7 +573,7 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
     code: use.ground.code || use.ground.id,
     place: use.ground.place || '',
     kind: use.ground.kind || '',
-    netIds: netIdsOf((endpoint) => endpoint.key === groundKey(use.ground.id))
+    netIds: netIdsOf((endpoint) => endpoint.key === groundEndpointKey(use.ground.id))
   }))
 
   return {
@@ -609,6 +593,8 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
     fuses,
     grounds,
     boxes,
-    logicalWires: (input.logicalWires ?? []).map((wire) => ({ ...wire }))
+    logicalWires: (input.logicalWires ?? []).map((wire) => ({ ...wire })),
+    bindings,
+    internalLinks
   }
 }

@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{Connector, Harness, Node, Wire};
+use super::{external_endpoint_label, Connector, Harness, Node, Wire};
 
 /// 器件一个功能端口在某个接插件孔位上的绑定（只读汇总）。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -184,6 +184,9 @@ fn peer_label(
         };
     if !other_node.trim().is_empty() {
         let id = other_node.trim();
+        if let Some(label) = external_endpoint_label(id) {
+            return label;
+        }
         let name = nodes
             .get(id)
             .map(|node| node.name.trim())

@@ -17,10 +17,12 @@ import {
   type SchematicSelection
 } from '../../ui/schematic'
 import { SHEET, buildSchematicSheet } from '../../ui/schematicSheet'
+import type { SchematicProjection } from '../../ui/schematicProjection'
 import { exportSchematicPng, exportSchematicSvg, schematicSvgMarkup } from '../../ui/schematicExport'
 import { usePinchZoom } from '../../composables/usePinchZoom'
 import SchematicExtrasSvg from './SchematicExtrasSvg.vue'
 import SchematicHeaderSvg from './SchematicHeaderSvg.vue'
+import SchematicProjectionSvg from './SchematicProjectionSvg.vue'
 import SchematicSheetTitleBlockSvg from './SchematicSheetTitleBlockSvg.vue'
 import SchematicSpliceOverlaySvg from './SchematicSpliceOverlaySvg.vue'
 import SchematicTerminalViewSvg from './SchematicTerminalViewSvg.vue'
@@ -32,6 +34,8 @@ const props = defineProps<{
   selection: SchematicSelection
   /** 画板全屏（平板端）。 */
   fullscreen?: boolean
+  /** 第 5 阶段逻辑投影：孔位绑定标记 + 逻辑导线物理路径。 */
+  projection?: SchematicProjection | null
 }>()
 
 const emit = defineEmits<{
@@ -54,7 +58,7 @@ const exporting = ref(false)
 let themeObserver: MutationObserver | null = null
 
 const p = computed(() => schematicPalette(dark.value && !exportLight.value))
-const sheet = computed(() => buildSchematicSheet(props.doc, filters.value))
+const sheet = computed(() => buildSchematicSheet(props.doc, filters.value, props.projection ?? null))
 const layout = computed(() => sheet.value.layout)
 const metrics = computed(() => sheet.value.metrics)
 const worldHeight = computed(() => sheet.value.height)
@@ -346,6 +350,14 @@ watch(
     })
   }
 )
+
+// 逻辑投影数据异步到达（卡片数从 0 变有）时，重新适应整张纸，避免投影区落在视口外。
+watch(
+  () => sheet.value.projection?.cards.length ?? 0,
+  (next, prev) => {
+    if (next !== prev) void nextTick(fit)
+  }
+)
 </script>
 
 <template>
@@ -418,6 +430,7 @@ watch(
             :metrics="metrics"
             :selected-wire-id="selectedWireId"
             :selected-pin="selectedPin"
+            :marks="projection?.pins"
             @select="(sel) => emit('select', sel)"
           />
 
@@ -467,6 +480,7 @@ watch(
             :width="W"
             :selected="selectedWireId === r.row.wire.id"
             :outline-ids="outlineIds"
+            :pin-mark="projection?.pins[r.row.near.no]"
             @select="(id) => emit('select', { kind: 'wire', id })"
             @drill="(id) => emit('drill', id)"
           />
@@ -484,7 +498,14 @@ watch(
             :p="p"
             :width="W"
             :selected-pin="selectedPin"
+            :marks="projection?.pins"
             @select="(pin) => emit('select', { kind: 'pin', pin })"
+          />
+
+          <SchematicProjectionSvg
+            v-if="sheet.projection"
+            :layout="sheet.projection"
+            :p="p"
           />
 
           <!-- 筛选后没有命中 -->

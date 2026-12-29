@@ -18,6 +18,8 @@ import {
   type TerminalPinCell,
   type TerminalPinCounts
 } from '../../ui/schematicSheet'
+import { projectionToneStyle } from '../../ui/schematicStyle'
+import type { ProjectedPinMark } from '../../ui/schematicProjection'
 
 const props = defineProps<{
   doc: SchematicDoc
@@ -25,6 +27,7 @@ const props = defineProps<{
   metrics: TerminalMetrics
   selectedWireId: string
   selectedPin: string
+  marks?: Record<string, ProjectedPinMark>
 }>()
 
 const emit = defineEmits<{
@@ -92,13 +95,24 @@ function tileStroke(pin: TerminalPinCell, selected: boolean): string {
   return props.p.border
 }
 
+function markOf(pin: TerminalPinCell): ProjectedPinMark | null {
+  return props.marks?.[pin.no] ?? null
+}
+
+function markColor(pin: TerminalPinCell): string {
+  const mark = markOf(pin)
+  return mark ? projectionToneStyle(mark.tone, props.p).stroke : props.p.border
+}
+
 function pinTip(pin: TerminalPinCell): string {
+  const mark = markOf(pin)
+  const logic = mark ? `\n逻辑关联：${mark.markerDetail}` : ''
   if (pin.kind === 'wired' && pin.line !== null) {
     const w = pin.line.wire
-    return `${pin.no} 号孔 · ${KIND_LABEL.wired} · ${wireLabel(w)} ${colorText(w.color, w.color2)}`
+    return `${pin.no} 号孔 · ${KIND_LABEL.wired} · ${wireLabel(w)} ${colorText(w.color, w.color2)}${logic}`
   }
   const tail = pin.pin === null ? '' : ' · 点击查看详情'
-  return `${pin.no} 号孔 · ${KIND_LABEL[pin.kind]}${tail}`
+  return `${pin.no} 号孔 · ${KIND_LABEL[pin.kind]}${tail}${logic}`
 }
 
 function pinClickable(pin: TerminalPinCell): boolean {
@@ -230,6 +244,16 @@ function pickPin(pin: TerminalPinCell): void {
         :cy="tile.y + 22.5"
         r="2"
         :fill="dotColor(tile.pin)"
+      />
+      <circle
+        v-if="markOf(tile.pin)"
+        class="pin-logical-dot"
+        :cx="tile.x + metrics.cell - 5"
+        :cy="tile.y + 5"
+        r="2.4"
+        :fill="markColor(tile.pin)"
+        :stroke="p.paper"
+        stroke-width="0.9"
       />
     </g>
 

@@ -26,7 +26,7 @@ import {
   type MateRow,
   type WireRow
 } from '../../api/harness'
-import { mateOptionLabel, mateTone } from '../../ui/harnessMate'
+import { connectorPairs, connectorPurpose, mateOptionLabel, mateTone } from '../../ui/harnessMate'
 import { toastError } from '../../ui/feedback'
 import DevicePanel from './DevicePanel.vue'
 import TracePanel from './TracePanel.vue'
@@ -54,6 +54,14 @@ const loading = ref(false)
 const pending = ref<string[]>([])
 
 const mateOptions = computed(() => catalog.value)
+/** 全部接插件的配对关系（按已保存数据算）：器件视角跨线束，必须读全量，不能只留本束。 */
+const allPairs = computed(() => connectorPairs(catalog.value))
+/** 与本束有关的配对关系（按已保存数据算）：互指只一对，用于本束表头计数。 */
+const pairs = computed(() =>
+  allPairs.value.filter(
+    (pair) => pair.a.harnessId === props.harnessId || pair.b?.harnessId === props.harnessId
+  )
+)
 
 /**
  * 摘要：几个头、几个「没配上」（未配对 / 单向 / 悬空）。
@@ -75,7 +83,8 @@ const stateCount = computed(() => {
   const rows = doc.value?.mates ?? []
   const oneway = rows.filter((row) => stateOf(row) === '单向').length
   const lost = rows.filter((row) => stateOf(row) === '悬空').length
-  return { oneway, lost }
+  const inline = pairs.value.filter((pair) => pair.inline).length
+  return { oneway, lost, inline }
 })
 
 async function load(): Promise<void> {
@@ -108,12 +117,28 @@ function draftOf(id: string): ConnectorRow | undefined {
   return props.connectors.find((item) => item.id === id)
 }
 
+function markDirty(id: string): void {
+  if (!pending.value.includes(id)) pending.value = [...pending.value, id]
+  emit('dirty')
+}
+
 function onMate(row: MateRow, value: string): void {
   const connector = draftOf(row.id)
   if (!connector) return
   connector.mate = value
-  if (!pending.value.includes(row.id)) pending.value = [...pending.value, row.id]
-  emit('dirty')
+  markDirty(row.id)
+}
+
+function onPinMap(row: MateRow, value: string): void {
+  const connector = draftOf(row.id)
+  if (!connector) return
+  connector.pinMap = value
+  markDirty(row.id)
+}
+
+/** 用途取草稿里的器件 / 配对件，改完立刻反映；状态仍要等保存后由后端算。 */
+function purposeOf(row: MateRow): { key: 'device' | 'inline' | 'open'; label: string } {
+  return connectorPurpose(draftOf(row.id) ?? row)
 }
 
 /** 改过的行显示「待保存」：后端算的状态是上次存盘时的，现在显示它会骗人。 */
@@ -135,10 +160,12 @@ function toneOf(row: MateRow): string {
     <section class="blk">
       <div class="blk-head">
         <b>配对与全路径</b>
-        <span class="note">按已保存的数据算：改完配对件要先点「保存」</span>
+        <span class="note">状态与中间对接按已保存的数据算：改完配对件 / 孔号映射要先点「保存」</span>
         <span class="fill" />
         <span class="cnt2">
           {{ summary.total }} 个接插件
+          <template v-if="pairs.length">· {{ pairs.length }} 对</template>
+          <template v-if="stateCount.inline">· {{ stateCount.inline }} 对中间对接</template>
           <template v-if="stateCount.oneway">· {{ stateCount.oneway }} 个单向</template>
           <template v-if="stateCount.lost">· {{ stateCount.lost }} 个悬空</template>
         </span>
@@ -147,14 +174,15 @@ function toneOf(row: MateRow): string {
 
       <table class="grid">
         <colgroup>
-          <col class="lk-no" /><col class="lk-model" /><col class="lk-role" /><col class="lk-mate" />
-          <col class="lk-map" /><col class="lk-state" />
+          <col class="lk-no" /><col class="lk-model" /><col class="lk-role" /><col class="lk-use" />
+          <col class="lk-mate" /><col class="lk-map" /><col class="lk-state" />
         </colgroup>
         <thead>
           <tr>
             <th>本束接插件</th>
             <th>型号</th>
             <th>角色</th>
+            <th>用途</th>
             <th>配对件（跨线束）</th>
             <th>孔号映射</th>
             <th>状态</th>
@@ -165,13 +193,16 @@ function toneOf(row: MateRow): string {
             <td class="lk-no mono">{{ row.code || row.id }}</td>
             <td class="lk-model muted">{{ row.model || '—' }}</td>
             <td class="lk-role">{{ row.role || '—' }}</td>
+            <td class="lk-use">
+              <span class="use" :class="purposeOf(row).key">{{ purposeOf(row).label }}</span>
+            </td>
             <td class="lk-mate">
               <el-select
                 size="small"
                 filterable
                 clearable
                 placeholder="选配对件（跨线束）"
-                :model-value="row.mate"
+                :model-value="draftOf(row.id)?.mate ?? row.mate"
                 @update:model-value="(value: string) => onMate(row, value ?? '')"
               >
                 <el-option
@@ -183,7 +214,14 @@ function toneOf(row: MateRow): string {
                 />
               </el-select>
             </td>
-            <td class="lk-map mono">{{ row.pinMap || '1-1' }}</td>
+            <td class="lk-map mono">
+              <el-input
+                size="small"
+                :model-value="draftOf(row.id)?.pinMap ?? row.pinMap"
+                placeholder="如 1-2,2-1"
+                @update:model-value="(value: string | number) => onPinMap(row, String(value ?? ''))"
+              />
+            </td>
             <td class="lk-state">
               <span class="pill" :class="toneOf(row)">
                 <i />{{ stateOf(row) }}
@@ -191,7 +229,7 @@ function toneOf(row: MateRow): string {
             </td>
           </tr>
           <tr v-if="!(doc?.mates.length ?? 0)">
-            <td colspan="6" class="empty">这条线束还没有接插件。</td>
+            <td colspan="7" class="empty">这条线束还没有接插件。</td>
           </tr>
         </tbody>
       </table>
@@ -211,7 +249,7 @@ function toneOf(row: MateRow): string {
 
     <div class="link-bottom">
       <TracePanel class="path" :harness-id="harnessId" :connectors="connectors" :wires="wires" />
-      <DevicePanel class="dev" :devices="doc?.devices ?? []" :orphans="doc?.orphans ?? []" />
+      <DevicePanel class="dev" :devices="doc?.devices ?? []" :orphans="doc?.orphans ?? []" :pairs="allPairs" />
     </div>
   </div>
 </template>
@@ -313,6 +351,21 @@ function toneOf(row: MateRow): string {
   background: var(--row-hover);
 }
 
+.grid :deep(.el-input__wrapper) {
+  padding: 0 6px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.grid :deep(.el-input__wrapper:hover) {
+  background: var(--row-hover);
+}
+
+.grid :deep(.el-input__wrapper.is-focus) {
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+
 .grid :deep(.el-select__wrapper.is-focused) {
   background: var(--panel);
   box-shadow: 0 0 0 1px var(--accent) inset;
@@ -331,12 +384,36 @@ function toneOf(row: MateRow): string {
   width: 70px;
 }
 
+.lk-use {
+  width: 82px;
+}
+
+.use {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: var(--radius-micro);
+  background: var(--row-hover);
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  line-height: 18px;
+}
+
+.use.inline {
+  background: var(--sheet-bg);
+  color: var(--text);
+}
+
+.use.device {
+  background: var(--card-bg-ok, var(--row-hover));
+  color: var(--card-title-ok, var(--text));
+}
+
 .lk-mate {
   width: 210px;
 }
 
 .lk-map {
-  width: 86px;
+  width: 150px;
   color: var(--muted);
 }
 
