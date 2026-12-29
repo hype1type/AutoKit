@@ -33,11 +33,13 @@ function fixture() {
     name: '器件原理图测试线束',
     remark: '',
     drawings: [],
-    progress: { connectors: 3, missingPins: 0, pinsWithoutSignal: 0, blankPins: 0, reservedPins: 0 },
+    progress: { connectors: 5, missingPins: 0, pinsWithoutSignal: 0, blankPins: 0, reservedPins: 0 },
     connectors: [
       { id: 'c-src', code: 'X1', name: '电源插头', deviceId: 'd-src', role: '插头', model: 'M1', cavities: 4, mate: '', pinMap: '', sheets: [], remark: '' },
       { id: 'c-sw', code: 'X2', name: '开关插头', deviceId: 'd-sw', role: '插头', model: 'M2', cavities: 4, mate: '', pinMap: '', sheets: [], remark: '' },
-      { id: 'c-load', code: 'X3', name: '灯插头', deviceId: 'd-load', role: '插头', model: 'M3', cavities: 4, mate: '', pinMap: '', sheets: [], remark: '' }
+      { id: 'c-load', code: 'X3', name: '灯插头', deviceId: 'd-load', role: '插头', model: 'M3', cavities: 4, mate: '', pinMap: '', sheets: [], remark: '' },
+      { id: 'c-relay', code: 'X4', name: '继电器插头', deviceId: 'd-relay', role: '插头', model: 'M4', cavities: 4, mate: '', pinMap: '', sheets: [], remark: '' },
+      { id: 'c-diode', code: 'X5', name: '二极管插头', deviceId: 'd-diode', role: '插头', model: 'M5', cavities: 2, mate: '', pinMap: '', sheets: [], remark: '' }
     ],
     pins: [
       {
@@ -755,6 +757,131 @@ describe('器件原理图模型', () => {
   })
 })
 
+describe('按当前线束筛选器件原理图范围', () => {
+  const sourceDevice = (id: string, tag: string): DeviceRow => ({
+    id,
+    tag,
+    name: `设备${tag}`,
+    category: '电源',
+    systemTag: '',
+    location: '',
+    coord: '',
+    remark: '',
+    functional: {
+      kind: 'source',
+      ports: [
+        { id: 'B+', name: '正极', role: 'supply' },
+        { id: 'B-', name: '负极', role: 'ground' }
+      ],
+      links: [],
+      positions: []
+    }
+  })
+
+  const harnessOf = (id: string, code: string, connectorId: string, deviceId: string, fuseId: string, groundId: string): HarnessDoc => ({
+    id,
+    code,
+    name: `线束 ${code}`,
+    remark: '',
+    drawings: [],
+    progress: { connectors: 1, missingPins: 0, pinsWithoutSignal: 0, blankPins: 0, reservedPins: 0 },
+    connectors: [
+      { id: connectorId, code: 'X1', name: '插头', deviceId, role: '插头', model: 'M1', cavities: 2, mate: '', pinMap: '', sheets: [], remark: '' }
+    ],
+    pins: [
+      {
+        connector: connectorId,
+        configs: {
+          标准: [
+            pin('1', { signal: 'KL30', kind: '电源', fuse: fuseId, deviceId, devicePort: 'B+' }),
+            pin('2', { signal: 'GND', kind: '接地', ground: groundId, deviceId, devicePort: 'B-' })
+          ]
+        }
+      }
+    ]
+  })
+
+  const emptyWires: WireDoc = {
+    wires: [],
+    splices: [],
+    stats: { total: 0, noWire: 0, noLength: 0, noLengthSrc: 0, dangling: 0, duplicateNo: 0 },
+    history: []
+  }
+
+  const fullPower: PowerDoc = {
+    fuses: [
+      {
+        fuse: { id: 'f-a', code: 'F01', ratingMa: 10000, kind: '片式', upstream: 'BAT', place: '', boxId: 'b-a', slot: '1', remark: '' },
+        members: [],
+        loadMa: 0,
+        chain: ['F01', '常电 BAT'],
+        sourceText: '常电 BAT',
+        overload: false
+      },
+      {
+        fuse: { id: 'f-b', code: 'F02', ratingMa: 10000, kind: '片式', upstream: 'BAT', place: '', boxId: 'b-b', slot: '1', remark: '' },
+        members: [],
+        loadMa: 0,
+        chain: ['F02', '常电 BAT'],
+        sourceText: '常电 BAT',
+        overload: false
+      }
+    ],
+    grounds: [
+      { ground: { id: 'g-a', code: 'G1', place: '左塔', kind: '车身搭铁', mount: '螺栓', remark: '' }, members: [] },
+      { ground: { id: 'g-b', code: 'G2', place: '右塔', kind: '车身搭铁', mount: '螺栓', remark: '' }, members: [] }
+    ],
+    boxes: [
+      { id: 'b-a', code: 'FB-A', name: 'A 盒', supply: 'BAT', feeds: [{ code: 'BAT', upstream: 'BAT' }], remark: '' },
+      { id: 'b-b', code: 'FB-B', name: 'B 盒', supply: 'BAT', feeds: [{ code: 'BAT', upstream: 'BAT' }], remark: '' }
+    ],
+    barePower: [],
+    bareGround: [],
+    problems: [],
+    notes: [],
+    unreadable: []
+  }
+
+  it('选中线束 A 时，不显示线束 B 的器件、保险丝、配电盒、搭铁与统计', () => {
+    const devices = [sourceDevice('d-a', 'BAT-A'), sourceDevice('d-b', 'BAT-B')]
+    const electrical = buildElectricalModel({
+      harness: harnessOf('h-a', 'HX-A', 'c-a', 'd-a', 'f-a', 'g-a'),
+      wires: emptyWires,
+      power: fullPower,
+      devices
+    })
+    expect(electrical.harnessDeviceIds).toEqual(['d-a'])
+
+    const circuit = buildDeviceCircuit(electrical, { harnessScoped: true })
+    expect(circuit.devices.map((device) => device.id)).toEqual(['d-a'])
+    expect(circuit.fuses.map((fuse) => fuse.id)).toEqual(['f-a'])
+    expect(circuit.boxes.map((box) => box.id)).toEqual(['b-a'])
+    expect(circuit.grounds.map((ground) => ground.id)).toEqual(['g-a'])
+    expect(circuit.stats).toMatchObject({ devices: 1, fuses: 1, grounds: 1 })
+    expect(circuit.links.some((link) => link.from.deviceId === 'd-b' || link.to.deviceId === 'd-b')).toBe(false)
+    expect(circuit.issues.some((issue) => issue.detail.includes('d-b'))).toBe(false)
+  })
+
+  it('跨线束显式逻辑导线不进入当前线束的器件原理图', () => {
+    const devices = [sourceDevice('d-a', 'BAT-A'), sourceDevice('d-b', 'BAT-B')]
+    const logicalWires = [
+      { id: 'lw-1', code: 'W-CROSS', fromDevice: 'd-a', fromPort: 'B+', toDevice: 'd-b', toPort: 'B+', remark: '跨线束' }
+    ]
+    const electrical = buildElectricalModel({
+      harness: harnessOf('h-a', 'HX-A', 'c-a', 'd-a', 'f-a', 'g-a'),
+      wires: emptyWires,
+      power: fullPower,
+      devices,
+      logicalWires
+    })
+    const circuit = buildDeviceCircuit(electrical, { harnessScoped: true })
+    expect(circuit.devices.map((device) => device.id)).toEqual(['d-a'])
+    expect(circuit.links.some((link) => link.kind === 'logical' || link.label.includes('W-CROSS'))).toBe(false)
+    expect(circuit.nets.some((net) => net.ports.some((port) => port.deviceId === 'd-b'))).toBe(false)
+    expect(circuit.issues.some((issue) => issue.title === '孔位指向不存在的器件')).toBe(false)
+  })
+})
+
 describe('器件原理图视图', () => {
   it('渲染电源链路、器件内部导通与连接关系，并可筛选 / 高亮网络', async () => {
     const { electrical } = fixture()
@@ -821,8 +948,10 @@ describe('器件原理图视图', () => {
       name: '绑定视图',
       remark: '',
       drawings: [],
-      progress: { connectors: 0, missingPins: 0, pinsWithoutSignal: 0, blankPins: 0, reservedPins: 0 },
-      connectors: [],
+      progress: { connectors: 1, missingPins: 0, pinsWithoutSignal: 0, blankPins: 0, reservedPins: 0 },
+      connectors: [
+        { id: 'c-fb', code: 'X1', name: '配电盒插头', deviceId: 'd-fb', role: '插头', model: 'M1', cavities: 1, mate: '', pinMap: '', sheets: [], remark: '' }
+      ],
       pins: []
     }
     const wires: WireDoc = {

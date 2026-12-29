@@ -28,7 +28,7 @@ const emit = defineEmits<{
 
 type LinkFilter = CircuitLinkKind | 'all'
 
-const circuit = computed(() => buildDeviceCircuit(props.model))
+const circuit = computed(() => buildDeviceCircuit(props.model, { harnessScoped: true }))
 const activeNet = ref('')
 const linkFilter = ref<LinkFilter>('all')
 

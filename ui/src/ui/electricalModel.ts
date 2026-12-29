@@ -178,6 +178,11 @@ export interface ElectricalModel {
   bindings: EndpointBinding[]
   /** 器件内部导通（开关档位 / 继电器 / 保险丝 / 二极管），不直接并入物理网络。 */
   internalLinks: CircuitInternalEdge[]
+  /**
+   * 当前线束直接挂接 / 绑定的器件 id：接插件上的 deviceId + 孔位表配置的 deviceId。
+   * 手动构造的模型可省略；`buildDeviceCircuit` 在按线束筛选时以本字段为准。
+   */
+  harnessDeviceIds?: string[]
 }
 
 export interface ElectricalInput {
@@ -576,6 +581,14 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
     netIds: netIdsOf((endpoint) => endpoint.key === groundEndpointKey(use.ground.id))
   }))
 
+  const harnessDeviceIds: string[] = []
+  const addHarnessDevice = (id: string | undefined) => {
+    const text = (id ?? '').trim()
+    if (text && !harnessDeviceIds.includes(text)) harnessDeviceIds.push(text)
+  }
+  for (const connector of harness.connectors) addHarnessDevice(connector.deviceId)
+  for (const { row } of pinMeta.values()) addHarnessDevice(row.deviceId)
+
   return {
     harnessId: harness.id,
     harnessCode: harness.code || harness.id,
@@ -595,6 +608,7 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
     boxes,
     logicalWires: (input.logicalWires ?? []).map((wire) => ({ ...wire })),
     bindings,
-    internalLinks
+    internalLinks,
+    harnessDeviceIds
   }
 }
