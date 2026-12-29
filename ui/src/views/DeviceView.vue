@@ -367,8 +367,8 @@ watch(
 </script>
 
 <template>
-  <div class="sa">
-    <aside class="sa-rail" :class="{ folded: railFolded }">
+  <div class="sa" :class="{ 'rail-folded': railFolded }">
+    <aside class="sa-rail">
       <template v-if="!railFolded">
         <div class="sa-rail-head">
           <h3>器件</h3>
@@ -607,6 +607,7 @@ watch(
 }
 
 .sa-rail {
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;

@@ -691,15 +691,24 @@ watch(
 
 /* 细头：一句操作提示 + 问题胶囊（问题不再用红框吃掉半屏） */
 .head {
-  flex: 0 0 30px;
+  flex: 0 0 auto;
+  min-height: calc(var(--control-h-xl) + 8px);
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 10px 0 12px;
+  padding: 4px 10px 4px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--toolbar-bg);
   font-size: var(--font-size-sm);
+  box-sizing: border-box;
   z-index: 2;
+}
+
+.head :deep(.el-button) {
+  height: var(--control-h-xl);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-xs);
 }
 
 .fill {
@@ -716,8 +725,8 @@ watch(
 
 .pill {
   flex: none;
-  height: 20px;
-  padding: 0 8px;
+  height: var(--control-h-xl);
+  padding: 0 var(--space-3);
   border-radius: var(--radius-pill);
   border: 1px solid var(--border);
   background: var(--panel);
@@ -750,7 +759,7 @@ watch(
 .plist {
   position: absolute;
   right: 8px;
-  top: 34px;
+  top: calc(var(--control-h-xl) + 14px);
   z-index: 12;
   width: min(340px, calc(100% - 16px));
   max-height: 260px;
@@ -996,8 +1005,8 @@ watch(
 }
 
 .zoombar button {
-  width: 22px;
-  height: 20px;
+  width: calc(var(--control-h-xl) - 4px);
+  height: calc(var(--control-h-xl) - 4px);
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
@@ -1015,7 +1024,7 @@ watch(
 
 .zoombar .fit {
   width: auto;
-  padding: 0 7px;
+  padding: 0 var(--space-3);
   font-size: var(--font-size-xs);
 }
 

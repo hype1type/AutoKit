@@ -1082,9 +1082,11 @@ function onExtras(patch: {
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-3);
-  padding: var(--space-4) var(--space-6);
+  min-height: var(--control-h-xl);
+  padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--color-border-subtle);
   background: var(--color-surface);
+  box-sizing: border-box;
 }
 
 .nt-ctx {
@@ -1216,13 +1218,13 @@ function onExtras(patch: {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 3px;
+  padding: 2px;
   border-radius: var(--radius-control);
   background: var(--color-surface-muted);
 }
 
 .nt-segment-btn {
-  height: 26px;
+  height: calc(var(--control-h-xl) - 4px);
   padding: 0 var(--space-4);
   border: 0;
   border-radius: calc(var(--radius-control) - 2px);
@@ -1263,9 +1265,10 @@ function onExtras(patch: {
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-6);
+  padding: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--color-border-subtle);
   background: var(--color-surface-subtle);
+  box-sizing: border-box;
 }
 
 .nt-viewbar .fill {
@@ -1279,8 +1282,8 @@ function onExtras(patch: {
   gap: 2px;
   min-width: 0;
   max-width: 100%;
-  padding: 3px;
-  border-radius: var(--radius-panel);
+  padding: 2px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-muted);
   overflow-x: auto;
   scrollbar-width: none;
@@ -1292,10 +1295,10 @@ function onExtras(patch: {
 
 .nt-view-tab {
   flex: 0 0 auto;
-  height: 28px;
+  height: calc(var(--control-h-xl) - 4px);
   padding: 0 var(--space-4);
   border: 0;
-  border-radius: calc(var(--radius-panel) - 3px);
+  border-radius: calc(var(--radius-control) - 2px);
   background: transparent;
   color: var(--color-text-muted);
   font: inherit;
@@ -1329,7 +1332,7 @@ function onExtras(patch: {
 .nt-link {
   display: inline-flex;
   align-items: center;
-  height: 28px;
+  height: var(--control-h-xl);
   padding: 0 var(--space-4);
   border: 0;
   border-radius: var(--radius-pill);
@@ -1714,7 +1717,7 @@ function onExtras(patch: {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 36px;
+  min-height: var(--control-h-xl);
   padding: 0 var(--space-3);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-control);
@@ -1871,14 +1874,14 @@ function onExtras(patch: {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 3px;
+  padding: 2px;
   border-radius: var(--radius-control);
   background: var(--color-surface-muted);
 }
 
 .rd-tab {
   flex: 1;
-  height: 28px;
+  height: calc(var(--control-h-xl) - 4px);
   padding: 0 var(--space-3);
   border: 0;
   border-radius: calc(var(--radius-control) - 2px);
@@ -1904,8 +1907,8 @@ function onExtras(patch: {
 
 .rd-close {
   flex: 0 0 auto;
-  width: 32px;
-  height: 32px;
+  width: var(--control-h-xl);
+  height: var(--control-h-xl);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1987,16 +1990,19 @@ function onExtras(patch: {
   }
 }
 
-/* Android 平板：暖灰画布 + 浮层卡片、44px 触控目标；滚动条隐藏但保留滚动。
+/* Android 平板：暖灰画布 + 浮层卡片；按钮高度统一走 --control-h-xl(36px)，
+ * 分段控件内高 32px + 上下 2px 内边距，外高与按钮对齐；滚动条隐藏但保留滚动。
  * 注意：整体选择器必须完整包在 :global(...) 内，避免 scoped 编译泄漏到 html。 */
 :global(html.is-android .nt-pane) {
   background: transparent;
 }
 
 :global(html.is-android .nt-bar) {
-  padding: 10px 12px;
+  min-height: 43px;
+  padding: 5px 11px;
   gap: 8px;
   border-bottom-color: var(--and-card-line, var(--color-border-subtle));
+  box-sizing: border-box;
 }
 
 :global(html.is-android .nt-ctx b) {
@@ -2004,48 +2010,49 @@ function onExtras(patch: {
 }
 
 :global(html.is-android .nt-actions .el-button) {
-  height: 44px;
+  height: var(--control-h-xl);
   padding: 0 14px;
   font-size: var(--font-size-sm);
   border-radius: var(--radius-and-bar, 12px);
 }
 
 :global(html.is-android .nt-actions .nt-icon-btn.el-button) {
-  width: 44px;
+  width: var(--control-h-xl);
   padding: 0;
 }
 
 :global(html.is-android .nt-segment) {
-  padding: 3px;
+  padding: 2px;
   border-radius: var(--radius-and-bar, 12px);
 }
 
 :global(html.is-android .nt-segment-btn) {
-  height: 38px;
+  height: calc(var(--control-h-xl) - 4px);
   padding: 0 14px;
   font-size: var(--font-size-sm);
 }
 
 :global(html.is-android .nt-viewbar) {
-  padding: 8px 12px;
+  padding: 4px 11px;
   gap: 8px;
   border-bottom-color: var(--and-card-line, var(--color-border-subtle));
+  box-sizing: border-box;
 }
 
 :global(html.is-android .nt-view-tabs) {
   max-width: 100%;
-  padding: 3px;
+  padding: 2px;
   border-radius: var(--radius-and-bar, 12px);
 }
 
 :global(html.is-android .nt-view-tab) {
-  height: 38px;
+  height: calc(var(--control-h-xl) - 4px);
   padding: 0 14px;
   font-size: var(--font-size-sm);
 }
 
 :global(html.is-android .nt-link) {
-  height: 38px;
+  height: var(--control-h-xl);
   padding: 0 12px;
   font-size: var(--font-size-sm);
 }
@@ -2092,7 +2099,7 @@ function onExtras(patch: {
 }
 
 :global(html.is-android .nt-child) {
-  min-height: 44px;
+  min-height: var(--control-h-xl);
   font-size: var(--font-size-sm);
 }
 
@@ -2102,7 +2109,7 @@ function onExtras(patch: {
 }
 
 :global(html.is-android .nt-detail .el-button) {
-  height: 44px;
+  height: var(--control-h-xl);
   padding: 0 16px;
   font-size: var(--font-size-sm);
   border-radius: var(--radius-and-bar, 12px);
@@ -2113,7 +2120,7 @@ function onExtras(patch: {
 }
 
 :global(html.is-android .nt-empty .el-button) {
-  height: 44px;
+  height: var(--control-h-xl);
   padding: 0 16px;
   border-radius: var(--radius-and-bar, 12px);
 }
@@ -2130,13 +2137,13 @@ function onExtras(patch: {
 }
 
 :global(html.is-android .rd-tab) {
-  height: 38px;
+  height: calc(var(--control-h-xl) - 4px);
   font-size: var(--font-size-sm);
 }
 
 :global(html.is-android .rd-close) {
-  width: 44px;
-  height: 44px;
+  width: var(--control-h-xl);
+  height: var(--control-h-xl);
   font-size: var(--font-size-2xl);
 }
 

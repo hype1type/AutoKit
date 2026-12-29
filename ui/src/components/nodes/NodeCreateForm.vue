@@ -314,12 +314,22 @@ function submit(): void {
 }
 
 .nc-cancel {
+  display: inline-flex;
+  align-items: center;
+  height: var(--control-h-xl);
+  padding: 0 var(--space-3);
   border: 0;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-secondary);
   font: inherit;
   font-size: var(--font-size-xs);
   cursor: pointer;
+}
+
+.nc-cancel:hover {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
 }
 
 .nc-modes {
@@ -332,10 +342,10 @@ function submit(): void {
 }
 
 .nc-mode {
-  height: var(--control-h-sm);
+  height: calc(var(--control-h-xl) - 4px);
   padding: 0 var(--space-3);
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: calc(var(--radius-control) - 2px);
   background: transparent;
   color: var(--color-text-muted);
   font: inherit;
@@ -394,6 +404,13 @@ function submit(): void {
 .nc-actions {
   display: flex;
   align-items: center;
+}
+
+.nc-actions :deep(.el-button) {
+  height: var(--control-h-xl);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-xs);
 }
 
 @media (max-width: 900px) {

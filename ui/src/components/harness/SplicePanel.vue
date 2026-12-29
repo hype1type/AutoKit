@@ -261,6 +261,13 @@ html.is-android .pane {
   color: var(--card-warn);
 }
 
+.ops :deep(.el-button) {
+  height: var(--control-h-xl);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-sm);
+}
+
 .list {
   flex: 1;
   min-height: 0;

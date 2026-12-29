@@ -10,6 +10,7 @@
 
 import type { FunctionalPort } from '../api/harness'
 import type { ElectricalModel } from './electricalModel'
+import { parseDevicePortKey } from './schematicTopology'
 import { devicePortKey } from './electricalModel'
 import { functionalKindLabel, functionalProblems } from './deviceFunctional'
 import { resolveFeedUpstream } from './power'
@@ -75,9 +76,21 @@ function resolveSourcePortInDevices(
   }
 }
 
-export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
+export interface DeviceCircuitOptions {
+  /**
+   * 只按当前线束范围展示：器件取 `model.harnessDeviceIds`（接插件 / 孔位绑定），
+   * 保险丝、配电盒、搭铁和显式逻辑导线只保留与这些器件或本线束网络相关的部分。
+   * 器件原理图页面开启；纯函数单测默认保持项目级口径。
+   */
+  harnessScoped?: boolean
+}
+
+export function buildDeviceCircuit(model: ElectricalModel, options: DeviceCircuitOptions = {}): DeviceCircuitModel {
+  const scopeActive = !!options.harnessScoped && Array.isArray(model.harnessDeviceIds)
+  const scopeDeviceIds = scopeActive ? new Set(model.harnessDeviceIds ?? []) : null
+  const scopedDevices = scopeDeviceIds ? model.devices.filter((item) => scopeDeviceIds.has(item.id)) : model.devices
   const deviceById = new Map<string, DeviceLite>()
-  for (const item of model.devices) {
+  for (const item of scopedDevices) {
     deviceById.set(item.id, {
       id: item.id,
       tag: item.tag,
@@ -88,13 +101,103 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
   }
 
   const portNameByKey = new Map<string, string>()
-  for (const device of model.devices) {
+  for (const device of scopedDevices) {
     for (const port of device.functional?.ports ?? []) {
       portNameByKey.set(devicePortKey(device.id, port.id), port.name || port.id)
     }
   }
 
-  const netSummaries: NetSummary[] = model.nets.map((net) => summarizeNet(net, deviceById, portNameByKey))
+  // 按线束口径时，绑定只保留本线束孔位（pin-*）和本线束器件的功能绑定；
+  // 项目里其他线束器件的绑定不进入当前视图，避免带入其它器件 / 保险丝 / 搭铁的错误。
+  const scopedBindings = (model.bindings ?? []).filter((binding) => {
+    if (!scopeDeviceIds) return true
+    if (binding.kind.startsWith('pin-')) return true
+    const ref = parseDevicePortKey(binding.fromKey)
+    return !!ref && scopeDeviceIds.has(ref.deviceId)
+  })
+
+  // 当前线束关联的保险丝 / 配电盒 / 接地点：
+  // - 本线束孔位或本线束器件绑定的对象（含悬空，便于报缺失）
+  // - 本线束网络里实际出现的对象（fuse.netIds/inNetIds、ground.netIds 非空）
+  // - 本线束 fuseBox 器件绑定的盒子及盒内全部槽位保险丝
+  const scopeFuseIds = new Set<string>()
+  const scopeGroundIds = new Set<string>()
+  const scopeBoxIds = new Set<string>()
+  if (scopeDeviceIds) {
+    const addFuseKey = (key: string) => {
+      if (!key.startsWith('fuse:')) return
+      const rest = key.slice('fuse:'.length)
+      const cut = rest.lastIndexOf(':')
+      const id = (cut > 0 ? rest.slice(0, cut) : rest).trim()
+      if (id) scopeFuseIds.add(id)
+    }
+    const addGroundKey = (key: string) => {
+      if (!key.startsWith('ground:')) return
+      const id = key.slice('ground:'.length).trim()
+      if (id) scopeGroundIds.add(id)
+    }
+    for (const binding of scopedBindings) {
+      if (binding.kind === 'pin-fuse' || binding.kind === 'fuse-device-port') addFuseKey(binding.toKey)
+      if (binding.kind === 'pin-ground' || binding.kind === 'ground-device-port') addGroundKey(binding.toKey)
+    }
+    for (const fuse of model.fuses) {
+      if (fuse.netIds.length > 0 || fuse.inNetIds.length > 0) scopeFuseIds.add(fuse.id)
+    }
+    for (const ground of model.grounds) {
+      if (ground.netIds.length > 0) scopeGroundIds.add(ground.id)
+    }
+    for (const device of scopedDevices) {
+      const fn = device.functional
+      if (!fn) continue
+      const fuseId = (fn.fuseId ?? '').trim()
+      const groundId = (fn.groundId ?? '').trim()
+      const boxId = (fn.boxId ?? '').trim()
+      if (fn.kind === 'fuse' && fuseId) scopeFuseIds.add(fuseId)
+      if (fn.kind === 'ground' && groundId) scopeGroundIds.add(groundId)
+      if (fn.kind === 'fuseBox' && boxId) {
+        scopeBoxIds.add(boxId)
+        for (const fuse of model.fuses) {
+          if ((fuse.boxId ?? '').trim() === boxId) scopeFuseIds.add(fuse.id)
+        }
+      }
+    }
+    for (const fuse of model.fuses) {
+      if (scopeFuseIds.has(fuse.id) && (fuse.boxId ?? '').trim()) scopeBoxIds.add((fuse.boxId ?? '').trim())
+    }
+  }
+  const scopedFusesRaw = scopeDeviceIds ? model.fuses.filter((fuse) => scopeFuseIds.has(fuse.id)) : model.fuses
+  const scopedGroundsRaw = scopeDeviceIds ? model.grounds.filter((ground) => scopeGroundIds.has(ground.id)) : model.grounds
+
+  const scopedNets = scopeDeviceIds
+    ? model.nets
+        .map((net) => {
+          const endpoints = net.endpoints.filter((endpoint) => {
+            if (endpoint.kind === 'devicePort') {
+              const deviceId = endpoint.deviceId || parseDevicePortKey(endpoint.key)?.deviceId || ''
+              return scopeDeviceIds.has(deviceId)
+            }
+            if (endpoint.kind === 'fuse') {
+              const key = endpoint.key || ''
+              let id = ''
+              if (key.startsWith('fuse:')) {
+                const rest = key.slice('fuse:'.length)
+                const cut = rest.lastIndexOf(':')
+                id = (cut > 0 ? rest.slice(0, cut) : rest).trim()
+              }
+              return scopeFuseIds.has(id)
+            }
+            if (endpoint.kind === 'ground') {
+              const id = endpoint.key.startsWith('ground:') ? endpoint.key.slice('ground:'.length).trim() : ''
+              return scopeGroundIds.has(id)
+            }
+            return true
+          })
+          return { ...net, endpoints, deviceIds: net.deviceIds.filter((id) => scopeDeviceIds.has(id)) }
+        })
+        .filter((net) => net.endpoints.length > 0 || net.wires.length > 0)
+    : model.nets
+
+  const netSummaries: NetSummary[] = scopedNets.map((net) => summarizeNet(net, deviceById, portNameByKey))
   const netSummaryById = new Map<string, NetSummary>()
   for (const summary of netSummaries) netSummaryById.set(summary.net.id, summary)
 
@@ -134,7 +237,7 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
     issues.push({ id: `issue-${issueSeq}`, severity, title, detail, deviceId })
   }
 
-  for (const device of model.devices) {
+  for (const device of scopedDevices) {
     const fn = device.functional
     const kind = fn?.kind || ''
     const definedPorts = fn?.ports ?? []
@@ -251,7 +354,7 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
 
   // 孔位绑定了不存在的器件 / 端口 / 保险丝 / 接地点：统一读端点绑定结果，
   // 器件 / 保险丝 / 接地点本身缺失仍由下面各自的聚合检查负责，避免重复告警。
-  for (const binding of model.bindings ?? []) {
+  for (const binding of scopedBindings) {
     if (binding.status !== 'dangling') continue
     if (binding.kind === 'pin-device-port' && binding.reason === 'missing-port') {
       addIssue('error', '孔位绑定指向不存在的器件端口', `${binding.detail}；请在孔位表里重新绑定器件端口。`)
@@ -272,7 +375,9 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
   }
 
   // ---- 配电盒 / 多路盒内馈电（虚拟母线） ----
-  const boxes: CircuitBox[] = buildCircuitBoxes(model.boxes, model.fuses)
+  // 馈电解析仍用完整盒 / 保险丝表（跨盒上游标签不丢），再筛出当前线束涉及的盒。
+  const allBoxes: CircuitBox[] = buildCircuitBoxes(model.boxes, model.fuses)
+  const boxes: CircuitBox[] = scopeDeviceIds ? allBoxes.filter((box) => scopeBoxIds.has(box.id)) : allBoxes
   const boxById = new Map(boxes.map((box) => [box.id, box]))
 
   // 盒内馈电的显式上游端口：能解析就直接用端口标签（优先于文字上游）。
@@ -346,7 +451,7 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
         )
         continue
       }
-      const fuse = model.fuses.find(
+      const fuse = scopedFusesRaw.find(
         (item) => (item.boxId ?? '').trim() === box.id && (item.slot ?? '').trim() === slot
       )
       if (!fuse) {
@@ -388,7 +493,7 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
     string,
     { fuseIds: string[]; label: string; sourceDevices: CircuitRail['sourceDevices'] }
   >()
-  for (const fuse of model.fuses) {
+  for (const fuse of scopedFusesRaw) {
     const box = fuse.boxId ? boxById.get(fuse.boxId) : undefined
     const feedCode = (fuse.feedCode || '').trim()
     const feedUpstream = (fuse.feedUpstream || '').trim()
@@ -587,7 +692,7 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
   }
 
   // 搭铁点器件 ↔ 电源页真实接地点绑定：与保险丝同口径，允许未绑定仅作原理图示意。
-  const groundById = new Map(model.grounds.map((ground) => [ground.id, ground]))
+  const groundById = new Map(scopedGroundsRaw.map((ground) => [ground.id, ground]))
   const groundOwners = new Map<string, CircuitDevice>()
   for (const device of devices) {
     if (device.functionalKind !== 'ground') continue
@@ -720,7 +825,7 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
   rails.sort((a, b) => a.label.localeCompare(b.label, 'zh-Hans-CN'))
 
   // ---- 接地点 ----
-  const grounds: CircuitGround[] = model.grounds.map((ground) => {
+  const grounds: CircuitGround[] = scopedGroundsRaw.map((ground) => {
     const uses: CircuitGroundUse[] = []
     for (const netId of ground.netIds) {
       const summary = netSummaryById.get(netId)
@@ -744,12 +849,17 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
   })
 
   // ---- 连接关系（外部连线 / 电源链路 / 搭铁 / 内部导通） ----
+  const logicalWires = scopeDeviceIds
+    ? (model.logicalWires ?? []).filter(
+        (wire) => scopeDeviceIds.has(wire.fromDevice) && scopeDeviceIds.has(wire.toDevice)
+      )
+    : (model.logicalWires ?? [])
   const links = buildCircuitLinks({
     netSummaries,
     devices,
     fuses,
     grounds,
-    logicalWires: model.logicalWires ?? []
+    logicalWires
   })
 
   const portTotal = devices.reduce((sum, device) => sum + device.ports.length, 0)
