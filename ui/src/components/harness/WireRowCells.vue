@@ -27,6 +27,12 @@ import {
 } from '../../ui/harnessWire'
 import { groupTitle } from '../../ui/harnessGroup'
 import { wireColorHex } from '../../ui/domainColors'
+import {
+  applyWireLength,
+  canApplyWireLength,
+  isWireLengthStale,
+  type WireLengthEstimate
+} from '../../ui/harnessWireLength'
 import Mm2Input from '../common/Mm2Input.vue'
 import DraftInput from '../common/DraftInput.vue'
 
@@ -50,6 +56,8 @@ const props = defineProps<{
   join?: boolean
   /** 这一根线的问题清单（父表按行传下来）：错在哪一格就标哪一格。 */
   issues?: WireRowIssue[]
+  /** 按走向树算出的路径 / 建议长度；父表整表算一次后按行传下来。 */
+  estimate?: WireLengthEstimate
 }>()
 
 const emit = defineEmits<{
@@ -168,6 +176,62 @@ const noTitle = computed(() => {
 
 const flagTitle = computed(() => rowIssues.value.map((item) => item.text).join('；'))
 const flagCount = computed(() => rowIssues.value.length)
+
+/** 走向建议：已经与当前「计算」长度一致、已过期、可覆盖、被锁定，分别给出不同提示。 */
+const est = computed(() => props.estimate ?? null)
+const estStale = computed(() => (est.value ? isWireLengthStale(props.wire, est.value) : false))
+const estApplicable = computed(() => (est.value ? canApplyWireLength(props.wire, est.value) : false))
+const estMatches = computed(() => {
+  const item = est.value
+  if (!item || item.status !== 'ok' || item.suggestedMm === null) return false
+  const src = (props.wire.lengthSrc ?? '').trim()
+  return src === '计算' && props.wire.lengthMm === item.suggestedMm
+})
+const estLockLabel = computed(() => {
+  const src = (props.wire.lengthSrc ?? '').trim()
+  if (src === '实测' || src === '估算') return src
+  if (src === '' && props.wire.lengthMm !== null && props.wire.lengthMm !== undefined) return '手填'
+  return src || '未标来源'
+})
+const estShort = computed(() => {
+  const item = est.value
+  if (!item) return ''
+  if (item.status === 'incomplete') return `缺 ${item.missingSegIds.length} 段`
+  if (item.status === 'unmapped') return '端点未挂树'
+  if (item.status === 'same-node') return '同节点'
+  if (item.status === 'no-route') return '无路径'
+  if (item.status === 'missing-tree') return '无走向树'
+  return ''
+})
+const estTitle = computed(() => {
+  const item = est.value
+  if (!item) return ''
+  if (item.status === 'ok' && item.suggestedMm !== null) {
+    const base = `走向路径 ${item.pathMm} mm` +
+      (item.allowanceMm > 0 ? ` + 余量 ${item.allowanceMm} mm` : '') +
+      ` = 建议 ${item.suggestedMm} mm`
+    if (estStale.value) return `${base}；当前「计算」长度 ${props.wire.lengthMm} mm 已过期，可点更新`
+    if (estMatches.value) return `${base}；当前「计算」长度已一致`
+    if (estApplicable.value) return `${base}；点「采用」写入长度并记为「计算」`
+    return `${base}；当前来源「${estLockLabel.value}」不自动覆盖`
+  }
+  if (item.status === 'incomplete') {
+    return `走向路径不完整：缺长度的段 ${item.missingSegIds.join('、')}；不拿 0 代替，先到节点页补段长`
+  }
+  if (item.status === 'unmapped') return '端点没有挂到走向树（搭铁点、器件端口、保险丝端子或尚未定位的并接点）'
+  if (item.status === 'same-node') return '起点和终点落在走向树的同一个节点（同一接插件内跳线或并接点就在该节点），走向路径长度为 0，无法按路径建议'
+  if (item.status === 'no-route') return '两个端点在走向树上找不到连通路径'
+  return '当前线束还没有走向树，先到节点页建立走向'
+})
+
+/** 采用建议长度：先记撤销点，再改本行的长度与来源。 */
+function adoptEstimate(): void {
+  const item = est.value
+  if (!item || !canApplyWireLength(props.wire, item)) return
+  emit('checkpoint')
+  if (!applyWireLength(props.wire, item)) return
+  emit('dirty')
+}
 </script>
 
 <template>
@@ -276,6 +340,26 @@ const flagCount = computed(() => rowIssues.value.length)
           emit('dirty')
         }"
       />
+    </td>
+    <td class="c-length-est" :title="estTitle">
+      <div v-if="est" class="len-est">
+        <template v-if="est.status === 'ok' && est.suggestedMm !== null">
+          <span class="est-num">{{ est.suggestedMm }}</span>
+          <span v-if="estStale" class="est-badge stale">已过期</span>
+          <span v-else-if="estMatches" class="est-badge ok">已一致</span>
+          <span v-else-if="!estApplicable" class="est-badge lock">{{ estLockLabel }}</span>
+          <button
+            v-if="estApplicable"
+            type="button"
+            class="est-btn"
+            :title="estStale ? '用当前走向建议值更新这根线的「计算」长度' : '采用走向建议值并记为「计算」长度'"
+            @click.stop="adoptEstimate"
+          >
+            {{ estStale ? '更新' : '采用' }}
+          </button>
+        </template>
+        <span v-else class="est-note">{{ estShort }}</span>
+      </div>
     </td>
     <td class="c-group" :title="groupName(wire.group)">
       <el-select-v2
@@ -400,6 +484,73 @@ td.cell-warn {
 
 .c-group {
   width: 118px;
+}
+
+.c-length-est {
+  width: 150px;
+}
+
+.len-est {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.est-num {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.est-badge {
+  flex: none;
+  padding: 1px 4px;
+  border-radius: var(--radius-control);
+  font-size: 10px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.est-badge.stale {
+  color: var(--card-title-warn);
+  background: var(--card-bg-warn);
+}
+
+.est-badge.ok {
+  color: var(--color-success);
+  background: var(--color-success-soft);
+}
+
+.est-badge.lock {
+  color: var(--muted);
+  background: var(--row-hover);
+}
+
+.est-btn {
+  flex: none;
+  padding: 2px 6px;
+  border: 1px solid var(--color-accent-border);
+  border-radius: var(--radius-control);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-fg);
+  font-size: 10px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.est-btn:hover {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-text-on-accent);
+}
+
+.est-note {
+  font-size: 11px;
+  color: var(--hint-text);
+  white-space: nowrap;
 }
 
 .c-remark {
