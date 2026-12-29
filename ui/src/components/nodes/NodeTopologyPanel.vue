@@ -354,6 +354,7 @@ async function save(): Promise<void> {
       :segments="segments"
       :connectors="connectors"
       :busy="busy"
+      :preferred-parent-id="selectedId"
       @create="createNode"
       @cancel="creating = false"
     />
