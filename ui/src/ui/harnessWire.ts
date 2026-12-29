@@ -22,6 +22,7 @@ import type {
   WireRow,
   WireStatsRow
 } from '../api/harness'
+import { buildWireLengthContext, wireEndpointNode } from './harnessWireLength'
 
 /** 国标 11 色。颜色是图纸语言，存代号不存 RGB（§5.4）。 */
 export const WIRE_COLORS = ['黑', '白', '红', '黄', '绿', '蓝', '棕', '灰', '橙', '紫', '粉']
@@ -771,21 +772,18 @@ export function routeBetween(tree: TreeDoc | null, from: string, to: string): Ro
  */
 export function lengthIssues(wires: WireRow[], tree: TreeDoc | null): string[] {
   if (tree === null) return []
-  const nodeOfConnector = new Map<string, string>()
-  for (const node of tree.nodes) {
-    if (node.kind === '接插件' && node.connector !== '') nodeOfConnector.set(node.connector, node.id)
-  }
-
   const issues: string[] = []
   // 父指针索引全束只建一次（以前每根线重建一遍是 O(线 × 段)）
   const routeIdx = routeIndex(tree)
+  // 端点到树节点的映射也全束建一次：并接点要走锚点，不能拿并接点 id 直接当树节点
+  const lengthCtx = buildWireLengthContext(tree, wires)
   /** 路径键 → 这一组的行（只在「长度填了」的行里分组）。 */
   const groups = new Map<string, Array<{ name: string; mm: number; pathMm: number | null }>>()
 
   wires.forEach((wire, index) => {
     const length = wire.lengthMm
-    const from = wire.fromConnector !== '' ? nodeOfConnector.get(wire.fromConnector) ?? '' : wire.fromNode
-    const to = wire.toConnector !== '' ? nodeOfConnector.get(wire.toConnector) ?? '' : wire.toNode
+    const from = lengthCtx ? wireEndpointNode(wire, 'from', lengthCtx) : ''
+    const to = lengthCtx ? wireEndpointNode(wire, 'to', lengthCtx) : ''
     const route = routeWithIndex(routeIdx, from, to)
     if (route === null) return
     if (length === null || length === undefined) {

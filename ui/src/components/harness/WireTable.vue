@@ -22,14 +22,27 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import type {
   SpliceRow,
+  TreeDoc,
   WireGroupRow,
   WireHistoryRow,
   WireRow,
   WireStatsRow
 } from '../../api/harness'
+import { uiExtraGet, uiExtraSet } from '../../api/uiExtra'
 import type { EndpointGroup, EndpointOption, WireRowIssue } from '../../ui/harnessWire'
 import { endpointTree, isExternalEndpoint, visibleRange } from '../../ui/harnessWire'
+import {
+  applyWireLength,
+  buildWireLengthContext,
+  canApplyWireLength,
+  DEFAULT_WIRE_LENGTH_ALLOWANCE_MM,
+  estimateWireLength,
+  isWireLengthStale,
+  normalizeAllowanceMm,
+  type WireLengthEstimate
+} from '../../ui/harnessWireLength'
 import { confirmAction } from '../../ui/feedback'
+import DraftInput from '../common/DraftInput.vue'
 import WireRowCells from './WireRowCells.vue'
 
 /** 一行的固定高度：td 里控件 24 + 上下内边距、1px 线（样式里 `box-sizing: border-box; height: 30px` 钉死）。 */
@@ -59,6 +72,8 @@ const props = defineProps<{
   focusWireId?: string
   /** 同一条导线再次跳过来也要重新定位：父每次导航 +1。 */
   focusKey?: number
+  /** 当前线束的走向树：有它才算得出「走向路径 + 余量」的建议长度。 */
+  tree?: TreeDoc | null
 }>()
 
 const emit = defineEmits<{
@@ -159,6 +174,80 @@ const items = computed<RowItem[]>(() =>
   }))
 )
 
+// ─── 走向长度建议：整表共用一份走向索引，每根线各自算路径 ──────────────────
+const ALLOWANCE_KEY = 'wireLengthAllowanceMm'
+const allowanceMm = ref(DEFAULT_WIRE_LENGTH_ALLOWANCE_MM)
+const allowanceText = computed(() => String(allowanceMm.value))
+const lengthContext = computed(() =>
+  buildWireLengthContext(props.tree ?? null, props.rows, props.splices)
+)
+const lengthEstimates = computed<WireLengthEstimate[]>(() =>
+  props.rows.map((wire) => estimateWireLength(wire, lengthContext.value, allowanceMm.value))
+)
+const staleCount = computed(() =>
+  props.rows.reduce(
+    (count, wire, index) => count + (isWireLengthStale(wire, lengthEstimates.value[index]) ? 1 : 0),
+    0
+  )
+)
+const actionableCount = computed(() =>
+  props.rows.reduce(
+    (count, wire, index) =>
+      count + (canApplyWireLength(wire, lengthEstimates.value[index]) ? 1 : 0),
+    0
+  )
+)
+
+function persistAllowance(): void {
+  try {
+    void uiExtraSet(ALLOWANCE_KEY, allowanceMm.value).catch(() => undefined)
+  } catch {
+    // 界面偏好读不到不影响当下计算
+  }
+}
+
+async function loadAllowance(): Promise<void> {
+  try {
+    const saved = await uiExtraGet<number>(ALLOWANCE_KEY)
+    if (typeof saved === 'number') allowanceMm.value = normalizeAllowanceMm(saved)
+  } catch {
+    // 没有旧配置 / 纯前端测试环境读不到时，保留默认值 0
+  }
+}
+
+/** 余量输入：非负整数毫米；输入非法时先不覆盖原值，失焦后 DraftInput 会回显规范值。 */
+function onAllowance(value: string): void {
+  const raw = String(value ?? '').trim()
+  if (raw === '') {
+    allowanceMm.value = 0
+    persistAllowance()
+    return
+  }
+  const num = Number(raw)
+  if (!Number.isFinite(num) || num < 0) return
+  const next = normalizeAllowanceMm(num)
+  if (next === allowanceMm.value) return
+  allowanceMm.value = next
+  persistAllowance()
+}
+
+/**
+ * 批量按走向填入 / 重算：只动「空白未填」和「来源=计算」的行；
+ * 实测 / 估算 / 手填但没标来源的行保持不动。
+ */
+function applyAllEstimates(): void {
+  const jobs = props.rows
+    .map((wire, index) => ({ wire, estimate: lengthEstimates.value[index] }))
+    .filter((job) => canApplyWireLength(job.wire, job.estimate))
+  if (jobs.length === 0) return
+  emit('checkpoint')
+  let changed = false
+  for (const job of jobs) {
+    if (applyWireLength(job.wire, job.estimate)) changed = true
+  }
+  if (changed) emit('dirty')
+}
+
 const scroller = ref<HTMLElement | null>(null)
 const scrollTop = ref(0)
 /** 视口高度（px）。量不到（例如没有布局的测试环境）就按一屏 420 估。 */
@@ -185,6 +274,7 @@ async function focusRequestedWire(): Promise<void> {
 }
 
 onMounted(() => {
+  void loadAllowance()
   const el = scroller.value
   if (el) {
     viewHeight.value = el.clientHeight || 420
@@ -293,6 +383,13 @@ function stampText(item: WireHistoryRow): string {
       >
         接在并接点 <b>{{ spliceRowsCount }}</b> 根
       </span>
+      <span
+        v-if="staleCount"
+        class="s warn"
+        title="来源为「计算」的导线长度与当前走向算出的建议值不一致；不会自动改，点工具条「按走向重算」"
+      >
+        走向已过期 <b>{{ staleCount }}</b>
+      </span>
       <span class="fill" />
       <span class="s" :class="{ warn: dirty }">{{ dirty ? '改动未保存' : '与磁盘一致' }}</span>
     </div>
@@ -327,6 +424,29 @@ function stampText(item: WireHistoryRow): string {
         <el-button size="small" @click="emit('splices')">
           并接点{{ splices.length ? `（${splices.length}）` : '' }}
         </el-button>
+        <span
+          class="len-allow"
+          title="按走向计算时，每根导线在路径理论长之外统一加上的两端余量（压接、剥线、弯曲、包扎、维修预留）；不改走向段长"
+        >
+          <span class="len-allow-label">余量</span>
+          <DraftInput
+            class="len-allow-input"
+            :model-value="allowanceText"
+            size="small"
+            @update:model-value="onAllowance"
+          />
+          <span class="len-allow-unit">mm</span>
+        </span>
+        <el-button
+          size="small"
+          :disabled="actionableCount === 0"
+          :title="actionableCount === 0
+            ? '没有可填入的行（实测 / 估算 / 手填未标来源 / 算不出路径的都不动）'
+            : '只更新空白长度和来源为「计算」的行，不覆盖实测 / 估算'"
+          @click="applyAllEstimates"
+        >
+          {{ staleCount ? `按走向重算（${staleCount}）` : '按走向填入' }}
+        </el-button>
         <el-button size="small" @click="emit('add')">加一行</el-button>
         <el-button size="small" type="primary" :loading="busy" @click="emit('save')">
           保存导线
@@ -346,7 +466,7 @@ function stampText(item: WireHistoryRow): string {
         <colgroup>
           <col class="c-no" /><col class="c-end" /><col class="c-end" /><col class="c-num2" />
           <col class="c-color" /><col class="c-c2" /><col class="c-num2" /><col class="c-src" />
-          <col class="c-group" /><col class="c-remark" /><col class="c-flag" /><col class="c-del" />
+          <col class="c-length-est" /><col class="c-group" /><col class="c-remark" /><col class="c-flag" /><col class="c-del" />
         </colgroup>
         <thead>
           <tr>
@@ -358,6 +478,7 @@ function stampText(item: WireHistoryRow): string {
             <th>条色</th>
             <th class="num">长度 mm</th>
             <th>长度来源</th>
+            <th>走向建议</th>
             <th>线组</th>
             <th class="c-remark">备注</th>
             <th class="c-flag">问题</th>
@@ -367,7 +488,7 @@ function stampText(item: WireHistoryRow): string {
         <tbody>
           <!-- 被切掉的上面那截：用一条撑高的空行顶住，滚动条总高才和「全画出来」一样 -->
           <tr v-if="padTop > 0" class="pad">
-            <td colspan="12" :style="{ height: padTop + 'px' }" />
+            <td colspan="13" :style="{ height: padTop + 'px' }" />
           </tr>
 
           <!-- 全部导线都在这一张表里，一根不落。端点落在并接点上的那几行左边带个 ◇，
@@ -383,17 +504,18 @@ function stampText(item: WireHistoryRow): string {
             :options="options"
             :tree-options="endpointTreeOptions"
             :wire-groups="wireGroups"
+            :estimate="lengthEstimates[item.index]"
             @dirty="emit('dirty')"
             @checkpoint="emit('checkpoint')"
             @remove="removeAt($event)"
           />
 
           <tr v-if="padBottom > 0" class="pad">
-            <td colspan="12" :style="{ height: padBottom + 'px' }" />
+            <td colspan="13" :style="{ height: padBottom + 'px' }" />
           </tr>
 
           <tr v-if="!rows.length">
-            <td colspan="12" class="empty">
+            <td colspan="13" class="empty">
               还没有导线。点右上「加一行」，端点从已用的孔里选；线号留空，保存时自动编号。
             </td>
           </tr>
@@ -623,6 +745,32 @@ html.is-android .wire-scroll {
 
 .c-src {
   width: 68px;
+}
+
+.c-length-est {
+  width: 150px;
+}
+
+.len-allow {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0 2px;
+  font-size: var(--font-size-xs);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.len-allow-input {
+  width: 52px;
+}
+
+.len-allow-input :deep(.el-input__wrapper) {
+  padding: 1px 6px;
+}
+
+.len-allow-unit {
+  color: var(--hint-text);
 }
 
 .c-group {

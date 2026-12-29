@@ -409,6 +409,7 @@ watch(
               :can-redo="wires.canRedo.value"
               :focus-wire-id="wireFocusId"
               :focus-key="wireFocusKey"
+              :tree="treeDoc"
               @checkpoint="wires.checkpoint()"
               @dirty="wires.touch()"
               @add="wires.add()"
