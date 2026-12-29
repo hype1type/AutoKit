@@ -853,7 +853,7 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
    *
    * 分支点不是电气点（§44），它只是「护套在这里分开走」。所以这里查的不是
    * 「电气上通不通」，而是**结构上成不成立**：
-   * - 只有一个方向 → 它不分支，图上却画了个分支环，多半漏了一段；
+   * - 少于两条下级去向 → 一进一出只是过道（或空点），图上却画了个分支环，多半漏了一段；
    * - 某一支走到头一个接插件都没有 → 空管，那段护套、那个分支点都是白做的。
    *
    * 两种都只 warn：可能人就是先放个点占位，还没排到那儿。
@@ -864,10 +864,12 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
     const kindOf = new Map(treeNodes.map((node) => [node.id, node.kind]))
     const nameOf = new Map(treeNodes.map((node) => [node.id, (node.name ?? '').trim() || node.id]))
     const around = new Map<string, { to: string; seg: string }[]>()
+    const kids = new Map<string, { to: string; seg: string }[]>()
     for (const segment of treeSegments) {
       if (segment.from === '' || segment.to === '' || segment.from === segment.to) continue
       around.set(segment.from, [...(around.get(segment.from) ?? []), { to: segment.to, seg: segment.id }])
       around.set(segment.to, [...(around.get(segment.to) ?? []), { to: segment.from, seg: segment.id }])
+      kids.set(segment.from, [...(kids.get(segment.from) ?? []), { to: segment.to, seg: segment.id }])
     }
     for (const node of treeNodes) {
       if (node.kind !== '分支点') continue
@@ -875,19 +877,29 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
       const arms = raw.filter(
         (arm, index) => raw.findIndex((other) => other.to === arm.to) === index
       )
+      const rawKids = kids.get(node.id) ?? []
+      const children = rawKids.filter(
+        (arm, index) => rawKids.findIndex((other) => other.to === arm.to) === index
+      )
       const name = nameOf.get(node.id) ?? node.id
-      if (arms.length <= 1) {
+      /*
+       * 分支点的「分叉」看的是**直接下级数量**，不是无向连接数：
+       * 非根分支点「上级 + 一个下级」有两条连接，却只是一进一出的过道。
+       * 分支点下挂分支点合法（主干继续前行后再次分叉），但每个分支点至少要分出
+       * 两条下级去向；少于两条就不成立。
+       */
+      if (children.length < 2) {
         add({
           rule: 'branch-single',
           level: 'warn',
-          title: `分支点 ${name} 只有 ${arms.length} 个方向`,
+          title: `分支点 ${name} 只有 ${children.length} 条下级去向`,
           detail:
-            arms.length === 0
-              ? '这个分支点一段护套都没连：要么是刚建的还没铺，要么该删掉。'
-              : `只有一段连到它，它就不构成分支。要么另一侧的段漏了，要么这个点其实是个普通拐点。`,
+            children.length === 0
+              ? '这个分支点还没有下级去向：要么是刚建的还没铺，要么该删掉。'
+              : '只有一条下级去向，加上上级就是一进一出的过道，不构成分叉。要么再挂一条去向，要么和相邻分支点合并。',
           connectors: [],
           pins: [],
-          segments: arms.map((arm) => arm.seg)
+          segments: children.map((arm) => arm.seg)
         })
       }
       for (const arm of arms) {

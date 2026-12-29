@@ -7,7 +7,7 @@
 import type { ConnectorRow, TreeNodeRow, TreeSegmentRow } from '../api/harness'
 import { branchLabels, displayName } from './harnessTree'
 
-export type TopologyViewMode = 'list' | 'tree' | 'ortho' | 'table' | 'paths' | 'cards'
+export type TopologyViewMode = 'list' | 'tree' | 'ortho' | 'table' | 'paths' | 'cards' | 'route'
 
 export const TOPOLOGY_VIEW_OPTIONS: { id: TopologyViewMode; label: string }[] = [
   { id: 'list', label: '清单' },
@@ -15,7 +15,8 @@ export const TOPOLOGY_VIEW_OPTIONS: { id: TopologyViewMode; label: string }[] = 
   { id: 'ortho', label: '正交拓扑' },
   { id: 'table', label: '表格' },
   { id: 'paths', label: '路径链' },
-  { id: 'cards', label: '分组卡片' }
+  { id: 'cards', label: '分组卡片' },
+  { id: 'route', label: '走向' }
 ]
 
 export const CARD_KINDS = ['分支点', '过孔', '固定点'] as const

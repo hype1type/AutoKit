@@ -15,7 +15,7 @@ import {
 import NodeTopologyGraph from './NodeTopologyGraph.vue'
 
 const props = defineProps<{
-  view: Exclude<TopologyViewMode, 'list'>
+  view: Exclude<TopologyViewMode, 'list' | 'route'>
   rows: TopologyRow[]
   nodes: TreeNodeRow[]
   segments: TreeSegmentRow[]

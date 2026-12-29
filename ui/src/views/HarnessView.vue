@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * 线束清单 + 线束详情（接插件/孔位、连接、物料、完成度、走向；导线编辑已搬到电气组的「导线」模块）。
+ * 线束清单 + 线束详情（接插件/孔位、连接、物料、完成度；走向编辑已搬到「节点」模块的走向视图）。
  *
- * 线束清单内保留接插件/孔位 / 连接 / 物料 / 完成度 / 走向，仍围绕同一条线束；
+ * 线束清单内保留接插件/孔位 / 连接 / 物料 / 完成度，仍围绕同一条线束；
  * 导线 / 线组与项目级的显式逻辑导线统一在「电气 → 导线」维护，并接点迁到「电气 → 节点」
  * （`docs/harness-model.md` §4）。本页只保留只读导线统计与「管理导线」入口。
  *
@@ -21,6 +21,7 @@ import {
   harnessBomCsv,
   harnessImpact,
   harnessPins,
+  harnessTree,
   harnessWires,
   listHarness,
   loadHarness,
@@ -47,7 +48,6 @@ import HarnessTabs from '../components/harness/HarnessTabs.vue'
 import PinTable from '../components/harness/PinTable.vue'
 import PinTableView from '../components/harness/PinTableView.vue'
 import ProgressPanel from '../components/harness/ProgressPanel.vue'
-import TreeEditor from '../components/harness/TreeEditor.vue'
 import { useHarnessPickers } from '../composables/useHarnessPickers'
 import { useHarnessHistory } from '../composables/useHarnessHistory'
 import { usePowerOptions } from '../composables/usePowerOptions'
@@ -62,8 +62,6 @@ import { isAndroidClient } from '../ui/platform'
 import { useAppStore } from '../stores/app'
 
 const app = useAppStore()
-/** Android 单窗口：没有 multiWindow 能力时不显示 / 不执行独立窗口入口。 */
-const allowMultiWindow = computed(() => app.capabilities?.multiWindow !== false)
 /**
  * 方案 A：平板端不再常驻三栏，而是单栏详情 + 按需浮层（线束清单 / 接插件管理 / 检查器）。
  * 桌面端仍是左清单 + 详情 + 右检查器的三栏工作台。
@@ -171,6 +169,15 @@ function openNodesSplices(): void {
   })
 }
 
+/** 走向已迁到节点模块的「走向」视图；线束清单只保留摘要和入口。 */
+function openNodesRoute(harnessId = draft.value?.id ?? ''): void {
+  void app.requestNav({
+    tool: 'nodes',
+    harnessId,
+    tab: 'route'
+  })
+}
+
 function isWireTab(id: string): id is 'wires' | 'groups' {
   return id === 'wires' || id === 'groups'
 }
@@ -180,6 +187,10 @@ function goTabFromSheet(id: string): void {
   inspOpen.value = false
   if (id === 'splices') {
     openNodesSplices()
+    return
+  }
+  if (id === 'tree') {
+    openNodesRoute()
     return
   }
   if (isWireTab(id)) {
@@ -202,6 +213,10 @@ const history = useHarnessHistory(() => draft.value?.id ?? '', () => showHistory
 function goTab(id: string): void {
   if (id === 'splices') {
     openNodesSplices()
+    return
+  }
+  if (id === 'tree') {
+    openNodesRoute()
     return
   }
   if (isWireTab(id)) {
@@ -349,14 +364,6 @@ const tabs = computed(() => {
       label: '完成度',
       count: todoCount.value,
       tone: todoCount.value ? 'bad' : ''
-    },
-    {
-      // 走向排在最后：它是线长与路径的输入数据编辑（分支点 / 段长 / 方向），
-      // 不再是「看图」的地方；整束线束图与出图都在「图纸」工作台。
-      id: 'tree',
-      label: '走向',
-      count: treeSummary.value.nodes || null,
-      tone: treeSummary.value.problems ? 'bad' : ''
     }
   ]
 })
@@ -380,6 +387,24 @@ async function created(id: string): Promise<void> {
   await open(id)
 }
 
+/**
+ * 线束清单只保留走向摘要，不再挂 TreeEditor。
+ * 角标 / 完成度要的节点数与后端问题数从树文档轻量读一次；编辑入口在节点模块。
+ */
+async function loadTreeSummary(id: string): Promise<void> {
+  try {
+    const doc = await harnessTree(id)
+    if (draft.value?.id !== id) return
+    treeSummary.value = {
+      nodes: doc.nodes.filter((node) => node.kind !== '并接点' && node.kind !== 'splice').length,
+      segments: doc.segments.length,
+      problems: doc.problems.length
+    }
+  } catch (err) {
+    toastError(err, '读走向摘要')
+  }
+}
+
 async function open(id: string): Promise<void> {
   if (!id || id === draft.value?.id) return
   if (docDirty.value && !(await confirmAction('当前线束有未保存的改动，换一条就丢了。继续吗？', { danger: true }))) {
@@ -393,7 +418,7 @@ async function open(id: string): Promise<void> {
     pinEditing.value = false
     closeOverlays()
     // 并行取：这五项各自 try/catch，互不依赖，串行等只是白等一圈 IPC
-    await Promise.all([loadPins(), loadWires(), loadBom(), history.load()])
+    await Promise.all([loadPins(), loadWires(), loadBom(), loadTreeSummary(id), history.load()])
     // 子面板（走向 / 配对 / 线组）靠 `harnessId` 变化或挂载时自己读盘，
     // 这里不再 `reloadKey++`：以前那一下会让它们刚挂载读完又整份重读一遍。
     // 配对候选（`harness_catalog`）不是子面板管的，照旧刷新一次。
@@ -822,7 +847,11 @@ onMounted(async () => {
   } catch {
     terminalSeries.value = []
   }
-  await applyNav()
+  const redirected = await applyNav()
+  // 安装端（平板）默认没有常驻线束清单：有数据就直接打开第一条，避免落在空态还要先点开清单。
+  if (tablet && !redirected && !draft.value && rows.value.length > 0) {
+    await open(rows.value[0].id)
+  }
 })
 
 /**
@@ -831,9 +860,9 @@ onMounted(async () => {
  * 意图由 `app.requestNav` 留下、这里取走。**没选中就跳过来等于没跳** ——
  * 人点的是某个接插件，落到第一条接插件上会以为数据错了。
  */
-async function applyNav(): Promise<void> {
+async function applyNav(): Promise<boolean> {
   const intent = app.consumeNav('harness')
-  if (!intent?.harnessId) return
+  if (!intent?.harnessId) return false
   const wants = intent.tab === 'connectors' ? 'pins' : (intent.tab ?? 'pins')
   if (wants === 'splices') {
     // 并接点已迁到节点模块；旧链接转过去，不在这里悄悄落空。
@@ -842,7 +871,12 @@ async function applyNav(): Promise<void> {
       harnessId: intent.harnessId,
       tab: 'splices'
     })
-    return
+    return true
+  }
+  if (wants === 'tree') {
+    // 走向已迁到节点模块；旧链接 / 完成度待办仍可能带 tree 分区，统一转发。
+    openNodesRoute(intent.harnessId)
+    return true
   }
   if (isWireTab(wants)) {
     // 旧链接仍可能把导线分区指向线束页：转去「导线」模块，不在这里悄悄落空。
@@ -853,7 +887,7 @@ async function applyNav(): Promise<void> {
       tab: wants,
       wireId: intent.wireId
     })
-    return
+    return true
   }
   await open(intent.harnessId)
   const target = intent.connector
@@ -864,6 +898,7 @@ async function applyNav(): Promise<void> {
     tab.value = tabs.value.some((item) => item.id === wants) ? wants : 'pins'
     await loadPins()
   }
+  return false
 }
 
 // 已经在本页时再跳一次也要动（工具页没换，onMounted 不会再跑）
@@ -968,18 +1003,6 @@ watch(
                   :image-size="70"
                 />
               </div>
-            </div>
-
-            <div v-show="tab === 'tree'" class="tabpanel">
-              <TreeEditor
-                :harness-id="draft.id"
-                :title="`${draft.code} ${draft.name}`.trim()"
-                :connectors="draft.connectors"
-                :reload-key="reloadKey"
-                :active="tab === 'tree'"
-                :allow-multi-window="allowMultiWindow"
-                @summary="treeSummary = $event"
-              />
             </div>
 
             <div v-show="tab === 'link'" class="tabpanel">

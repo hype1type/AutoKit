@@ -146,7 +146,7 @@ function submit(): void {
 
   const segment = selectedSegment.value
   if (!segment) {
-    error.value = '没有可拆的分支段：分支段要先在线束清单 → 走向里填好长度'
+    error.value = '没有可拆的分支段：分支段要先在「节点 → 拓扑节点 → 走向」里填好长度'
     return
   }
   const mm = Number(atText.value)
@@ -212,7 +212,7 @@ function submit(): void {
     </div>
 
     <p v-if="mode === 'root'" class="nc-root-hint">
-      走向树还是空的：先建一个起点节点；段长、接插件挂接和分支段可稍后到「走向编辑」里补。
+      走向树还是空的：先建一个起点节点；段长、接插件挂接和分支段可稍后到「走向」画布里补。
     </p>
 
     <div class="nc-grid">
@@ -273,7 +273,7 @@ function submit(): void {
       段中插入只创建分支点：原分支段按插入点拆成前后两段，长度不变。
     </p>
     <p v-else-if="mode === 'parent'" class="nc-hint">
-      新节点挂到所选节点下面；分支段长度之后在线束清单 → 走向里填写。
+      新节点挂到所选节点下面；分支段长度之后在「走向」画布里填写。
     </p>
     <p v-if="error" class="nc-error">{{ error }}</p>
 

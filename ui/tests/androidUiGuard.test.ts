@@ -231,6 +231,9 @@ describe('Android UI 守卫：线束清单滚动高度链', () => {
       ['components/harness/WireTable.vue', '.wire-scroll'],
       ['components/harness/BomTable.vue', '.bom-wrap'],
       ['components/harness/ConnectionPanel.vue', '.link-wrap'],
+      ['components/harness/ConnectionPanel.vue', '.grid-scroll'],
+      ['components/harness/TracePanel.vue', '.tr-scroll'],
+      ['components/harness/DevicePanel.vue', '.dev-scroll'],
       ['components/harness/ProgressPanel.vue', '.done-wrap'],
       ['components/nodes/NodeTopologyPanel.vue', '.nt-list']
     ]
@@ -253,6 +256,9 @@ describe('Android UI 守卫：线束清单滚动高度链', () => {
     expect(cssRule(styleBlocks(source('components/harness/BomTable.vue')), 'html.is-android .bom-head')).toMatch(
       /flex-wrap\s*:\s*wrap/
     )
+    expect(
+      cssRule(styleBlocks(source('components/harness/ConnectionPanel.vue')), 'html.is-android .link-bottom')
+    ).toMatch(/flex-direction\s*:\s*row/)
   })
 
   it('原理图绘制工作台在安卓非全屏时给悬浮顶栏留出顶部空间', () => {

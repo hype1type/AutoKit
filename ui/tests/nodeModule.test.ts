@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => {
     store,
     harnessTree: vi.fn(),
     saveHarnessTree: vi.fn(),
+    saveHarnessExtras: vi.fn(),
     seedHarnessTree: vi.fn(),
     harnessWires: vi.fn(),
     listHarness: vi.fn(),
@@ -41,6 +42,7 @@ const mocks = vi.hoisted(() => {
 vi.mock('../src/api/harness', () => ({
   harnessTree: mocks.harnessTree,
   saveHarnessTree: mocks.saveHarnessTree,
+  saveHarnessExtras: mocks.saveHarnessExtras,
   seedHarnessTree: mocks.seedHarnessTree,
   harnessWires: mocks.harnessWires,
   listHarness: mocks.listHarness,
@@ -64,9 +66,19 @@ vi.mock('../src/stores/app', () => ({
 }))
 
 import NodeTopologyPanel from '../src/components/nodes/NodeTopologyPanel.vue'
+import NodeCreateForm from '../src/components/nodes/NodeCreateForm.vue'
+import TreeCanvas from '../src/components/harness/TreeCanvas.vue'
+import TreeInspector from '../src/components/harness/TreeInspector.vue'
+import TreeExtrasPanel from '../src/components/harness/TreeExtrasPanel.vue'
 import SplicePanel from '../src/components/harness/SplicePanel.vue'
 import NodeView from '../src/views/NodeView.vue'
-import { topologyParentChoices, topologyRows, topologySegmentChoices } from '../src/ui/nodeModule'
+import {
+  branchPointWarnings,
+  childCountOf,
+  topologyParentChoices,
+  topologyRows,
+  topologySegmentChoices
+} from '../src/ui/nodeModule'
 import {
   buildTopologyGraph,
   buildTopologyPaths,
@@ -144,7 +156,18 @@ beforeEach(() => {
       problems: []
     })
   )
+  mocks.saveHarnessExtras.mockImplementation(async () => ({
+    fixedPoints: [],
+    protections: [],
+    attachments: [],
+    segmentTable: []
+  }))
   mocks.seedHarnessTree.mockResolvedValue(TREE)
+  ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
   mocks.harnessWires.mockResolvedValue(wireDoc())
   mocks.listHarness.mockResolvedValue([HARNESS_ROW])
   mocks.loadHarness.mockImplementation(async (id: string) => harnessDoc(id))
@@ -189,6 +212,38 @@ describe('节点模块纯函数', () => {
     expect(rows[2].name).toBe('固定点 · 卡扣点')
   })
 
+
+  it('分支点至少有两条下级去向；分支点下挂分支点合法，只要两边都真正分叉', () => {
+    const base: TreeNodeRow[] = [
+      { id: 'n-0001', kind: '接插件', connector: 'c-1', name: '', remark: '', coord: '' },
+      { id: 'n-0002', kind: '分支点', connector: '', name: '', remark: '', coord: '' },
+      { id: 'n-0003', kind: '分支点', connector: '', name: '', remark: '', coord: '' }
+    ]
+    const chain: TreeSegmentRow[] = [
+      { id: 's-0001', from: 'n-0001', to: 'n-0002', lengthMm: 100, lengthSrc: '实测', wrap: '' },
+      { id: 's-0002', from: 'n-0002', to: 'n-0003', lengthMm: 100, lengthSrc: '实测', wrap: '' }
+    ]
+    expect(childCountOf(base, chain, 'n-0002')).toBe(1)
+    const warnings = branchPointWarnings(base, chain, [CONNECTOR])
+    expect(warnings.some((item) => item.includes('分支点 A') && item.includes('只有 1 条下级去向'))).toBe(true)
+    expect(warnings.some((item) => item.includes('分支点 B') && item.includes('还没有下级去向'))).toBe(true)
+
+    // A 分叉出 B 和过孔 C，B 再分叉出两个末端：多级分支合法，不报结构警告。
+    const nodes: TreeNodeRow[] = [
+      ...base,
+      { id: 'n-0004', kind: '过孔', connector: '', name: '', remark: '', coord: '' },
+      { id: 'n-0005', kind: '固定点', connector: '', name: '', remark: '', coord: '' },
+      { id: 'n-0006', kind: '固定点', connector: '', name: '', remark: '', coord: '' }
+    ]
+    const segments: TreeSegmentRow[] = [
+      ...chain,
+      { id: 's-0003', from: 'n-0002', to: 'n-0004', lengthMm: 100, lengthSrc: '实测', wrap: '' },
+      { id: 's-0004', from: 'n-0003', to: 'n-0005', lengthMm: 100, lengthSrc: '实测', wrap: '' },
+      { id: 's-0005', from: 'n-0003', to: 'n-0006', lengthMm: 100, lengthSrc: '实测', wrap: '' }
+    ]
+    expect(branchPointWarnings(nodes, segments, [CONNECTOR])).toEqual([])
+  })
+
   it('上级候选包含接插件节点，段中插入只列出已填长度的分支段', () => {
     const parents = topologyParentChoices(NODES, SEGMENTS, [CONNECTOR])
     expect(parents.map((item) => item.value)).toEqual(['n-0001', 'n-0002', 'n-0003', 'n-0004'])
@@ -217,22 +272,30 @@ describe('拓扑节点页签', () => {
     expect(wrapper.emitted('update:dirty')?.at(-1)).toEqual([false])
 
     await rows[0].trigger('click')
-    expect(wrapper.findComponent({ name: 'TreeInspector' }).exists()).toBe(true)
+    // 查看视图只读：不挂 TreeInspector，只给只读详情和「在走向中编辑」入口。
+    expect(wrapper.findComponent({ name: 'TreeInspector' }).exists()).toBe(false)
     expect(wrapper.find('.nt-side').text()).toContain('分支点 A')
 
     const createButton = wrapper.findAll('button').find((node) => node.text().includes('新建节点'))
     await createButton!.trigger('click')
     expect(wrapper.find('.nc-form').exists()).toBe(true)
+    // 新建节点属于结构编辑：自动切到「走向」视图，画布加侧边属性抽屉。
+    expect(wrapper.findComponent({ name: 'TreeCanvas' }).exists()).toBe(true)
+    expect(wrapper.find('.route-drawer').exists()).toBe(false)
     await wrapper.find('.nc-form').trigger('submit')
     await flushPromises()
+    expect(wrapper.findComponent({ name: 'TreeInspector' }).exists()).toBe(true)
+    // 切回清单确认新的分支点已进入同一份草稿。
+    await wrapper.findAll('.nt-view-tab').find((item) => item.text() === '清单')!.trigger('click')
     expect(wrapper.findAll('.nt-row')).toHaveLength(4)
     expect(wrapper.emitted('update:dirty')?.at(-1)).toEqual([true])
     expect(mocks.saveHarnessTree).not.toHaveBeenCalled()
 
-    const saveButton = wrapper.findAll('button').find((node) => node.text().includes('保存拓扑'))
+    const saveButton = wrapper.findAll('button').find((node) => node.text().includes('保存走向'))
     await saveButton!.trigger('click')
     await flushPromises()
     expect(mocks.saveHarnessTree).toHaveBeenCalledTimes(1)
+    expect(mocks.saveHarnessExtras).toHaveBeenCalledTimes(1)
     const [harnessId, nodes, segments] = mocks.saveHarnessTree.mock.calls[0]
     expect(harnessId).toBe('h-0001')
     expect(nodes).toHaveLength(5)
@@ -252,15 +315,16 @@ describe('拓扑节点页签', () => {
     const createButton = wrapper.findAll('button').find((node) => node.text().includes('新建节点'))
     await createButton!.trigger('click')
     expect(wrapper.find('.nc-form').exists()).toBe(true)
-    await rows[1].trigger('click')
+    const form = wrapper.findComponent(NodeCreateForm)
+    expect(form.props('preferredParentId')).toBe('n-0004')
     await wrapper.find('.nc-form').trigger('submit')
     await flushPromises()
-    const saveButton = wrapper.findAll('button').find((node) => node.text().includes('保存拓扑'))
+    const saveButton = wrapper.findAll('button').find((node) => node.text().includes('保存走向'))
     await saveButton!.trigger('click')
     await flushPromises()
     const [, nodes, segments] = mocks.saveHarnessTree.mock.calls[0]
     const added = nodes.find((node: TreeNodeRow) => !NODES.some((item) => item.id === node.id))!
-    expect(segments.find((segment: TreeSegmentRow) => segment.to === added.id)?.from).toBe('n-0003')
+    expect(segments.find((segment: TreeSegmentRow) => segment.to === added.id)?.from).toBe('n-0004')
   })
 
   it('段中插入按 mm 拆分分支段，生成新的分支点', async () => {
@@ -276,8 +340,10 @@ describe('拓扑节点页签', () => {
     await wrapper.find('.nc-form').trigger('submit')
     await flushPromises()
 
+    // 段中插入后仍在走向视图；切回清单检查同一份草稿。
+    await wrapper.findAll('.nt-view-tab').find((item) => item.text() === '清单')!.trigger('click')
     expect(wrapper.findAll('.nt-row')).toHaveLength(4)
-    const saveButton = wrapper.findAll('button').find((node) => node.text().includes('保存拓扑'))
+    const saveButton = wrapper.findAll('button').find((node) => node.text().includes('保存走向'))
     await saveButton!.trigger('click')
     await flushPromises()
     const [, nodes, segments] = mocks.saveHarnessTree.mock.calls[0]
@@ -316,11 +382,12 @@ describe('拓扑节点页签', () => {
     await wrapper.find('.nc-form input[placeholder="留空自动发字母"]').setValue('主线起点')
     await wrapper.find('.nc-form').trigger('submit')
     await flushPromises()
+    await wrapper.findAll('.nt-view-tab').find((item) => item.text() === '清单')!.trigger('click')
     expect(wrapper.findAll('.nt-row')).toHaveLength(1)
     expect(wrapper.find('.nt-row').text()).toContain('主线起点')
     expect(wrapper.emitted('update:dirty')?.at(-1)).toEqual([true])
 
-    const saveButton = wrapper.findAll('button').find((node) => node.text().includes('保存拓扑'))
+    const saveButton = wrapper.findAll('button').find((node) => node.text().includes('保存走向'))
     await saveButton!.trigger('click')
     await flushPromises()
     const [, nodes, segments] = mocks.saveHarnessTree.mock.calls[0]
@@ -328,6 +395,51 @@ describe('拓扑节点页签', () => {
     expect(segments).toHaveLength(0)
   })
 })
+
+
+  it('走向视图：画布铺满，属性与工艺附件放右侧抽屉，选中后按需打开、可关闭', async () => {
+    const wrapper = mountTopology()
+    await flushPromises()
+    await wrapper.findAll('.nt-view-tab').find((item) => item.text() === '走向')!.trigger('click')
+    expect(wrapper.find('.route-body').exists()).toBe(true)
+    expect(wrapper.find('.route-main').exists()).toBe(true)
+    expect(wrapper.find('.route-drawer').exists()).toBe(false)
+    expect(wrapper.find('.hsplit').exists()).toBe(false)
+
+    wrapper.findComponent(TreeCanvas).vm.$emit('pick', { kind: 'node', id: 'n-0002' })
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.route-drawer').exists()).toBe(true)
+    expect(wrapper.findComponent(TreeInspector).exists()).toBe(true)
+
+    await wrapper.findAll('button').find((node) => node.text() === '工艺与附件')!.trigger('click')
+    expect(wrapper.findComponent(TreeExtrasPanel).exists()).toBe(true)
+    await wrapper.find('.rd-close').trigger('click')
+    expect(wrapper.find('.route-drawer').exists()).toBe(false)
+  })
+
+  it('分支点还没有其他下级时，不能直接在其下再串一个分支点', async () => {
+    mocks.harnessTree.mockResolvedValue({
+      nodes: [
+        { id: 'n-0001', kind: '接插件', connector: 'c-1', name: '', remark: '', coord: '' },
+        { id: 'n-0002', kind: '分支点', connector: '', name: '', remark: '', coord: '' }
+      ],
+      segments: [
+        { id: 's-0001', from: 'n-0001', to: 'n-0002', lengthMm: 100, lengthSrc: '实测', wrap: '' }
+      ],
+      problems: []
+    })
+    const wrapper = mountTopology()
+    await flushPromises()
+    await wrapper.find('.nt-row').trigger('click')
+    await wrapper.findAll('button').find((node) => node.text().includes('新建节点'))!.trigger('click')
+    expect(wrapper.find('.nc-form').exists()).toBe(true)
+    await wrapper.find('.nc-form').trigger('submit')
+    await flushPromises()
+    expect(mocks.toastError).toHaveBeenCalled()
+    await wrapper.findAll('.nt-view-tab').find((item) => item.text() === '清单')!.trigger('click')
+    expect(wrapper.findAll('.nt-row')).toHaveLength(1)
+    expect(wrapper.emitted('update:dirty')?.at(-1)).toEqual([false])
+  })
 
 describe('节点模块外壳', () => {
   it('默认进入拓扑节点页签，并把线束与接插件传给面板', async () => {
@@ -362,17 +474,12 @@ describe('节点模块外壳', () => {
     expect(mocks.toastOk).toHaveBeenCalled()
   })
 
-  it('拓扑面板的走向编辑 / 线束清单入口带当前线束跨模块跳转', async () => {
+  it('走向由节点模块内部承载：route 意图直接切到走向视图，线束清单入口仍带当前线束跳转', async () => {
+    mocks.store.pendingNav = { tool: 'nodes', harnessId: 'h-0001', tab: 'route' }
     const wrapper = mountNodeView()
     await flushPromises()
     const panel = wrapper.findComponent(NodeTopologyPanel)
-    panel.vm.$emit('edit-tree')
-    await flushPromises()
-    expect(mocks.store.requestNav).toHaveBeenCalledWith({
-      tool: 'harness',
-      harnessId: 'h-0001',
-      tab: 'tree'
-    })
+    expect(panel.props('viewMode')).toBe('route')
     panel.vm.$emit('open-harness')
     await flushPromises()
     expect(mocks.store.requestNav).toHaveBeenCalledWith({
@@ -477,7 +584,7 @@ describe('拓扑节点多视图', () => {
     await flushPromises()
 
     const tabs = wrapper.findAll('.nt-view-tab')
-    expect(tabs.map((tab) => tab.text())).toEqual(['清单', '树形图', '正交拓扑', '表格', '路径链', '分组卡片'])
+    expect(tabs.map((tab) => tab.text())).toEqual(['清单', '树形图', '正交拓扑', '表格', '路径链', '分组卡片', '走向'])
     const pickView = async (label: string) => {
       const tab = wrapper.findAll('.nt-view-tab').find((item) => item.text() === label)
       await tab!.trigger('click')

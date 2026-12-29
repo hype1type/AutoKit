@@ -24,6 +24,16 @@ export function isEditableElement(target: EventTarget | null): boolean {
   return el.isContentEditable === true
 }
 
+/**
+ * 明确允许选择 / 复制的文本区（`.selectable`）：长按交给系统选字与复制，
+ * 不要合成业务右键菜单 —— 否则解析结果、检查器字段永远只能弹菜单、选不了字。
+ */
+export function isSelectableTextElement(target: EventTarget | null): boolean {
+  const el = target as Element | null
+  if (!el || typeof el.closest !== 'function') return false
+  return el.closest('.selectable') !== null
+}
+
 /** 按下后是否已经移出长按容忍半径。 */
 export function movedBeyondTapTolerance(
   startX: number,
@@ -134,7 +144,7 @@ export function installLongPressContextMenu(
       return
     }
     cancelPress()
-    if (isEditableElement(e.target)) return
+    if (isEditableElement(e.target) || isSelectableTextElement(e.target)) return
     const pointerId = e.pointerId ?? 1
     const timer = view.setTimeout(fire, longPressMs)
     press = { pointerId, x: e.clientX, y: e.clientY, target: e.target, timer }
@@ -164,6 +174,8 @@ export function installLongPressContextMenu(
     if (syntheticMenus.has(event)) return
     // 外接鼠标的右键（pointerdown 是 mouse）照常放行给业务处理器。
     if (lastPointerType !== 'touch') return
+    // 可选文本区的长按要保留系统选字 / 复制菜单。
+    if (isSelectableTextElement(event.target)) return
     // 触摸长按带出来的原生右键必须就地掐掉（只 preventDefault 还会继续派发到菜单遮罩上，
     // 把刚弹出的菜单又关掉）。
     event.preventDefault()

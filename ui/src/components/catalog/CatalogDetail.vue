@@ -7,13 +7,13 @@
  *   核对说明 / 借用来源
  *   同组成员跳转（整组用本编号）
  *   选型：加入 / 移出选型夹
- *   操作：框选裁剪 / PDF 取图 / 交换槽位 / 打开文件夹 / 刷新 / 编辑条目
+ *   操作：框选裁剪 / PDF 取图 / 打开文件夹 / 刷新 / 编辑条目（交换槽位入口已屏蔽）
  *
  * 纯展示：所有动作都 emit 给 `CatalogView`（选型夹在 `useCatalogPick`，图片动作转给
  * `SlotPanel` 暴露的方法，换选中在视图里）。
  */
 import { computed } from 'vue'
-import { Crop, Edit, FolderOpened, Picture, Refresh, Switch } from '@element-plus/icons-vue'
+import { Crop, Edit, FolderOpened, Picture, Refresh } from '@element-plus/icons-vue'
 
 import type { CatalogDetail, CatalogRow } from '../../api/catalog'
 import type { GroupContext } from '../../api/catalogGroup'
@@ -168,7 +168,6 @@ const members = computed(() => props.group?.members ?? [])
         <div class="act-grid">
           <el-button v-if="canCrop !== false" size="small" :icon="Crop" @click="emit('crop')">框选裁剪</el-button>
           <el-button v-if="canPdf !== false" size="small" :icon="Picture" @click="emit('pdf')">PDF 取图</el-button>
-          <el-button size="small" :icon="Switch" @click="emit('swap')">交换槽位</el-button>
           <el-button
             v-if="canRevealFolder !== false"
             size="small"

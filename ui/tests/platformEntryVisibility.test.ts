@@ -108,7 +108,10 @@ describe('Android 隐藏桌面专属入口', () => {
     expect(src('components/sidebar/SidebarHandle.vue')).toContain('html.is-android .handle')
     expect(src('components/schematic/SchematicBoardRight.css')).toContain('html.is-android .panel-resize')
     expect(src('components/harness/HarnessBoardWorkbench.css')).toContain('html.is-android .hb-inspector-resize')
-    expect(src('components/harness/TreeEditor.vue')).toContain('html.is-android .hsplit')
+    // 走向并入节点模块后不再用底部分隔条；窄屏 / 平板改成覆盖式右侧抽屉。
+    const routePanel = src('components/nodes/NodeTopologyPanel.vue')
+    expect(routePanel).toContain('.route-drawer')
+    expect(routePanel).toContain('width: min(340px, 86%)')
 
     // 帮助与状态栏按平台换成触摸说明；Android 有可点的帮助入口
     expect(src('components/HelpDialog.vue')).toContain('ANDROID_GROUPS')

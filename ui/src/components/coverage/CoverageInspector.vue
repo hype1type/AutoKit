@@ -19,6 +19,8 @@ const props = defineProps<{
   check: CheckOverview | null
   picked: ReadonlySet<string>
   groupMode: boolean
+  /** Android 安装端：分组重置动作（拆成独立 / 恢复自动分组）不暴露。 */
+  android?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -177,8 +179,8 @@ function chipTitle(code: string): string {
         <button type="button" class="act" @click="emit('dedupe')">
           <el-icon><CopyDocument /></el-icon>组内去重…
         </button>
-        <button type="button" class="act" @click="emit('split')">拆成独立</button>
-        <button type="button" class="act" @click="emit('auto')">恢复自动分组</button>
+        <button v-if="!android" type="button" class="act" @click="emit('split')">拆成独立</button>
+        <button v-if="!android" type="button" class="act" @click="emit('auto')">恢复自动分组</button>
       </div>
     </template>
   </aside>

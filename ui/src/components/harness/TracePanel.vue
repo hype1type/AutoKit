@@ -83,32 +83,34 @@ async function runTrace(): Promise<void> {
       </el-button>
     </div>
 
-    <p v-if="trace" class="summary">{{ traceSummary(trace) }}</p>
+    <div class="tr-scroll">
+      <p v-if="trace" class="summary">{{ traceSummary(trace) }}</p>
 
-    <div v-if="trace?.hops.length" class="hops">
-      <template v-for="(hop, index) in trace.hops" :key="index">
-        <div v-if="index" class="hop-line">
-          ↓ {{ hopVia(hop) === '配对' ? '穿过配对件' : hopVia(hop) }}
-        </div>
-        <div class="hop">
-          <span class="idx">{{ index + 1 }}</span>
-          <div>
-            <div class="t"><b class="mono">{{ hop.harness }}</b> · {{ hopText(hop) }}</div>
-            <div class="s">
-              {{ hop.viaMate ? '从配对件过来' : hop.wire ? '从导线过来' : '起点' }}
+      <div v-if="trace?.hops.length" class="hops">
+        <template v-for="(hop, index) in trace.hops" :key="index">
+          <div v-if="index" class="hop-line">
+            ↓ {{ hopVia(hop) === '配对' ? '穿过配对件' : hopVia(hop) }}
+          </div>
+          <div class="hop">
+            <span class="idx">{{ index + 1 }}</span>
+            <div>
+              <div class="t"><b class="mono">{{ hop.harness }}</b> · {{ hopText(hop) }}</div>
+              <div class="s">
+                {{ hop.viaMate ? '从配对件过来' : hop.wire ? '从导线过来' : '起点' }}
+              </div>
             </div>
           </div>
-        </div>
-      </template>
+        </template>
+      </div>
+
+      <ul v-if="trace?.notes.length" class="notes">
+        <li v-for="(text, index) in trace.notes" :key="index">{{ text }}</li>
+      </ul>
+
+      <p v-if="!trace" class="hint">
+        选一根导线再点「追」：路径会一路穿到别的线束去，断在哪儿就写在下面。
+      </p>
     </div>
-
-    <ul v-if="trace?.notes.length" class="notes">
-      <li v-for="(text, index) in trace.notes" :key="index">{{ text }}</li>
-    </ul>
-
-    <p v-if="!trace" class="hint">
-      选一根导线再点「追」：路径会一路穿到别的线束去，断在哪儿就写在下面。
-    </p>
     <div class="tip calm">
       <span class="ic">·</span>
       <span>路径是查询时一站一站穿出来的，存储里没有「终点」字段 —— 配对件一改，路径立刻跟着变。</span>
@@ -153,6 +155,14 @@ async function runTrace(): Promise<void> {
 
 .fill {
   flex: 1;
+}
+
+.tr-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 .summary {
@@ -222,6 +232,7 @@ async function runTrace(): Promise<void> {
 }
 
 .tip {
+  flex: none;
   display: flex;
   gap: 7px;
   padding: 7px 10px;

@@ -122,6 +122,8 @@ const cropMode = computed(() => props.cropMode === true)
 const readout = ref('')
 const dragging = ref(false)
 const selecting = ref(false)
+/** 双指捏合进行中：画布上不画跟随十字 / 钉住的十字 / 放大镜。 */
+let pinching = false
 /**
  * 正在拖的裁剪框：两端都存在**转正后位图的像素坐标**里（不是屏幕坐标）。
  *
@@ -211,11 +213,17 @@ function zoomAt(factor: number, atX: number, atY: number) {
   schedule()
 }
 
-/** 缩放到绝对值 nextScale，并保持画布内点 (atX, atY) 下的图像不动（双指捏合用）。 */
+/**
+ * 缩放到绝对值 nextScale，并保持画布内点 (atX, atY) 下的图像不动（双指捏合用）。
+ *
+ * 双指手势回调给的是相对画布外框的视觉像素；页面字号用了 CSS zoom 时，视觉像素和
+ * canvas 本地 CSS 像素差一个 canvasScale，要先换算再交给 zoomAt。
+ */
 function zoomTo(nextScale: number, atX: number, atY: number) {
   if (!bitmap || scale.value <= 0) return
   manualZoom.value = true
-  zoomAt(nextScale / scale.value, atX, atY)
+  const sc = canvasScale()
+  zoomAt(nextScale / scale.value, atX / sc.x, atY / sc.y)
 }
 
 /** 屏幕坐标 → 源图像素坐标（已按旋转角反算）。 */
@@ -260,15 +268,15 @@ function draw() {
 
   // 顺序和旧版一致：十字带 → 已提交的裁剪框 → 正在拖的选区 → 放大镜。
   // 裁剪框必须压在十字带上面，不然边界被高亮带盖住就判断不了。
-  const pinned = pinnedPoint.value
-  const at = pinned ? toScreenPx(pinned.x, pinned.y) : pointer.value
+  const pinned = pinching ? null : pinnedPoint.value
+  const at = pinned ? toScreenPx(pinned.x, pinned.y) : pinching ? null : pointer.value
   if (at) drawCrosshair(ctx, view, at, pinned !== null)
 
   badgeBoxes = drawMarks(ctx, view, size, props.cropMarks ?? [])
   if (selRect.value) drawCropSelection(ctx, view, size, selRect.value)
 
   const showMagnifier =
-    props.magnifier !== false && !cropMode.value && !dragging.value && !selecting.value
+    !pinching && props.magnifier !== false && !cropMode.value && !dragging.value && !selecting.value
   if (showMagnifier && pointer.value) drawMagnifier(ctx, view, bitmap, src, pointer.value)
 }
 
@@ -351,7 +359,7 @@ function onWheel(event: WheelEvent) {
 }
 
 function onPointerDown(event: PointerEvent) {
-  if (!bitmap) return
+  if (!bitmap || pinching) return
   const p = localPoint(event)
   dragDist = 0
   if (event.button === 0 && cropMode.value && props.allowCrop !== false) {
@@ -375,6 +383,11 @@ function onPointerDown(event: PointerEvent) {
 }
 
 function onPointerMove(event: PointerEvent) {
+  // 双指捏合期间第一根手指仍会继续派发 pointermove；不能把跟随十字 / 放大镜又点亮。
+  if (pinching) {
+    schedule()
+    return
+  }
   const p = localPoint(event)
   pointer.value = p
   if (bitmap) {
@@ -468,35 +481,35 @@ function resize() {
 }
 
 // 平板触摸：双指捏合缩放 / 平移；捏合开始时取消单指拖图 / 裁剪框选。
-function setImageViewport(nextScale: number, nextPan: { x: number; y: number }): void {
-  manualZoom.value = true
-  scale.value = nextScale
-  tx.value = nextPan.x
-  ty.value = nextPan.y
-  schedule()
-}
-
+// 这里不接 usePinchZoom 的 getPan/setViewport 高性能路径：那套按「平移是左上角原点」
+// 换算锚点，而 ImageCanvas 的 tx/ty 是图心相对画布中心的偏移，混用会让缩放中心跑偏。
+// 走 zoomAtPoint + panBy 的增量路径，锚点统一由 imageView.zoomAt 的图心公式计算。
 usePinchZoom({
   target: () => host.value,
   enabled: () => Boolean(bitmap),
   getZoom: () => scale.value,
-  getPan: () => ({ x: tx.value, y: ty.value }),
   minZoom: MIN_SCALE,
   maxZoom: MAX_SCALE,
   zoomAtPoint: zoomTo,
-  setViewport: setImageViewport,
   panBy: (dx, dy) => {
-    tx.value += dx
-    ty.value += dy
+    const sc = canvasScale()
+    tx.value += dx / sc.x
+    ty.value += dy / sc.y
     clampPan()
     schedule()
   },
   onPinchStart: () => {
+    pinching = true
     dragging.value = false
     selecting.value = false
     selStart.value = null
     selEnd.value = null
     pointer.value = null
+    schedule()
+  },
+  onPinchEnd: () => {
+    pinching = false
+    schedule()
   }
 })
 

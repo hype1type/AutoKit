@@ -72,7 +72,8 @@ function orphanTitle(item: MateRow): string {
       <span class="cnt2">{{ devices.length }} 个器件</span>
     </div>
 
-    <div v-for="device in devices" :key="device.id" class="dev-group">
+    <div class="dev-scroll">
+      <div v-for="device in devices" :key="device.id" class="dev-group">
       <div class="dg1">
         <b>{{ device.tag || device.id }}</b>
         <span>{{ device.name || '未命名器件' }}</span>
@@ -156,6 +157,7 @@ function orphanTitle(item: MateRow): string {
     <p v-if="!devices.length && !orphans.length && !inlinePairs.length" class="hint">
       还没有器件。到侧边栏「器件」页新建；器件在项目内跨线束共用（一个 ECU 的 A/B/C 三个插头可能分属三条线束）。
     </p>
+    </div>
 
     <div class="tip calm">
       <span class="ic">·</span>
@@ -201,6 +203,14 @@ function orphanTitle(item: MateRow): string {
 
 .fill {
   flex: 1;
+}
+
+.dev-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 .dev-group {
@@ -313,6 +323,7 @@ function orphanTitle(item: MateRow): string {
 }
 
 .tip {
+  flex: none;
   display: flex;
   gap: 7px;
   padding: 7px 10px;

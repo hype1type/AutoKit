@@ -172,7 +172,8 @@ function toneOf(row: MateRow): string {
         <el-button size="small" text :loading="loading" @click="load">重读</el-button>
       </div>
 
-      <table class="grid">
+      <div class="grid-scroll">
+        <table class="grid">
         <colgroup>
           <col class="lk-no" /><col class="lk-model" /><col class="lk-role" /><col class="lk-use" />
           <col class="lk-mate" /><col class="lk-map" /><col class="lk-state" />
@@ -232,7 +233,8 @@ function toneOf(row: MateRow): string {
             <td colspan="7" class="empty">这条线束还没有接插件。</td>
           </tr>
         </tbody>
-      </table>
+        </table>
+      </div>
 
       <div v-if="doc?.problems.length" class="tip">
         <span class="ic">!</span>
@@ -265,6 +267,11 @@ function toneOf(row: MateRow): string {
   gap: 10px;
 }
 
+.link-wrap > .blk {
+  flex: 0 0 42%;
+  min-height: 150px;
+}
+
 .blk {
   display: flex;
   flex-direction: column;
@@ -273,6 +280,15 @@ function toneOf(row: MateRow): string {
   border-radius: var(--radius-control);
   background: var(--panel);
   overflow: hidden;
+}
+
+/* 配对表单独滚动：表头 sticky，内容多了在卡片内上下滚，不再被卡片 overflow 裁掉 */
+.grid-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 .blk-head {
@@ -314,6 +330,9 @@ function toneOf(row: MateRow): string {
 }
 
 .grid th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   height: 28px;
   padding: 0 8px;
   background: var(--toolbar-bg);
@@ -469,6 +488,7 @@ function toneOf(row: MateRow): string {
 
 /* 提示条：有问题说问题，没问题也留一句口径（免得别人以为这页没算） */
 .tip {
+  flex: none;
   display: flex;
   gap: 7px;
   padding: 7px 10px;
@@ -491,29 +511,33 @@ function toneOf(row: MateRow): string {
 
 .link-bottom {
   display: flex;
+  flex-direction: row;
+  flex: 1 1 0;
   gap: 10px;
   align-items: stretch;
-  min-height: 260px;
+  min-height: 200px;
 }
 
 .link-bottom .path {
   flex: 1.35;
   min-width: 0;
+  min-height: 0;
 }
 
 .link-bottom .dev {
   flex: 1;
   min-width: 0;
+  min-height: 0;
 }
 
 html.is-android .link-bottom {
-  flex-direction: column;
-  min-height: 0;
+  flex-direction: row;
 }
 
 html.is-android .link-wrap {
   padding: 8px;
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 .empty {

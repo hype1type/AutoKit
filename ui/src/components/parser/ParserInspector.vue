@@ -41,7 +41,7 @@ const errorReason = computed(() => {
 
 <template>
   <aside class="c-insp">
-    <div class="ci-scroll">
+    <div class="ci-scroll selectable">
       <div class="ci-head">
         <div class="ci-top">
           <span class="ci-code" :title="row.code">{{ row.code }}</span>
@@ -70,7 +70,7 @@ const errorReason = computed(() => {
             <div class="v" :title="value">{{ value }}</div>
           </template>
         </div>
-        <p v-if="row.detail.length === 0" class="ci-empty">这一条没有解析字段（检查「输出字段」是否都取消了）</p>
+        <p v-if="row.detail.length === 0" class="ci-empty">这一条没有解析字段</p>
       </template>
     </div>
 
@@ -100,6 +100,9 @@ const errorReason = computed(() => {
   min-height: 0;
   overflow: auto;
   padding: 12px 14px;
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
   display: flex;
   flex-direction: column;
   gap: 11px;

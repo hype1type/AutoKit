@@ -154,6 +154,8 @@ function countText(items: MaterialRow[]): string {
   flex-direction: column;
   min-height: 0;
   flex: 1;
+  width: 100%;
+  overflow: hidden;
 }
 
 .bom-head {
@@ -246,6 +248,8 @@ html.is-android .bom-wrap {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 .grid {
