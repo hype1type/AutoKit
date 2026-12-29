@@ -183,64 +183,66 @@ watch(
 <template>
   <div class="node-page">
     <header class="np-head">
-      <div class="np-title">
-        <h2>节点</h2>
-        <p>分支点 / 过孔 / 固定点按走向树管理，并接点按线束压接点管理。</p>
+      <div class="np-head-main">
+        <div class="np-title">
+          <h2>节点</h2>
+          <p>分支点 / 过孔 / 固定点按走向树管理，并接点按线束压接点管理。</p>
+        </div>
+        <span class="fill" />
+        <span v-if="activeDirty" class="np-chip warn">未保存</span>
+        <div class="np-tabs" role="tablist" aria-label="节点类型">
+          <button
+            type="button"
+            role="tab"
+            class="np-tab"
+            :class="{ active: tab === 'topology' }"
+            :aria-selected="tab === 'topology'"
+            @click="tab = 'topology'"
+          >
+            拓扑节点
+            <i class="np-badge">{{ topoCount }}</i>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="np-tab"
+            :class="{ active: tab === 'splices' }"
+            :aria-selected="tab === 'splices'"
+            @click="tab = 'splices'"
+          >
+            并接点
+            <i class="np-badge">{{ wires.splices.value.length }}</i>
+          </button>
+        </div>
       </div>
-      <div class="np-tabs" role="tablist" aria-label="节点类型">
-        <button
-          type="button"
-          role="tab"
-          class="np-tab"
-          :class="{ active: tab === 'topology' }"
-          :aria-selected="tab === 'topology'"
-          @click="tab = 'topology'"
+
+      <div class="np-toolbar">
+        <span class="np-label">线束</span>
+        <el-select
+          :model-value="harnessId"
+          filterable
+          size="small"
+          placeholder="选择线束"
+          class="np-harness-select"
+          :disabled="!harnesses.length"
+          @update:model-value="pickHarness"
         >
-          拓扑节点
-          <i class="np-badge">{{ topoCount }}</i>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="np-tab"
-          :class="{ active: tab === 'splices' }"
-          :aria-selected="tab === 'splices'"
-          @click="tab = 'splices'"
-        >
-          并接点
-          <i class="np-badge">{{ wires.splices.value.length }}</i>
-        </button>
+          <el-option
+            v-for="item in harnessOptions"
+            :key="item.value"
+            :label="item.label"
+            :value="item.value"
+          />
+        </el-select>
+        <span v-if="doc" class="np-meta">
+          {{ doc.connectors.length }} 接插件 · {{ wires.rows.value.length }} 根导线 ·
+          {{ wires.splices.value.length }} 个并接点
+        </span>
       </div>
-      <span class="fill" />
-      <span v-if="activeDirty" class="np-chip warn">未保存</span>
     </header>
 
     <div class="np-body">
       <section class="np-pane" aria-label="节点">
-        <div class="np-toolbar">
-          <span class="np-label">线束</span>
-          <el-select
-            :model-value="harnessId"
-            filterable
-            size="small"
-            placeholder="选择线束"
-            class="np-harness-select"
-            :disabled="!harnesses.length"
-            @update:model-value="pickHarness"
-          >
-            <el-option
-              v-for="item in harnessOptions"
-              :key="item.value"
-              :label="item.label"
-              :value="item.value"
-            />
-          </el-select>
-          <span v-if="doc" class="np-meta">
-            {{ doc.connectors.length }} 接插件 · {{ wires.rows.value.length }} 根导线 ·
-            {{ wires.splices.value.length }} 个并接点
-          </span>
-        </div>
-
         <template v-if="doc">
           <div v-show="tab === 'topology'" class="np-panel">
             <NodeTopologyPanel
@@ -290,28 +292,40 @@ watch(
 </template>
 
 <style scoped>
+/* 节点页：Apple HIG 的「分组背景 + 内容卡片 + 胶囊分段控件」。
+ * 内容层用不透明表面，只有选中态 / 主操作使用强调色，避免整页堆叠边框。 */
 .node-page {
+  --node-page-gap: var(--space-3);
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
+  gap: var(--node-page-gap);
+  padding: var(--space-5) var(--space-6);
   background: var(--color-bg);
   box-sizing: border-box;
+  font-family: var(--font-ui);
 }
 
 .np-head {
   flex: 0 0 auto;
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
   background: var(--color-surface);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-sm);
+}
+
+.np-head-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-6);
 }
 
 .np-title {
@@ -320,40 +334,49 @@ watch(
 
 .np-title h2 {
   margin: 0;
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-semibold);
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-bold);
+  line-height: 1.2;
+  letter-spacing: -0.01em;
   color: var(--color-text);
 }
 
 .np-title p {
-  margin: 2px 0 0;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-ui);
+}
+
+.np-head-main .fill {
+  flex: 1;
+  min-width: var(--space-2);
 }
 
 .np-tabs {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  padding: 2px;
+  gap: 2px;
+  padding: 3px;
   background: var(--color-surface-muted);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-panel);
 }
 
 .np-tab {
-  height: var(--control-h-md);
+  height: var(--control-h-xl);
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 0 var(--space-4);
+  padding: 0 var(--space-5);
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: calc(var(--radius-panel) - 3px);
   background: transparent;
   color: var(--color-text-muted);
   font: inherit;
   font-size: var(--font-size-sm);
   white-space: nowrap;
   cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .np-tab:hover {
@@ -367,15 +390,20 @@ watch(
   box-shadow: var(--shadow-sm);
 }
 
+.np-tab:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
 .np-badge {
-  min-width: 18px;
-  height: 16px;
+  min-width: 20px;
+  height: 18px;
   padding: 0 var(--space-2);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-pill);
-  background: var(--color-surface-muted);
+  background: var(--color-surface);
   color: var(--color-text-muted);
   font-size: var(--font-size-2xs);
   font-style: normal;
@@ -387,15 +415,12 @@ watch(
   color: var(--color-accent-soft-fg);
 }
 
-.np-head .fill {
-  flex: 1;
-}
-
 .np-chip {
   display: inline-flex;
   align-items: center;
-  height: var(--control-h-sm);
-  padding: 0 var(--space-3);
+  gap: var(--space-2);
+  height: var(--control-h-lg);
+  padding: 0 var(--space-4);
   border-radius: var(--radius-pill);
   font-size: var(--font-size-xs);
   white-space: nowrap;
@@ -403,7 +428,17 @@ watch(
 
 .np-chip.warn {
   background: var(--color-warning-soft);
-  color: var(--color-warning);
+  color: var(--color-text);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 24%, transparent);
+}
+
+.np-chip.warn::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-circle);
+  background: var(--color-warning);
+  flex: 0 0 auto;
 }
 
 .np-body {
@@ -433,25 +468,38 @@ watch(
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--color-border-subtle);
+  padding: var(--space-4) var(--space-6);
+  border-top: 1px solid var(--color-border-subtle);
   background: var(--color-surface-subtle);
 }
 
 .np-label {
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
   white-space: nowrap;
 }
 
 .np-harness-select {
-  width: min(280px, 100%);
+  width: min(300px, 100%);
+}
+
+.np-harness-select :deep(.el-select__wrapper) {
+  min-height: var(--control-h-xl);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  box-shadow: 0 0 0 1px var(--color-border-subtle) inset;
+}
+
+.np-harness-select :deep(.el-select__wrapper.is-focused) {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 45%, transparent) inset;
 }
 
 .np-meta {
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .np-panel {
@@ -468,25 +516,22 @@ watch(
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--space-3);
+  gap: var(--space-4);
   padding: var(--space-8);
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
+  text-align: center;
 }
 
 @media (max-width: 900px) {
   .node-page {
-    padding: var(--space-2);
-    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    gap: var(--space-3);
   }
 
-  .np-head {
-    padding: var(--space-3);
-    gap: var(--space-2);
-  }
-
-  .np-title {
-    flex: 1 1 100%;
+  .np-head-main {
+    padding: var(--space-4) var(--space-4);
+    gap: var(--space-3);
   }
 
   .np-title p {
@@ -494,7 +539,7 @@ watch(
   }
 
   .np-toolbar {
-    padding: var(--space-3);
+    padding: var(--space-3) var(--space-4);
     gap: var(--space-2);
   }
 
@@ -505,6 +550,74 @@ watch(
 
   .np-meta {
     flex: 1 1 100%;
+  }
+}
+
+@media (max-width: 560px) {
+  .np-head-main {
+    align-items: flex-start;
+  }
+
+  .np-head-main .fill {
+    display: none;
+  }
+
+  .np-tabs {
+    flex: 1 1 100%;
+  }
+
+  .np-tab {
+    flex: 1;
+    justify-content: center;
+  }
+}
+
+/* Android 平板：与侧边工具页一致的暖灰画布 + 浮层卡片；触控目标不小于 44px。 */
+:global(html.is-android .node-page) {
+  padding: 7px 7px 3px 2px;
+  gap: var(--and-page-gap, 8px);
+  background: transparent;
+}
+
+:global(html.is-android .np-head),
+:global(html.is-android .np-pane) {
+  border-color: var(--and-card-line, var(--color-border-subtle));
+  border-radius: var(--radius-and-card, var(--radius-panel));
+  box-shadow: var(--and-card-shadow, var(--shadow-sm));
+}
+
+:global(html.is-android .np-head-main) {
+  padding: 10px 12px;
+  gap: 8px;
+}
+
+:global(html.is-android .np-title h2) {
+  font-size: 20px;
+}
+
+:global(html.is-android .np-title p) {
+  display: none;
+}
+
+:global(html.is-android .np-tab) {
+  height: 44px;
+  padding: 0 16px;
+  font-size: var(--font-size-md);
+}
+
+:global(html.is-android .np-toolbar) {
+  padding: 8px 12px;
+  gap: 8px;
+}
+
+:global(html.is-android .np-harness-select .el-select__wrapper) {
+  min-height: 44px;
+  font-size: var(--font-size-md);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .np-tab {
+    transition: none;
   }
 }
 </style>

@@ -26,14 +26,18 @@ import {
 import { openTreeWindow } from '../../api/boardWindow'
 import { useTreeDraft, type TreePick } from '../../composables/useTreeDraft'
 import { confirmAction, toastError, toastOk } from '../../ui/feedback'
-import { incomingOf, mergeLength } from '../../ui/harnessTree'
+import { branchLabels, incomingOf, mergeLength } from '../../ui/harnessTree'
 import {
   branchPointWarnings,
   childCountOf,
-  topologyRows
+  topologyRows,
+  type TopologyRow
 } from '../../ui/nodeModule'
 import {
   TOPOLOGY_VIEW_OPTIONS,
+  formatTopologyLength,
+  topologyKindClass,
+  topologyViewLabel,
   type TopologyViewMode
 } from '../../ui/nodeTopologyViews'
 import TreeCanvas from '../harness/TreeCanvas.vue'
@@ -169,6 +173,59 @@ const rows = computed(() => topologyRows(nodes.value, segments.value, props.conn
 const connectorNodeCount = computed(
   () => nodes.value.filter((node) => node.kind === '接插件').length
 )
+
+/** 名字本身已经带「过孔 · / 固定点 ·」前缀时，不再重复显示类型角标。 */
+function nameHasKindPrefix(row: TopologyRow): boolean {
+  return row.name.startsWith(`${row.kind} · `) || row.name === `${row.kind}（未命名）`
+}
+
+function rowKindClass(kind: string): string {
+  return topologyKindClass(kind)
+}
+
+interface RowChild {
+  id: string
+  name: string
+  kind: string
+  lengthText: string
+}
+
+const selectedRowChildren = computed<RowChild[]>(() => {
+  const row = selectedTopologyRow.value
+  if (!row) return []
+  const labels = branchLabels(nodes.value, segments.value)
+  return segments.value
+    .filter((segment) => segment.from === row.id && segment.to !== row.id)
+    .map((segment) => {
+      const target = nodes.value.find((node) => node.id === segment.to)
+      if (!target) return null
+      return {
+        id: target.id,
+        name: topologyViewLabel(target, props.connectors, labels),
+        kind: target.kind,
+        lengthText: formatTopologyLength(segment.lengthMm)
+      }
+    })
+    .filter((item): item is RowChild => Boolean(item))
+})
+
+const selectedRowSegment = computed(() => {
+  const row = selectedTopologyRow.value
+  return row ? incomingOf(segments.value, row.id) : null
+})
+
+const selectedConnectorInfo = computed(() => {
+  const node = selectedConnectorNode.value
+  if (!node) return undefined
+  return props.connectors.find((item) => item.id === node.connector)
+})
+
+const selectedConnectorLabel = computed(() => {
+  const node = selectedConnectorNode.value
+  if (!node) return ''
+  const labels = branchLabels(nodes.value, segments.value)
+  return topologyViewLabel(node, props.connectors, labels)
+})
 const branchWarnings = computed(() =>
   branchPointWarnings(nodes.value, segments.value, props.connectors)
 )
@@ -583,70 +640,79 @@ function onExtras(patch: {
 </script>
 
 <template>
-  <div class="nt-pane">
+  <div class="nt-pane" :class="{ 'nt-pane--route': shownView === 'route' }">
     <div class="nt-bar">
       <div class="nt-ctx">
-        <b>{{ panelTitle }}</b>
-        <span class="nt-meta">
-          {{ rows.length }} 个拓扑节点 · {{ connectorNodeCount }} 个接插件节点
-        </span>
+        <b>{{ routeOnly ? '走向画布' : panelTitle }}</b>
+        <span class="nt-meta">{{ rows.length }} 个拓扑节点 · {{ connectorNodeCount }} 个接插件节点</span>
         <span v-if="dirty" class="nt-dirty">有未保存的结构改动</span>
       </div>
-      <span class="fill" />
-      <el-button
-        size="small"
-        :icon="RefreshLeft"
-        :disabled="!canUndo"
-        title="撤销（Ctrl+Z）"
-        @click="undo()"
-      />
-      <el-button
-        size="small"
-        :icon="RefreshRight"
-        :disabled="!canRedo"
-        title="重做（Ctrl+Shift+Z）"
-        @click="redo()"
-      />
-      <el-button size="small" :icon="Plus" :disabled="loading" @click="startCreate">
-        {{ creating ? '收起新建' : '新建节点' }}
-      </el-button>
-      <template v-if="shownView === 'route'">
+      <div class="nt-actions">
+        <div class="nt-action-group">
+          <el-button
+            class="nt-icon-btn"
+            size="small"
+            :icon="RefreshLeft"
+            :disabled="!canUndo"
+            title="撤销（Ctrl+Z）"
+            aria-label="撤销"
+            @click="undo()"
+          />
+          <el-button
+            class="nt-icon-btn"
+            size="small"
+            :icon="RefreshRight"
+            :disabled="!canRedo"
+            title="重做（Ctrl+Shift+Z）"
+            aria-label="重做"
+            @click="redo()"
+          />
+        </div>
+        <el-button class="nt-new" size="small" :icon="Plus" :disabled="loading" @click="startCreate">
+          {{ creating ? '收起新建' : '新建节点' }}
+        </el-button>
+        <div v-if="shownView === 'route'" class="nt-segment" role="group" aria-label="走向侧边面板">
+          <button
+            type="button"
+            class="nt-segment-btn"
+            :class="{ active: drawerTab === 'props' }"
+            :aria-pressed="drawerTab === 'props'"
+            title="打开 / 收起节点和分支段属性"
+            @click="toggleDrawer('props')"
+          >
+            属性
+          </button>
+          <button
+            type="button"
+            class="nt-segment-btn"
+            :class="{ active: drawerTab === 'extras' }"
+            :aria-pressed="drawerTab === 'extras'"
+            title="打开 / 收起工艺与附件"
+            @click="toggleDrawer('extras')"
+          >
+            工艺与附件
+          </button>
+        </div>
         <el-button
-          size="small"
-          :class="{ active: drawerTab === 'props' }"
-          title="打开 / 收起节点和分支段属性"
-          @click="toggleDrawer('props')"
-        >属性</el-button>
-        <el-button
-          size="small"
-          :class="{ active: drawerTab === 'extras' }"
-          title="打开 / 收起工艺与附件"
-          @click="toggleDrawer('extras')"
-        >工艺与附件</el-button>
-        <el-button
-          v-if="!standalone && allowMultiWindow !== false"
+          v-if="shownView === 'route' && !standalone && allowMultiWindow !== false"
+          class="nt-window-btn"
           size="small"
           title="在单独一个窗口里打开走向（可拖到副屏）"
           @click="openInWindow"
-        >独立窗口</el-button>
-      </template>
-      <el-button
-        size="small"
-        type="primary"
-        :loading="busy"
-        :disabled="!dirty || loading"
-        @click="save"
-      >
-        保存走向
-      </el-button>
-    </div>
-
-    <div v-if="!routeOnly" class="nt-sub">
-      <span>{{ shownView === 'route' ? '走向画布是唯一的结构编辑入口；清单 / 树形 / 正交拓扑 / 路径链 / 卡片用于查看和定位。' : '清单、树形、正交拓扑等用于查看和定位；新建、换上级、删除统一在「走向」里完成。' }}</span>
-      <span class="fill" />
-      <button type="button" class="nt-link" @click="emit('open-harness')">
-        接插件节点（{{ connectorNodeCount }}）→ 线束清单
-      </button>
+        >
+          独立窗口
+        </el-button>
+        <el-button
+          type="primary"
+          class="nt-save"
+          size="small"
+          :loading="busy"
+          :disabled="!dirty || loading"
+          @click="save"
+        >
+          保存走向
+        </el-button>
+      </div>
     </div>
 
     <div v-if="!routeOnly" class="nt-viewbar">
@@ -664,99 +730,114 @@ function onExtras(patch: {
           {{ option.label }}
         </button>
       </div>
-      <span class="fill" />
       <span v-if="viewHint" class="nt-view-hint">{{ viewHint }}</span>
+      <span class="fill" />
+      <button
+        type="button"
+        class="nt-link"
+        title="到线束清单查看接插件孔位"
+        @click="emit('open-harness')"
+      >
+        接插件节点（{{ connectorNodeCount }}）→ 线束清单
+      </button>
     </div>
 
-    <div v-if="shownView === 'route' && creating" class="nt-form-wrap">
-      <NodeCreateForm
-        :nodes="nodes"
-        :segments="segments"
-        :connectors="connectors"
-        :busy="busy"
-        :preferred-parent-id="selectedKind === 'node' ? selectedId : ''"
-        @create="createNode"
-        @cancel="creating = false"
-      />
-    </div>
-
-    <!-- 走向：主画布 + 右侧抽屉 -->
-    <div v-if="shownView === 'route'" class="route-body">
-      <div class="route-main">
-        <TreeCanvas
+    <!-- 走向：唯一结构编辑器；主画布 + 右侧属性 / 工艺附件抽屉 -->
+    <template v-if="shownView === 'route'">
+      <div v-if="creating" class="nt-form-wrap">
+        <NodeCreateForm
           :nodes="nodes"
           :segments="segments"
-          :problems="routeProblems"
           :connectors="connectors"
-          :busy="busy || loading"
-          :editable="true"
-          :selected-id="selectedId"
-          @seed="seed"
-          @pick="pickFromCanvas"
-          @move="moveFromCanvas"
+          :busy="busy"
+          :preferred-parent-id="selectedKind === 'node' ? selectedId : ''"
+          @create="createNode"
+          @cancel="creating = false"
         />
       </div>
 
-      <aside v-if="drawerTab" class="route-drawer" aria-label="走向侧边面板">
-        <header class="rd-head">
-          <div class="rd-tabs" role="tablist" aria-label="走向侧边面板">
-            <button
-              type="button"
-              role="tab"
-              class="rd-tab"
-              :class="{ active: drawerTab === 'props' }"
-              :aria-selected="drawerTab === 'props'"
-              @click="drawerTab = 'props'"
-            >属性</button>
-            <button
-              type="button"
-              role="tab"
-              class="rd-tab"
-              :class="{ active: drawerTab === 'extras' }"
-              :aria-selected="drawerTab === 'extras'"
-              @click="drawerTab = 'extras'"
-            >工艺与附件</button>
-          </div>
-          <span class="fill" />
-          <button type="button" class="rd-close" title="收起侧边面板" @click="drawerTab = null">×</button>
-        </header>
-        <div class="rd-body">
-          <template v-if="drawerTab === 'props'">
-            <TreeInspector
-              v-if="selectedId && (selectedNode || selectedEdge)"
-              :nodes="nodes"
-              :segments="segments"
-              :connectors="connectors"
-              :selected-id="selectedId"
-              :selected-kind="selectedKind"
-              @patch-node="patchNode(selectedId, $event)"
-              @patch-segment="patchSegment(selectedId, $event.lengthMm, $event.lengthSrc, $event.dir)"
-              @move-to="moveSelected"
-              @unparent="unparent(selectedId)"
-              @remove="removeNodeAt(selectedId)"
-              @remove-edge="removeEdge"
-              @add-child="startCreate"
-            />
-            <div v-else class="rd-empty">
-              点选画布中的节点或分支段查看 / 修改属性；拖节点到另一个节点上＝改上级。
-            </div>
-          </template>
-          <TreeExtrasPanel
-            v-else
-            :harness-id="harnessId"
+      <div class="route-body">
+        <div class="route-main">
+          <TreeCanvas
+            :nodes="nodes"
             :segments="segments"
-            :segment-id="selectedKind === 'edge' ? selectedId : ''"
-            :fixed-points="fixedPoints"
-            :protections="protections"
-            :attachments="attachments"
-            :segment-table="segmentTable"
-            @update:fixed-points="onExtras({ fixedPoints: $event })"
-            @update:protections="onExtras({ protections: $event })"
-            @update:attachments="onExtras({ attachments: $event })"
+            :problems="routeProblems"
+            :connectors="connectors"
+            :busy="busy || loading"
+            :editable="true"
+            :selected-id="selectedId"
+            @seed="seed"
+            @pick="pickFromCanvas"
+            @move="moveFromCanvas"
           />
         </div>
-      </aside>
-    </div>
+
+        <aside v-if="drawerTab" class="route-drawer" aria-label="走向侧边面板">
+          <div class="rd-toolbar">
+            <div class="rd-tabs" role="tablist" aria-label="走向侧边面板">
+              <button
+                type="button"
+                role="tab"
+                class="rd-tab"
+                :class="{ active: drawerTab === 'props' }"
+                :aria-selected="drawerTab === 'props'"
+                @click="drawerTab = 'props'"
+              >
+                属性
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="rd-tab"
+                :class="{ active: drawerTab === 'extras' }"
+                :aria-selected="drawerTab === 'extras'"
+                @click="drawerTab = 'extras'"
+              >
+                工艺与附件
+              </button>
+            </div>
+            <button type="button" class="rd-close" title="收起侧边面板" aria-label="收起侧边面板" @click="drawerTab = null">
+              ×
+            </button>
+          </div>
+          <div class="rd-body">
+            <template v-if="drawerTab === 'props'">
+              <TreeInspector
+                v-if="selectedId && (selectedNode || selectedEdge)"
+                :nodes="nodes"
+                :segments="segments"
+                :connectors="connectors"
+                :selected-id="selectedId"
+                :selected-kind="selectedKind"
+                @patch-node="patchNode(selectedId, $event)"
+                @patch-segment="patchSegment(selectedId, $event.lengthMm, $event.lengthSrc, $event.dir)"
+                @move-to="moveSelected"
+                @unparent="unparent(selectedId)"
+                @remove="removeNodeAt(selectedId)"
+                @remove-edge="removeEdge"
+                @add-child="startCreate"
+              />
+              <div v-else class="rd-empty">
+                点选画布中的节点或分支段查看 / 修改属性；拖节点到另一个节点上＝改上级。
+              </div>
+            </template>
+            <TreeExtrasPanel
+              v-else
+              :harness-id="harnessId"
+              :segments="segments"
+              :segment-id="selectedKind === 'edge' ? selectedId : ''"
+              :fixed-points="fixedPoints"
+              :protections="protections"
+              :attachments="attachments"
+              :segment-table="segmentTable"
+              @update:fixed-points="onExtras({ fixedPoints: $event })"
+              @update:protections="onExtras({ protections: $event })"
+              @update:attachments="onExtras({ attachments: $event })"
+            />
+          </div>
+        </aside>
+      </div>
+    </template>
 
     <!-- 查看视图：清单 / 树形 / 正交拓扑 / 路径链 / 表格 / 分组卡片 -->
     <template v-else>
@@ -767,10 +848,19 @@ function onExtras(patch: {
       <div v-if="loading" class="nt-empty">正在读取走向节点…</div>
 
       <div v-else-if="!nodes.length" class="nt-empty">
+        <span class="nt-empty-glyph" aria-hidden="true">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <path d="M10 3.5v4M10 7.5 5.2 12.2M10 7.5v5.5M10 7.5l4.8 4.7" />
+            <circle cx="10" cy="3.5" r="1.4" fill="currentColor" stroke="none" />
+            <circle cx="5.2" cy="12.2" r="1.4" fill="currentColor" stroke="none" />
+            <circle cx="10" cy="13" r="1.4" fill="currentColor" stroke="none" />
+            <circle cx="14.8" cy="12.2" r="1.4" fill="currentColor" stroke="none" />
+          </svg>
+        </span>
         <p>这条线束还没有走向节点。</p>
-        <p class="nt-empty-sub">
+        <span class="nt-empty-sub">
           拓扑节点挂在走向树上：先按接插件铺一版初始走向，或新建一个起点节点，再回来加分支点 / 过孔 / 固定点。
-        </p>
+        </span>
         <div class="nt-empty-ops">
           <el-button
             v-if="connectors.length && connectors.every((item) => item.id.trim() !== '')"
@@ -778,13 +868,15 @@ function onExtras(patch: {
             type="primary"
             :loading="busy"
             @click="seed"
-          >按接插件铺一版</el-button>
+          >
+            按接插件铺一版
+          </el-button>
           <el-button size="small" @click="openInRoute('')">去走向编辑</el-button>
         </div>
       </div>
 
       <div v-else class="nt-body">
-        <div class="nt-list">
+        <div class="nt-list" :class="{ 'nt-list--views': shownView !== 'list' }" aria-label="拓扑节点清单">
           <template v-if="shownView === 'list'">
             <button
               v-for="row in rows"
@@ -793,12 +885,39 @@ function onExtras(patch: {
               class="nt-row"
               :class="{ active: selectedId === row.id }"
               :style="{ paddingLeft: `${12 + row.depth * 14}px` }"
+              :aria-pressed="selectedId === row.id"
               @click="selectNode(row.id)"
             >
-              <span class="nt-kind">{{ row.kind }}</span>
-              <span class="nt-name">{{ row.name }}</span>
-              <span class="nt-subtext">
-                {{ row.parentId ? `上级：${row.parentName}` : '起点' }} · 下级 {{ row.childCount }}
+              <span class="nt-kind-glyph" :class="rowKindClass(row.kind)" aria-hidden="true">
+                <svg v-if="row.kind === '分支点'" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M10 3.5v4" />
+                  <circle cx="10" cy="3.5" r="1.4" fill="currentColor" stroke="none" />
+                  <path d="M10 7.5 5.2 12.2M10 7.5l4.8 4.7" />
+                  <circle cx="5.2" cy="12.2" r="1.4" fill="currentColor" stroke="none" />
+                  <circle cx="14.8" cy="12.2" r="1.4" fill="currentColor" stroke="none" />
+                  <path d="M10 7.5v5.5" />
+                </svg>
+                <svg v-else-if="row.kind === '过孔'" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <circle cx="10" cy="10" r="5.6" />
+                  <circle cx="10" cy="10" r="2.1" fill="currentColor" stroke="none" opacity="0.35" />
+                </svg>
+                <svg v-else viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M10 2.8c2.3 2.6 3.6 5 3.6 7.5a3.6 3.6 0 1 1-7.2 0c0-2.5 1.3-4.9 3.6-7.5Z" />
+                  <circle cx="10" cy="10.3" r="1.25" fill="currentColor" stroke="none" />
+                  <path d="M4.2 16.6h11.6" />
+                </svg>
+              </span>
+              <span class="nt-row-text">
+                <span class="nt-row-name">{{ row.name }}</span>
+                <span class="nt-row-sub">
+                  <span v-if="!nameHasKindPrefix(row)" class="nt-kind-pill" :class="rowKindClass(row.kind)">{{ row.kind }}</span>
+                  <span v-if="row.parentId" class="nt-row-parent">来自 {{ row.parentName }}</span>
+                  <span v-else class="nt-row-parent">路线起点</span>
+                </span>
+              </span>
+              <span class="nt-row-tail">
+                <span class="nt-row-count">{{ row.childCount }} 下级</span>
+                <span class="nt-chevron" aria-hidden="true">›</span>
               </span>
             </button>
             <div v-if="!rows.length" class="nt-list-empty">
@@ -820,32 +939,123 @@ function onExtras(patch: {
         <aside class="nt-side">
           <template v-if="selectedTopologyRow">
             <div class="nt-detail">
-              <div class="nt-detail-head">
-                <b>{{ selectedTopologyRow.name }}</b>
-                <span class="nt-kind">{{ selectedTopologyRow.kind }}</span>
+              <div class="nt-detail-hero">
+                <span class="nt-kind-glyph nt-kind-glyph--lg" :class="rowKindClass(selectedTopologyRow.kind)" aria-hidden="true">
+                  <svg v-if="selectedTopologyRow.kind === '分支点'" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10 3.5v4" />
+                    <circle cx="10" cy="3.5" r="1.4" fill="currentColor" stroke="none" />
+                    <path d="M10 7.5 5.2 12.2M10 7.5l4.8 4.7" />
+                    <circle cx="5.2" cy="12.2" r="1.4" fill="currentColor" stroke="none" />
+                    <circle cx="14.8" cy="12.2" r="1.4" fill="currentColor" stroke="none" />
+                    <path d="M10 7.5v5.5" />
+                  </svg>
+                  <svg v-else-if="selectedTopologyRow.kind === '过孔'" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7">
+                    <circle cx="10" cy="10" r="5.6" />
+                    <circle cx="10" cy="10" r="2.1" fill="currentColor" stroke="none" opacity="0.35" />
+                  </svg>
+                  <svg v-else viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10 2.8c2.3 2.6 3.6 5 3.6 7.5a3.6 3.6 0 1 1-7.2 0c0-2.5 1.3-4.9 3.6-7.5Z" />
+                    <circle cx="10" cy="10.3" r="1.25" fill="currentColor" stroke="none" />
+                    <path d="M4.2 16.6h11.6" />
+                  </svg>
+                </span>
+                <div class="nt-detail-title">
+                  <b>{{ selectedTopologyRow.name }}</b>
+                  <span v-if="!nameHasKindPrefix(selectedTopologyRow)" class="nt-kind-pill" :class="rowKindClass(selectedTopologyRow.kind)">
+                    {{ selectedTopologyRow.kind }}
+                  </span>
+                </div>
               </div>
-              <dl>
-                <dt>上级</dt><dd>{{ selectedTopologyRow.parentName || '（起点）' }}</dd>
-                <dt>下级数</dt><dd>{{ selectedTopologyRow.childCount }}</dd>
+
+              <dl class="nt-facts">
+                <div class="nt-fact">
+                  <dt>上级</dt>
+                  <dd>{{ selectedTopologyRow.parentName || '（起点）' }}</dd>
+                </div>
+                <div class="nt-fact">
+                  <dt>下级数</dt>
+                  <dd>{{ selectedTopologyRow.childCount }}</dd>
+                </div>
+                <div v-if="selectedRowSegment" class="nt-fact">
+                  <dt>所在分支段</dt>
+                  <dd>
+                    {{ formatTopologyLength(selectedRowSegment.lengthMm) }}
+                    <span v-if="selectedTopologyRow.parentId" class="nt-fact-extra">· 接上级</span>
+                  </dd>
+                </div>
               </dl>
+
+              <div v-if="selectedRowChildren.length" class="nt-children">
+                <span class="nt-section-label">下级节点</span>
+                <div class="nt-child-list">
+                  <button
+                    v-for="child in selectedRowChildren"
+                    :key="child.id"
+                    type="button"
+                    class="nt-child"
+                    @click="selectNode(child.id)"
+                  >
+                    <span class="nt-child-kind" :class="rowKindClass(child.kind)">{{ child.kind }}</span>
+                    <span class="nt-child-name">{{ child.name }}</span>
+                    <span class="nt-child-length">{{ child.lengthText }}</span>
+                  </button>
+                </div>
+              </div>
+              <p v-else class="nt-detail-note">这个节点下面还没有下级。</p>
+
               <p class="nt-detail-note">查看视图只读；修改结构请进入走向画布。</p>
-              <el-button size="small" type="primary" plain @click="openInRoute(selectedTopologyRow.id)">
+              <el-button class="nt-detail-primary" size="small" type="primary" plain @click="openInRoute(selectedTopologyRow.id)">
                 在走向中编辑
               </el-button>
             </div>
           </template>
           <template v-else-if="selectedConnectorNode">
             <div class="nt-detail">
-              <div class="nt-detail-head">
-                <b>{{ selectedConnectorNode.name || selectedConnectorNode.connector || '接插件节点' }}</b>
-                <span class="nt-kind">接插件</span>
+              <div class="nt-detail-hero">
+                <span class="nt-kind-glyph nt-kind-glyph--lg connector" aria-hidden="true">
+                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="5" y="5" width="10" height="10" rx="2" />
+                    <path d="M8 2.8v2.2M12 2.8v2.2M8 15v2.2M12 15v2.2M2.8 8H5M2.8 12H5M15 8h2.2M15 12h2.2" />
+                  </svg>
+                </span>
+                <div class="nt-detail-title">
+                  <b>{{ selectedConnectorLabel || selectedConnectorNode.name || selectedConnectorNode.connector || '接插件节点' }}</b>
+                  <span class="nt-kind-pill connector">接插件</span>
+                </div>
               </div>
+
+              <dl v-if="selectedConnectorInfo" class="nt-facts">
+                <div class="nt-fact">
+                  <dt>型号</dt>
+                  <dd>{{ (selectedConnectorInfo.model ?? '').trim() || '未填' }}</dd>
+                </div>
+                <div class="nt-fact">
+                  <dt>孔位</dt>
+                  <dd>{{ selectedConnectorInfo.cavities }} 孔</dd>
+                </div>
+              </dl>
+
               <p class="nt-detail-note">接插件节点只读，孔位与配对在线束清单里维护；走向里的位置挂接可在「走向」中调整。</p>
-              <el-button size="small" plain @click="emit('open-harness')">去线束清单</el-button>
+              <div class="nt-detail-actions">
+                <el-button size="small" type="primary" plain @click="openInRoute(selectedConnectorNode.id)">
+                  在走向中定位
+                </el-button>
+                <el-button size="small" @click="emit('open-harness')">去线束清单</el-button>
+              </div>
             </div>
           </template>
           <div v-else class="nt-side-empty">
-            在主视图点选节点查看详情，或切到「走向」画布编辑结构。
+            <span class="nt-empty-glyph nt-empty-glyph--soft" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10 3.5v4M10 7.5 5.2 12.2M10 7.5l4.8 4.7M10 7.5v5.5" />
+                <circle cx="10" cy="3.5" r="1.4" fill="currentColor" stroke="none" />
+                <circle cx="5.2" cy="12.2" r="1.4" fill="currentColor" stroke="none" />
+                <circle cx="10" cy="13" r="1.4" fill="currentColor" stroke="none" />
+                <circle cx="14.8" cy="12.2" r="1.4" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+            <p>点选节点查看详情</p>
+            <span>在主视图选择节点，或切到「走向」画布编辑结构。</span>
           </div>
         </aside>
       </div>
@@ -854,84 +1064,1108 @@ function onExtras(patch: {
 </template>
 
 <style scoped>
-.nt-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-.nt-bar { flex: 0 0 auto; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-border-subtle); background: var(--color-surface-subtle); }
-.nt-ctx { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
-.nt-ctx b { font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); color: var(--color-text); }
-.nt-meta { color: var(--color-text-muted); font-size: var(--font-size-xs); }
-.nt-dirty { padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--color-warning-soft); color: var(--color-warning); font-size: var(--font-size-2xs); }
-.fill { flex: 1; }
-.nt-sub { flex: 0 0 auto; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--color-border-subtle); background: var(--color-surface); color: var(--color-text-muted); font-size: var(--font-size-xs); }
-.nt-link { padding: 0; border: 0; background: transparent; color: var(--color-accent); font: inherit; font-size: var(--font-size-xs); cursor: pointer; }
-.nt-link:hover { text-decoration: underline; }
-.nt-viewbar { flex: 0 0 auto; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--color-border-subtle); background: var(--color-surface-subtle); }
-.nt-view-tabs { display: flex; align-items: center; gap: 2px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-.nt-view-tabs::-webkit-scrollbar { display: none; }
-.nt-view-tab { flex: 0 0 auto; height: var(--control-h-xl); padding: 0 var(--space-4); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--color-text-muted); font: inherit; font-size: var(--font-size-xs); cursor: pointer; white-space: nowrap; transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast); }
-.nt-view-tab:hover { background: var(--color-surface-hover); color: var(--color-text); }
-.nt-view-tab.active { border-color: var(--color-accent-border); background: var(--color-surface); color: var(--color-accent-soft-fg); font-weight: var(--font-weight-semibold); }
-.nt-view-hint { color: var(--color-text-muted); font-size: var(--font-size-xs); }
-.nt-form-wrap { flex: 0 0 auto; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-border-subtle); background: var(--color-surface); }
-.nt-issues { flex: 0 0 auto; max-height: 96px; overflow: auto; padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--color-danger-soft); background: var(--color-danger-soft); color: var(--color-danger); font-size: var(--font-size-xs); line-height: var(--line-height-ui); }
-.nt-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-6); color: var(--color-text-secondary); font-size: var(--font-size-sm); text-align: center; }
-.nt-empty p { margin: 0; }
-.nt-empty-sub { max-width: 540px; color: var(--color-text-muted); font-size: var(--font-size-xs); }
-.nt-empty-ops { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: var(--space-2); margin-top: var(--space-2); }
-.nt-body { flex: 1; min-height: 0; display: flex; align-items: stretch; gap: var(--space-3); padding: var(--space-3); }
-.nt-list { flex: 1; min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-panel); background: var(--color-surface); }
-.nt-row { flex: 0 0 auto; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px var(--space-2); align-items: center; padding: var(--space-2) var(--space-3); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--color-text); font: inherit; text-align: left; cursor: pointer; }
-.nt-row:hover { background: var(--color-surface-hover); }
-.nt-row.active { border-color: var(--color-accent-border); background: var(--color-accent-soft-subtle); }
-.nt-kind { padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--color-surface-muted); color: var(--color-text-secondary); font-size: var(--font-size-2xs); white-space: nowrap; }
-.nt-row.active .nt-kind { background: var(--color-accent-soft); color: var(--color-accent-soft-fg); }
-.nt-name { font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nt-subtext { grid-column: 1 / -1; color: var(--color-text-muted); font-size: var(--font-size-2xs); }
-.nt-list-empty { padding: var(--space-4); color: var(--color-text-muted); font-size: var(--font-size-xs); line-height: var(--line-height-ui); }
-.nt-side { width: min(360px, 42%); min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-panel); background: var(--color-surface); }
-.nt-side-empty { flex: 1; display: flex; align-items: center; justify-content: center; padding: var(--space-4); color: var(--color-text-muted); font-size: var(--font-size-xs); line-height: var(--line-height-ui); text-align: center; }
-.nt-detail { padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); overflow: auto; }
-.nt-detail-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
-.nt-detail-head b { font-size: var(--font-size-md); overflow-wrap: anywhere; }
-.nt-detail dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2) var(--space-3); margin: 0; font-size: var(--font-size-sm); }
-.nt-detail dt { color: var(--color-text-muted); }
-.nt-detail dd { margin: 0; color: var(--color-text); overflow-wrap: anywhere; }
-.nt-detail-note { margin: 0; color: var(--color-text-muted); font-size: var(--font-size-xs); line-height: var(--line-height-ui); }
-
-/* 走向：画布铺满，属性 / 工艺附件按需进入右侧抽屉 */
-.route-body { flex: 1; min-height: 0; min-width: 0; display: flex; position: relative; overflow: hidden; background: var(--color-surface); }
-.route-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-.route-main > :first-child { flex: 1; min-height: 0; }
-.route-drawer { flex: 0 0 340px; width: min(340px, 34%); min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-left: 1px solid var(--color-border-subtle); background: var(--color-surface); z-index: 4; }
-.rd-head { flex: 0 0 auto; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); border-bottom: 1px solid var(--color-border-subtle); background: var(--color-surface-subtle); }
-.rd-tabs { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.rd-tabs::-webkit-scrollbar { display: none; }
-.rd-tab { flex: 0 0 auto; height: var(--control-h-md); padding: 0 var(--space-3); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--color-text-muted); font: inherit; font-size: var(--font-size-xs); white-space: nowrap; cursor: pointer; }
-.rd-tab:hover { background: var(--color-surface-hover); color: var(--color-text); }
-.rd-tab.active { border-color: var(--color-accent-border); background: var(--color-surface); color: var(--color-accent-soft-fg); font-weight: var(--font-weight-semibold); }
-.rd-close { flex: 0 0 auto; width: 30px; height: 30px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--color-text-muted); font-size: 20px; line-height: 1; cursor: pointer; }
-.rd-close:hover { background: var(--color-surface-hover); color: var(--color-text); }
-.rd-body { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
-.rd-empty { padding: var(--space-5) var(--space-4); color: var(--color-text-muted); font-size: var(--font-size-xs); line-height: var(--line-height-ui); text-align: center; }
-
-/* 安卓平板即使视口宽于 900px，也让走向画布独占主区，属性 / 工艺附件从右侧覆盖进入。 */
-:global(html.is-android .route-drawer) {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: min(340px, 86%);
-  box-shadow: var(--shadow-lg, 0 8px 28px rgba(0, 0, 0, 0.16));
+/* 节点拓扑面板：内容用分组底 + 内嵌白卡；顶部操作收敛为一条工具栏，
+ * 视图切换用胶囊分段控件，选中/主操作才使用强调色。 */
+.nt-pane {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--color-surface);
 }
-:global(html.is-android .rd-body) { -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+
+.nt-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-surface);
+}
+
+.nt-ctx {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.nt-ctx b {
+  color: var(--color-text);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+}
+
+.nt-meta {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.nt-dirty {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 24%, transparent);
+  border-radius: var(--radius-pill);
+  background: var(--color-warning-soft);
+  color: var(--color-text);
+  font-size: var(--font-size-2xs);
+  white-space: nowrap;
+}
+
+.nt-dirty::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-warning);
+  flex: 0 0 auto;
+}
+
+.nt-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.nt-action-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-muted);
+}
+
+.nt-actions :deep(.el-button) {
+  margin-left: 0;
+  height: var(--control-h-xl);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-control);
+  border-color: var(--color-border-subtle);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  box-shadow: none;
+}
+
+.nt-actions :deep(.el-button:hover:not(.is-disabled)) {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+}
+
+.nt-actions :deep(.nt-icon-btn.el-button) {
+  width: var(--control-h-xl);
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+}
+
+.nt-actions :deep(.nt-icon-btn.el-button:hover:not(.is-disabled)) {
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.nt-actions :deep(.el-button.is-disabled),
+.nt-actions :deep(.el-button.is-disabled:hover) {
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-text-faint);
+  opacity: 0.7;
+}
+
+.nt-actions :deep(.nt-save.el-button--primary) {
+  padding: 0 var(--space-5);
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-text-on-accent, #fff);
+  font-weight: var(--font-weight-semibold);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-accent) 28%, transparent);
+}
+
+.nt-actions :deep(.nt-save.el-button--primary:hover:not(.is-disabled)) {
+  border-color: var(--color-accent-deep);
+  background: var(--color-accent-deep);
+  color: var(--color-text-on-accent, #fff);
+}
+
+.nt-actions :deep(.nt-save.el-button--primary.is-disabled),
+.nt-actions :deep(.nt-save.el-button--primary.is-disabled:hover) {
+  border-color: var(--color-border-subtle);
+  background: var(--color-surface-muted);
+  color: var(--color-text-faint);
+  box-shadow: none;
+}
+
+.nt-segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-muted);
+}
+
+.nt-segment-btn {
+  height: 26px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: calc(var(--radius-control) - 2px);
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.nt-segment-btn:hover {
+  color: var(--color-text);
+}
+
+.nt-segment-btn.active {
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-weight: var(--font-weight-semibold);
+  box-shadow: var(--shadow-sm);
+}
+
+.nt-segment-btn:focus-visible,
+.nt-view-tab:focus-visible,
+.nt-row:focus-visible,
+.nt-child:focus-visible,
+.nt-link:focus-visible,
+.rd-tab:focus-visible,
+.rd-close:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.nt-viewbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-6);
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-subtle);
+}
+
+.nt-viewbar .fill {
+  flex: 1;
+  min-width: var(--space-2);
+}
+
+.nt-view-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px;
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-muted);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.nt-view-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.nt-view-tab {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: calc(var(--radius-panel) - 3px);
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.nt-view-tab:hover {
+  color: var(--color-text);
+}
+
+.nt-view-tab.active {
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-weight: var(--font-weight-semibold);
+  box-shadow: var(--shadow-sm);
+}
+
+.nt-view-hint {
+  min-width: 0;
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.nt-link {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-accent-soft-fg);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+
+.nt-link:hover {
+  background: var(--color-accent-soft);
+}
+
+.nt-issues {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: var(--space-3) var(--space-6) 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid color-mix(in srgb, var(--color-danger) 22%, transparent);
+  border-radius: var(--radius-control);
+  background: var(--color-danger-soft, var(--color-warning-soft));
+  color: var(--color-danger, var(--color-text));
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-ui);
+}
+
+.nt-issues p {
+  margin: 0;
+}
+
+.nt-form-wrap {
+  flex: 0 0 auto;
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-subtle);
+}
+
+/* 查看视图：分组底 + 左列表卡片 + 右详情卡片，左右分布直到窄于 720px 才堆叠。 */
+.nt-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-6) var(--space-6);
+  background: var(--color-surface-subtle);
+  overflow: hidden;
+}
+
+.nt-list {
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2);
+  overflow: auto;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+  -webkit-overflow-scrolling: touch;
+}
+
+.nt-list--views {
+  padding: 0;
+  overflow: hidden;
+  gap: 0;
+}
+
+.nt-row {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 52px;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-panel);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.nt-row:hover {
+  background: var(--color-surface-hover);
+}
+
+.nt-row.active {
+  border-color: var(--color-accent-border);
+  background: var(--color-accent-soft-subtle);
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+
+.nt-kind-glyph {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+}
+
+.nt-kind-glyph svg {
+  width: 20px;
+  height: 20px;
+}
+
+.nt-kind-glyph.branch {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-fg);
+}
+
+.nt-kind-glyph.grommet {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.nt-kind-glyph.fixed {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.nt-kind-glyph.connector {
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+}
+
+.nt-kind-glyph--lg {
+  width: 42px;
+  height: 42px;
+}
+
+.nt-kind-glyph--lg svg {
+  width: 24px;
+  height: 24px;
+}
+
+.nt-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.nt-row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.nt-row-sub {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.nt-kind-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-2xs);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+}
+
+.nt-kind-pill.branch {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-fg);
+}
+
+.nt-kind-pill.grommet {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.nt-kind-pill.fixed {
+  background: var(--color-warning-soft);
+  color: var(--color-text);
+}
+
+.nt-kind-pill.connector {
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+}
+
+.nt-row-parent {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nt-row-tail {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.nt-chevron {
+  color: var(--color-text-faint);
+  font-size: var(--font-size-xl);
+  line-height: 1;
+}
+
+.nt-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-8) var(--space-6);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  text-align: center;
+}
+
+.nt-empty p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.nt-empty-glyph {
+  width: 46px;
+  height: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+}
+
+.nt-empty-glyph svg {
+  width: 24px;
+  height: 24px;
+}
+
+.nt-empty-glyph--soft {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-fg);
+}
+
+.nt-side {
+  flex: 0 0 auto;
+  width: clamp(240px, 31%, 310px);
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+  -webkit-overflow-scrolling: touch;
+}
+
+.nt-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-5);
+}
+
+.nt-detail-hero {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.nt-detail-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.nt-detail-title b {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+}
+
+.nt-facts {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-subtle);
+}
+
+.nt-fact {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border-lighter);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-ui);
+}
+
+.nt-fact:last-child {
+  border-bottom: 0;
+}
+
+.nt-fact dt {
+  flex: 0 0 68px;
+  color: var(--color-text-muted);
+}
+
+.nt-fact dd {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--color-text);
+  font-weight: var(--font-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.nt-fact-extra {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.nt-children {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.nt-section-label {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-2xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.04em;
+}
+
+.nt-child-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nt-child {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.nt-child:hover {
+  border-color: var(--color-accent-border);
+  background: var(--color-accent-soft-subtle);
+}
+
+.nt-child-kind {
+  flex: 0 0 auto;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-2xs);
+}
+
+.nt-child-kind.branch {
+  color: var(--color-accent-soft-fg);
+}
+
+.nt-child-kind.grommet {
+  color: var(--color-success);
+}
+
+.nt-child-kind.fixed {
+  color: var(--color-warning);
+}
+
+.nt-child-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--font-weight-medium);
+}
+
+.nt-child-length {
+  flex: 0 0 auto;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.nt-detail-note {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-ui);
+}
+
+.nt-detail-primary {
+  align-self: flex-start;
+}
+
+.nt-detail :deep(.el-button) {
+  margin-left: 0;
+  height: var(--control-h-xl);
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-xs);
+}
+
+.nt-detail :deep(.nt-detail-primary.el-button--primary.is-plain) {
+  border-color: var(--color-accent-border);
+  background: var(--color-accent-soft-subtle);
+  color: var(--color-accent-soft-fg);
+  font-weight: var(--font-weight-semibold);
+}
+
+.nt-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.nt-side-empty {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-8) var(--space-5);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-ui);
+  text-align: center;
+}
+
+.nt-side-empty p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* 走向画布：主体与侧边检查器左右分布；宽屏抽屉为静态分栏，窄屏浮层。 */
+.route-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-6) var(--space-6);
+  background: var(--color-surface-subtle);
+  overflow: hidden;
+  position: relative;
+}
+
+.route-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+}
+
+.route-drawer {
+  flex: 0 0 auto;
+  width: 340px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+}
+
+.rd-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.rd-tabs {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-muted);
+}
+
+.rd-tab {
+  flex: 1;
+  height: 28px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: calc(var(--radius-control) - 2px);
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.rd-tab:hover {
+  color: var(--color-text);
+}
+
+.rd-tab.active {
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-weight: var(--font-weight-semibold);
+  box-shadow: var(--shadow-sm);
+}
+
+.rd-close {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-xl);
+  line-height: 1;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.rd-close:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+}
+
+.rd-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-3);
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 1100px) {
+  .nt-view-hint {
+    display: none;
+  }
+}
 
 @media (max-width: 900px) {
-  .nt-bar,
-  .nt-sub,
-  .nt-viewbar { padding: var(--space-2) var(--space-3); }
-  .nt-view-hint { display: none; }
-  .nt-body { flex-direction: column; gap: var(--space-2); padding: var(--space-2); }
-  .nt-list { flex: 1 1 45%; }
-  .nt-side { width: auto; flex: 1 1 55%; }
-  .route-drawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(340px, 86%); box-shadow: var(--shadow-lg, 0 8px 28px rgba(0, 0, 0, 0.16)); }
+  .route-drawer {
+    position: absolute;
+    right: var(--space-4);
+    top: var(--space-4);
+    bottom: var(--space-6);
+    z-index: 5;
+    width: min(340px, 86%);
+    box-shadow: var(--shadow-overlay);
+  }
+
+  .nt-bar {
+    padding: var(--space-3) var(--space-4);
+    gap: var(--space-2);
+  }
+
+  .nt-viewbar {
+    padding: var(--space-2) var(--space-4);
+    gap: var(--space-2);
+  }
+
+  .nt-body,
+  .route-body {
+    padding: var(--space-3) var(--space-4) var(--space-4);
+    gap: var(--space-2);
+  }
+
+  .nt-side {
+    width: clamp(220px, 34%, 280px);
+  }
+}
+
+@media (max-width: 720px) {
+  .nt-body {
+    flex-direction: column;
+  }
+
+  .nt-side {
+    width: auto;
+    flex: 0 1 auto;
+    max-height: 42%;
+  }
+
+  .nt-actions {
+    width: 100%;
+  }
+}
+
+/* Android 平板：暖灰画布 + 浮层卡片、44px 触控目标；滚动条隐藏但保留滚动。
+ * 注意：整体选择器必须完整包在 :global(...) 内，避免 scoped 编译泄漏到 html。 */
+:global(html.is-android .nt-pane) {
+  background: transparent;
+}
+
+:global(html.is-android .nt-bar) {
+  padding: 10px 12px;
+  gap: 8px;
+  border-bottom-color: var(--and-card-line, var(--color-border-subtle));
+}
+
+:global(html.is-android .nt-ctx b) {
+  font-size: var(--font-size-md);
+}
+
+:global(html.is-android .nt-actions .el-button) {
+  height: 44px;
+  padding: 0 14px;
+  font-size: var(--font-size-sm);
+  border-radius: var(--radius-and-bar, 12px);
+}
+
+:global(html.is-android .nt-actions .nt-icon-btn.el-button) {
+  width: 44px;
+  padding: 0;
+}
+
+:global(html.is-android .nt-segment) {
+  padding: 3px;
+  border-radius: var(--radius-and-bar, 12px);
+}
+
+:global(html.is-android .nt-segment-btn) {
+  height: 38px;
+  padding: 0 14px;
+  font-size: var(--font-size-sm);
+}
+
+:global(html.is-android .nt-viewbar) {
+  padding: 8px 12px;
+  gap: 8px;
+  border-bottom-color: var(--and-card-line, var(--color-border-subtle));
+}
+
+:global(html.is-android .nt-view-tabs) {
+  max-width: 100%;
+  padding: 3px;
+  border-radius: var(--radius-and-bar, 12px);
+}
+
+:global(html.is-android .nt-view-tab) {
+  height: 38px;
+  padding: 0 14px;
+  font-size: var(--font-size-sm);
+}
+
+:global(html.is-android .nt-link) {
+  height: 38px;
+  padding: 0 12px;
+  font-size: var(--font-size-sm);
+}
+
+:global(html.is-android .nt-issues) {
+  margin: 8px 12px 0;
+}
+
+:global(html.is-android .nt-body),
+:global(html.is-android .route-body) {
+  padding: 8px 8px 6px;
+  gap: 8px;
+}
+
+:global(html.is-android .nt-list),
+:global(html.is-android .nt-side),
+:global(html.is-android .route-main),
+:global(html.is-android .route-drawer) {
+  border-color: var(--and-card-line, var(--color-border-subtle));
+  border-radius: var(--radius-and-card, var(--radius-panel));
+  box-shadow: var(--and-card-shadow, var(--shadow-sm));
+}
+
+:global(html.is-android .nt-list) {
+  padding: 6px;
+  gap: 4px;
+}
+
+:global(html.is-android .nt-list.nt-list--views) {
+  padding: 0;
+}
+
+:global(html.is-android .nt-row) {
+  min-height: 58px;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-and-bar, var(--radius-panel));
+}
+
+:global(html.is-android .nt-kind-glyph) {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-and-bar, var(--radius-panel));
+}
+
+:global(html.is-android .nt-child) {
+  min-height: 44px;
+  font-size: var(--font-size-sm);
+}
+
+:global(html.is-android .nt-detail) {
+  padding: 14px;
+  gap: 12px;
+}
+
+:global(html.is-android .nt-detail .el-button) {
+  height: 44px;
+  padding: 0 16px;
+  font-size: var(--font-size-sm);
+  border-radius: var(--radius-and-bar, 12px);
+}
+
+:global(html.is-android .nt-empty) {
+  padding: 20px 12px;
+}
+
+:global(html.is-android .nt-empty .el-button) {
+  height: 44px;
+  padding: 0 16px;
+  border-radius: var(--radius-and-bar, 12px);
+}
+
+:global(html.is-android .nt-list),
+:global(html.is-android .nt-side),
+:global(html.is-android .route-main),
+:global(html.is-android .rd-body) {
+  -webkit-overflow-scrolling: touch;
+}
+
+:global(html.is-android .rd-toolbar) {
+  padding: 8px 10px;
+}
+
+:global(html.is-android .rd-tab) {
+  height: 38px;
+  font-size: var(--font-size-sm);
+}
+
+:global(html.is-android .rd-close) {
+  width: 44px;
+  height: 44px;
+  font-size: var(--font-size-2xl);
+}
+
+:global(html.is-android .route-drawer) {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  bottom: 8px;
+  z-index: 5;
+  width: min(340px, 86%);
+  box-shadow: var(--shadow-overlay);
+}
+
+:global(html.is-android .rd-body) {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nt-segment-btn,
+  .nt-view-tab,
+  .nt-row,
+  .nt-link,
+  .nt-child,
+  .rd-tab,
+  .rd-close {
+    transition: none;
+  }
 }
 </style>
