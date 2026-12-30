@@ -109,7 +109,7 @@ async function toggleWriteEnabled(): Promise<void> {
   const next = !status.value.writeEnabled
   if (next) {
     const ok = await confirmAction(
-      '开启后，MCP 客户端可预览并提交受控写入（线束信息、走向节点与分支段、接插件、孔位、导线）；每次写入仍需要先生成计划再提交，并可通过变更集撤销。继续？',
+      '开启后，MCP 客户端可预览并提交受控写入（线束信息、走向节点与分支段、接插件、孔位、导线、器件、电源分配与接地、代号册、符号库、电器库）；每次写入仍需要先生成计划再提交，并可通过变更集撤销。继续？',
       { title: '开启受控写入', confirmText: '开启写入' }
     )
     if (!ok) return
@@ -198,7 +198,7 @@ onMounted(() => {
 <template>
   <SettingGroup
     title="MCP 接入状态"
-    desc="AutoKit 作为 MCP Server，让外部 AI 客户端查询线束、器件、电源、节点与资料库；默认只读，可在下方开启受控写入（线束、走向节点、接插件、孔位与导线；需要预览计划并确认提交）。不提供 SQL 或脚本执行。"
+    desc="AutoKit 作为 MCP Server，让外部 AI 客户端查询线束、器件、电源、节点与资料库；默认只读，可在下方开启受控写入（线束、走向节点、接插件、孔位与导线、器件、电源、代号册、符号库与电器库；需要预览计划并确认提交）。不提供 SQL 或脚本执行。"
   >
     <template #icon>
       <svg viewBox="0 0 16 16">
@@ -232,7 +232,7 @@ onMounted(() => {
 
     <SettingRow
       label="受控写入"
-      desc="默认关闭。开启后暴露受控写入工具：线束基础信息、走向节点与分支段、接插件、孔位、导线；每次修改先预览计划、再提交，并记录可撤销变更集。"
+      desc="默认关闭。开启后暴露受控写入工具：线束基础信息、走向节点与分支段、接插件、孔位、导线、器件、电源分配与接地、代号册、符号库、电器库；每次修改先预览计划、再提交，并记录可撤销变更集。"
     >
       <template #tag>
         <span class="mcp-tag" :class="status?.writeEnabled ? 'warn' : 'muted'">

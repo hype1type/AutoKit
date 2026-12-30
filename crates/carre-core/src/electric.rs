@@ -29,7 +29,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::paths;
 
@@ -103,6 +103,17 @@ impl Serialize for PartKind {
     }
 }
 
+impl<'de> Deserialize<'de> for PartKind {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        let kind = PartKind::parse(&raw);
+        if kind.as_str() == "其它" && raw.trim() != "其它" {
+            return Err(serde::de::Error::custom(format!("不认识的电器类别：{raw}")));
+        }
+        Ok(kind)
+    }
+}
+
 /// 老库没有「分组」字段：当前电器库只有 DG 一套，读进来按 DG 归档。
 ///
 /// 以后新增「安普 / 其他」分组时由录入时显式填写；这里只负责把历史数据
@@ -110,7 +121,8 @@ impl Serialize for PartKind {
 pub const LEGACY_GROUP: &str = "DG";
 
 /// 电器库里的一条。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ElectricPart {
     /// 件号（键）：厂家件号，界面上可改，改了就换一个键。
     pub code: String,

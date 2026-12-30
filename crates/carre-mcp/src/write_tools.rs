@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::args::{limit, offset, opt_str, paginate, require_str};
+use crate::data_write::{self, DataOp};
 use crate::harness_tools;
 use crate::service::{ServiceError, WriteState};
 use crate::settings;
@@ -111,6 +112,7 @@ enum ChangeOp {
         wire_id: String,
         patch: WirePatch,
     },
+    Data(DataOp),
 }
 
 impl ChangeOp {
@@ -211,45 +213,57 @@ impl WirePatch {
 pub(crate) struct PendingPlan {
     pub(crate) id: String,
     pub(crate) tool: String,
-    project_id: String,
-    harness_id: Option<String>,
+    pub(crate) project_id: String,
+    pub(crate) harness_id: Option<String>,
     op: ChangeOp,
-    before_fingerprint: String,
-    after_fingerprint: Option<String>,
+    pub(crate) before_fingerprint: String,
+    pub(crate) after_fingerprint: Option<String>,
     pub(crate) expires_at_ms: u64,
-    expires_at: String,
-    summary: String,
-    diff: Value,
-    result: Value,
-    validation: Value,
-    impact: Value,
-    note: String,
+    pub(crate) expires_at: String,
+    pub(crate) summary: String,
+    pub(crate) diff: Value,
+    pub(crate) result: Value,
+    pub(crate) validation: Value,
+    pub(crate) impact: Value,
+    pub(crate) note: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ChangeRecord {
-    id: String,
-    at: String,
-    tool: String,
+pub(crate) struct ChangeRecord {
+    pub(crate) id: String,
+    pub(crate) at: String,
+    pub(crate) tool: String,
     #[serde(default)]
-    note: String,
-    project_id: String,
-    harness_id: String,
-    summary: String,
+    pub(crate) note: String,
+    pub(crate) project_id: String,
+    pub(crate) harness_id: String,
+    pub(crate) summary: String,
     #[serde(default)]
-    before_version: Option<String>,
-    after_fingerprint: String,
+    pub(crate) before_version: Option<String>,
+    pub(crate) after_fingerprint: String,
     #[serde(default)]
-    created: bool,
+    pub(crate) created: bool,
     #[serde(default)]
-    undone_at: Option<String>,
+    pub(crate) undone_at: Option<String>,
     /// 提交时的修改结果（旧记录没有这个字段，反序列化为 null）。
     #[serde(default)]
-    result: Value,
+    pub(crate) result: Value,
     /// 提交时的前后差异（旧记录没有这个字段，反序列化为 null）。
     #[serde(default)]
-    diff: Value,
+    pub(crate) diff: Value,
+    /// 非线束数据的写入范围：空 / harness = 原有整束快照；device / power / codebook / symbol / electric = 数据对象快照。
+    #[serde(default)]
+    pub(crate) scope: String,
+    /// 范围内的定位信息（如 kind + id），撤销时用来找回对象。
+    #[serde(default)]
+    pub(crate) target: Value,
+    /// 写入前对象快照（JSON；不存在为 null）。
+    #[serde(default)]
+    pub(crate) before: Value,
+    /// 写入后对象快照（JSON；删除后为 null）。
+    #[serde(default)]
+    pub(crate) after: Value,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -258,14 +272,14 @@ struct ChangeLog {
     changes: Vec<ChangeRecord>,
 }
 
-struct Prepared {
-    before_fp: String,
-    after_fp: String,
-    summary: String,
-    diff: Value,
-    result: Value,
-    validation: Value,
-    impact: Value,
+pub(crate) struct Prepared {
+    pub(crate) before_fp: String,
+    pub(crate) after_fp: String,
+    pub(crate) summary: String,
+    pub(crate) diff: Value,
+    pub(crate) result: Value,
+    pub(crate) validation: Value,
+    pub(crate) impact: Value,
 }
 
 pub fn call(name: &str, args: &Value, state: &mut WriteState) -> Result<Value, ServiceError> {
@@ -284,6 +298,7 @@ pub fn call(name: &str, args: &Value, state: &mut WriteState) -> Result<Value, S
         "apply_change_plan" => apply_change_plan(args, state),
         "list_change_sets" => list_change_sets(args),
         "undo_change_set" => undo_change_set(args),
+        other if data_write::is_tool(other) => data_write::plan(other, args, state),
         other => Err(ServiceError::new(
             "TOOL_NOT_FOUND",
             format!("未知工具：{other}"),
@@ -300,7 +315,7 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn now_text() -> String {
+pub(crate) fn now_text() -> String {
     chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
 }
 
@@ -310,12 +325,12 @@ fn expires_text(ms: u64) -> String {
         .unwrap_or_default()
 }
 
-fn next_id(prefix: &str) -> String {
+pub(crate) fn next_id(prefix: &str) -> String {
     static SEQ: AtomicU64 = AtomicU64::new(0);
     format!("{prefix}-{:x}-{:x}", now_ms(), SEQ.fetch_add(1, Ordering::Relaxed))
 }
 
-fn hash_text(text: &str) -> String {
+pub(crate) fn hash_text(text: &str) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in text.as_bytes() {
         hash ^= u64::from(*byte);
@@ -1933,6 +1948,17 @@ fn prepare_existing(
     })
 }
 
+pub(crate) fn make_data_plan(
+    state: &mut WriteState,
+    tool: &str,
+    project_id: &str,
+    op: DataOp,
+    prepared: Prepared,
+    note: String,
+) -> Value {
+    make_plan(state, tool, project_id, None, ChangeOp::Data(op), prepared, note)
+}
+
 fn make_plan(
     state: &mut WriteState,
     tool: &str,
@@ -1986,7 +2012,7 @@ fn plan_json(plan: &PendingPlan) -> Value {
     })
 }
 
-fn plan_note(args: &Value) -> String {
+pub(crate) fn plan_note(args: &Value) -> String {
     args.get("note")
         .and_then(Value::as_str)
         .map(|s| s.trim().chars().take(500).collect())
@@ -2524,6 +2550,7 @@ fn apply_change_plan(args: &Value, state: &mut WriteState) -> Result<Value, Serv
 
 fn commit_plan(plan: &PendingPlan) -> Result<Value, ServiceError> {
     match &plan.op {
+        ChangeOp::Data(op) => data_write::commit(plan, op),
         ChangeOp::CreateHarness { code, name, remark } => {
             require_project(&plan.project_id)?;
             if project_signature(&plan.project_id) != plan.before_fingerprint {
@@ -2558,6 +2585,10 @@ fn commit_plan(plan: &PendingPlan) -> Result<Value, ServiceError> {
                 undone_at: None,
                 result: applied_result.clone(),
                 diff: plan.diff.clone(),
+                scope: String::new(),
+                target: Value::Null,
+                before: Value::Null,
+                after: Value::Null,
             };
             append_change(record.clone())?;
             Ok(json!({
@@ -2615,6 +2646,10 @@ fn commit_plan(plan: &PendingPlan) -> Result<Value, ServiceError> {
                 undone_at: None,
                 result: result.clone(),
                 diff: diff.clone(),
+                scope: String::new(),
+                target: Value::Null,
+                before: Value::Null,
+                after: Value::Null,
             };
             append_change(record.clone())?;
             Ok(json!({
@@ -2669,7 +2704,7 @@ fn write_log(log: &ChangeLog) -> Result<(), ServiceError> {
         .map_err(|e| ServiceError::internal(format!("写入 MCP 变更记录失败：{e}")))
 }
 
-fn append_change(record: ChangeRecord) -> Result<(), ServiceError> {
+pub(crate) fn append_change(record: ChangeRecord) -> Result<(), ServiceError> {
     let mut log = read_log()?;
     log.changes.push(record);
     if log.changes.len() > MAX_CHANGES {
@@ -2694,7 +2729,7 @@ fn change_json(record: &ChangeRecord) -> Value {
         "result": record.result,
         "diff": record.diff,
         "undoable": record.undone_at.is_none()
-            && (record.created || record.before_version.is_some()),
+            && (record.created || record.before_version.is_some() || !record.scope.is_empty()),
     })
 }
 
@@ -2727,7 +2762,9 @@ fn undo_change_set(args: &Value) -> Result<Value, ServiceError> {
         ));
     }
     let record = log.changes[index].clone();
-    if record.created {
+    if !record.scope.is_empty() {
+        data_write::undo(&record)?;
+    } else if record.created {
         let harness = load_harness(&record.project_id, &record.harness_id).map_err(|_| {
             ServiceError::new(
                 "UNDO_CONFLICT",

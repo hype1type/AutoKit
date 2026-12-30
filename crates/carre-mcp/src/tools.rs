@@ -90,6 +90,140 @@ fn opt_offset() -> Value {
     json!({ "type": "integer", "minimum": 0, "description": "分页偏移，默认 0" })
 }
 
+
+fn functional_schema() -> Value {
+    json!({
+        "type": "object",
+        "description": "器件功能定义（整体覆盖；不传 / null 表示黑盒器件）。kind 可选值：relay / switch / fuseBox / fuse / ground / load / motor / lamp / horn / heater / valve / source / module / sensor / diode。绑定字段仅对对应类型生效，其它类型会被规范化清空。",
+        "properties": {
+            "kind": s("功能类型；空串 = 未定义"),
+            "boxId": s("仅 fuseBox：绑定的配电盒 id"),
+            "fuseId": s("仅 fuse：绑定的保险丝 id"),
+            "groundId": s("仅 ground：绑定的接地点 id"),
+            "ports": {
+                "type": "array",
+                "description": "对外功能端口（最多 64 个）",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "id": s("端口代号（器件内唯一，如 86 / 30 / 87）"),
+                        "name": s("显示名"),
+                        "role": s("角色：coil+ / coil- / common / no / nc / in / out / supply / load"),
+                        "slot": s("仅 fuseBox：绑定配电盒的槽位号（正整数，空 = 未指定）"),
+                    },
+                },
+            },
+            "links": {
+                "type": "array",
+                "description": "继电器联动（最多 16 个）",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "id": s("联动 id"),
+                        "coilA": s("线圈 A 端端口 id"),
+                        "coilB": s("线圈 B 端端口 id"),
+                        "common": s("公共端端口 id，可空"),
+                        "no": s("常开端端口 id，可空"),
+                        "nc": s("常闭端端口 id，可空"),
+                    },
+                },
+            },
+            "positions": {
+                "type": "array",
+                "description": "开关档位（最多 16 个）",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "id": s("档位 id"),
+                        "name": s("档位名"),
+                        "closed": {
+                            "type": "array",
+                            "items": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 },
+                            "description": "本档导通的端口 id 对列表",
+                        },
+                    },
+                },
+            },
+        },
+    })
+}
+
+fn power_feed_schema() -> Value {
+    json!({
+        "type": "array",
+        "description": "盒内馈电 / 虚拟母线列表；空数组表示按旧版 supply 合成一路",
+        "items": {
+            "type": "object",
+            "properties": {
+                "code": s("馈电代号（盒内唯一，如 BAT / IG / ACC）"),
+                "upstream": s("上游来源：BAT / IG / ACC、上游保险丝 id 或上游配电盒 id"),
+                "upstreamPort": s("结构化上游端口引用：器件id:端口id；填了优先于 upstream"),
+            },
+        },
+    })
+}
+
+fn symbol_pin_schema() -> Value {
+    json!({
+        "type": "array",
+        "description": "符号引脚列表",
+        "items": {
+            "type": "object",
+            "properties": {
+                "code": s("引脚号"),
+                "name": s("引脚名"),
+                "defaultTarget": s("默认目标类型（如 fuse / ground / connector）"),
+            },
+        },
+    })
+}
+
+fn symbol_element_schema() -> Value {
+    json!({
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 600,
+        "description": "符号图元列表（至少 1 个、最多 600 个）",
+        "items": {
+            "type": "object",
+            "properties": {
+                "kind": { "type": "string", "enum": ["line", "polyline", "rect", "circle", "arc", "text"], "description": "图元类型" },
+                "x": { "type": "number", "description": "起点 / 圆心 x" },
+                "y": { "type": "number", "description": "起点 / 圆心 y" },
+                "x2": { "type": "number", "description": "终点 x" },
+                "y2": { "type": "number", "description": "终点 y" },
+                "w": { "type": "number", "description": "矩形宽" },
+                "h": { "type": "number", "description": "矩形高" },
+                "r": { "type": "number", "description": "圆 / 圆弧半径" },
+                "points": { "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }, "description": "折线点列表" },
+                "text": { "type": "string", "description": "文字内容" },
+                "size": { "type": "number", "description": "字号" },
+                "sweep": { "type": "number", "description": "圆弧方向参数" },
+            },
+        },
+    })
+}
+
+fn code_book_entries_schema() -> Value {
+    json!({
+        "type": "array",
+        "description": "整册条目（完整替换）。terminal 条目字段：代号 / 名称 / 别名 / 分组 / 类型 / 方向 / 线径 / 备注；harness 条目字段：代号 / 名称 / 备注；connector 条目字段：代号 / 分组 / 名称 / 备注。代号大小写不敏感去重；代号为空的条目会被跳过并在 warnings 里提示，整册没有有效条目会被拒绝。",
+        "items": {
+            "type": "object",
+            "properties": {
+                "代号": s("代号（必填）"),
+                "名称": s("名称"),
+                "别名": { "type": "array", "items": { "type": "string" }, "description": "仅 terminal：别名列表" },
+                "分组": s("分组（terminal / connector 使用）"),
+                "类型": s("类型（仅 terminal）"),
+                "方向": s("方向（仅 terminal，如 公 / 母）"),
+                "线径": { "type": ["number", "null"], "description": "仅 terminal：适用线径（mm²），可为空" },
+                "备注": s("备注"),
+            },
+        },
+    })
+}
+
 fn project_id() -> Value {
     s("项目 id（如 p-0001），先用 list_projects 查")
 }
@@ -764,6 +898,293 @@ pub fn all_tools() -> Vec<ToolDef> {
             ),
         },
         ToolDef {
+            name: "plan_create_device",
+            label: "预演新增器件",
+            group: "write",
+            description: "预演新增一个器件（id 留空自动分配；tag 留空按功能类型自动生成位号）。functional 会先规范化再校验，symbolId 必须存在于自定义符号库或内置符号库；新增后会校验器件绑定、上游端口与逻辑导线，不能引入新的校验问题。",
+            schema: obj(
+                &["projectId"],
+                json!({
+                    "projectId": project_id(),
+                    "id": s("可选：指定器件 id（如 d-0001）；留空自动生成"),
+                    "tag": s("可选：位号（如 K1 / X01）；留空按功能类型自动生成"),
+                    "name": s("可选：器件名称"),
+                    "category": s("可选：分类"),
+                    "systemTag": s("可选：所属系统代号"),
+                    "location": s("可选：安装位置"),
+                    "coord": s("可选：坐标/布置信息"),
+                    "functional": functional_schema(),
+                    "symbolId": s("可选：符号 id（先用 list_symbols 查）；留空自动匹配"),
+                    "remark": s("可选：备注"),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_update_device",
+            label: "预演修改器件",
+            group: "write",
+            description: "预演修改器件字段（只改传入字段）。functional 为整体覆盖；修改位号不能与同项目其它器件重复；symbolId 必须存在；保存前校验器件问题、绑定、上游端口与逻辑导线，不能引入新问题。",
+            schema: obj(
+                &["projectId", "deviceId"],
+                json!({
+                    "projectId": project_id(),
+                    "deviceId": s("器件 id（先用 list_devices 查）"),
+                    "tag": optional_text("可选：位号；不能为空"),
+                    "name": optional_text("可选：名称；null 清空"),
+                    "category": optional_text("可选：分类；null 清空"),
+                    "systemTag": optional_text("可选：所属系统代号；null 清空"),
+                    "location": optional_text("可选：安装位置；null 清空"),
+                    "coord": optional_text("可选：坐标/布置信息；null 清空"),
+                    "functional": functional_schema(),
+                    "symbolId": optional_text("可选：符号 id；null 清空"),
+                    "remark": optional_text("可选：备注；null 清空"),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_delete_device",
+            label: "预演删除器件",
+            group: "write",
+            description: "预演删除器件。仍被接插件、孔位（deviceId）、导线端点（port:器件:端口）、逻辑导线或电源上游端口引用时拒绝删除；需先解除引用。",
+            schema: obj(
+                &["projectId", "deviceId"],
+                json!({
+                    "projectId": project_id(),
+                    "deviceId": s("器件 id（先用 list_devices 查）"),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_save_fuse",
+            label: "预演新增或修改保险丝",
+            group: "write",
+            description: "预演新增或修改电源保险丝（fuseId 留空自动生成并新增；传已有 fuseId 则只改传入字段，code 不能为空）。会校验电源问题、器件绑定、上游端口，以及删除性修改是否仍被器件或孔位引用，不能引入新问题。",
+            schema: obj(
+                &["projectId"],
+                json!({
+                    "projectId": project_id(),
+                    "fuseId": s("可选：保险丝 id；留空新增，传已有 id 修改"),
+                    "code": s("编号（新增必填，如 F01）"),
+                    "ratingMa": { "type": ["integer", "null"], "minimum": 0, "maximum": 4294967295u64, "description": "额定电流（mA）；null 清空" },
+                    "kind": optional_text("可选：型式（片式 / 方体 / MEGA / 主保险等）；null 清空"),
+                    "upstream": optional_text("可选：上游（BAT / IG / ACC，或上游保险丝 id）；null 清空"),
+                    "upstreamPort": optional_text("可选：结构化上游端口（器件id:端口id）；null 清空"),
+                    "place": optional_text("可选：安装位置（如 IP-1）；null 清空"),
+                    "boxId": optional_text("可选：所属配电盒 id；空或 null = 未挂结构化盒体"),
+                    "feed": optional_text("可选：所属盒内馈电代号（BAT / IG / ACC）；null 清空"),
+                    "slot": optional_text("可选：盒内槽位号（如 12 / A3）；null 清空"),
+                    "remark": optional_text("可选：备注；null 清空"),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_delete_fuse",
+            label: "预演删除保险丝",
+            group: "write",
+            description: "预演删除保险丝。仍被器件 functional.fuseId 绑定或被接插件孔位引用时拒绝删除。",
+            schema: obj(
+                &["projectId", "fuseId"],
+                json!({
+                    "projectId": project_id(),
+                    "fuseId": s("保险丝 id（先用 get_power_summary 查）"),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_save_ground",
+            label: "预演新增或修改接地点",
+            group: "write",
+            description: "预演新增或修改电源接地点（groundId 留空自动生成并新增；传已有 groundId 则只改传入字段，code 不能为空）。会校验电源问题、器件绑定，以及删除性修改是否仍被器件或孔位引用，不能引入新问题。",
+            schema: obj(
+                &["projectId"],
+                json!({
+                    "projectId": project_id(),
+                    "groundId": s("可选：接地点 id；留空新增，传已有 id 修改"),
+                    "code": s("编号（新增必填，如 G1）"),
+                    "place": optional_text("可选：安装位置；null 清空"),
+                    "kind": optional_text("可选：型式（车身搭铁 / 发动机搭铁 / 蓄电池负极 / 模块内部）；null 清空"),
+                    "mount": optional_text("可选：固定形式（螺栓搭铁 / 螺纹孔搭铁 / 穿孔螺栓搭铁 / 快插搭铁 / 接地夹 / 编织带）；null 清空"),
+                    "remark": optional_text("可选：备注；null 清空"),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_delete_ground",
+            label: "预演删除接地点",
+            group: "write",
+            description: "预演删除接地点。仍被器件 functional.groundId 绑定或被接插件孔位引用时拒绝删除。",
+            schema: obj(
+                &["projectId", "groundId"],
+                json!({
+                    "projectId": project_id(),
+                    "groundId": s("接地点 id（先用 get_ground_allocation 查）"),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_save_box",
+            label: "预演新增或修改配电盒",
+            group: "write",
+            description: "预演新增或修改配电盒（boxId 留空自动生成并新增；传已有 boxId 则只改传入字段，code 不能为空）。feeds 为整份馈电列表；会校验盒体、槽位、器件绑定与上游端口，不能引入新问题。",
+            schema: obj(
+                &["projectId"],
+                json!({
+                    "projectId": project_id(),
+                    "boxId": s("可选：配电盒 id；留空新增，传已有 id 修改"),
+                    "code": s("盒体代号（新增必填，如 IP-1 / E/R-B）"),
+                    "name": optional_text("可选：名称（如 仪表板保险丝盒）；null 清空"),
+                    "supply": optional_text("可选：旧版单路进线；feeds 为空时作为唯一一路馈电；null 清空"),
+                    "feeds": power_feed_schema(),
+                    "slotCount": { "type": "integer", "minimum": 0, "maximum": 4294967295u64, "description": "槽位总数；0 = 未设置" },
+                    "remark": optional_text("可选：备注；null 清空"),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_delete_box",
+            label: "预演删除配电盒",
+            group: "write",
+            description: "预演删除配电盒。仍被器件 functional.boxId 绑定、保险丝 boxId 引用或存在槽位越界等电源问题时拒绝删除。",
+            schema: obj(
+                &["projectId", "boxId"],
+                json!({
+                    "projectId": project_id(),
+                    "boxId": s("配电盒 id（先用 get_power_summary 查）"),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_save_code_book",
+            label: "预演新增或修改代号册",
+            group: "write",
+            description: "预演新增或修改代号册（终端 / 线束 / 接插件三类）。不传 id 则新建（自动生成 id），传已有 id 则整体替换条目并更新名称/备注；entries 为整册条目数组，会按核心规则规范化去重；代号为空的条目会被跳过并在 warnings 提示，整册没有有效条目时拒绝。",
+            schema: obj(
+                &["kind", "entries"],
+                json!({
+                    "kind": { "type": "string", "enum": ["terminal", "harness", "connector"], "description": "代号册类型：terminal 终端 / harness 线束号 / connector 接插件" },
+                    "id": s("可选：代号册 id；不传新建，传已有 id 修改"),
+                    "name": optional_text("可选：册名称；新建留空用 id，修改不传保持原值"),
+                    "remark": optional_text("可选：备注；修改不传保持原值"),
+                    "entries": code_book_entries_schema(),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_delete_code_book",
+            label: "预演删除代号册",
+            group: "write",
+            description: "预演删除指定代号册；当前正在使用的代号册不能删除，需先切换到其它册。",
+            schema: obj(
+                &["kind", "id"],
+                json!({
+                    "kind": { "type": "string", "enum": ["terminal", "harness", "connector"], "description": "代号册类型" },
+                    "id": s("代号册 id（先用 list_code_books 查）"),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_set_current_code_book",
+            label: "预演切换当前代号册",
+            group: "write",
+            description: "预演把某一册设为当前使用的代号册（按 kind 分终端 / 线束号 / 接插件三类）。",
+            schema: obj(
+                &["kind", "id"],
+                json!({
+                    "kind": { "type": "string", "enum": ["terminal", "harness", "connector"], "description": "代号册类型" },
+                    "id": s("要设为当前的代号册 id（先用 list_code_books 查）"),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_save_symbol",
+            label: "预演新增或修改符号",
+            group: "write",
+            description: "预演新增或修改自定义符号库中的符号（不传 id 自动生成；传已有自定义 id 更新，传内置符号 id 则创建/更新覆盖记录）。elements 至少 1 个图元，图元类型与坐标按核心规则校验；保存前在内存中完成规范化与校验，不落盘。",
+            schema: obj(
+                &[],
+                json!({
+                    "id": s("可选：符号 id；不传自动生成。字母数字和 - _，最多 64 字符"),
+                    "name": s("符号名称（新建必填，不能为空）"),
+                    "en": optional_text("可选：英文名；null 清空"),
+                    "category": optional_text("可选：分类；null 清空"),
+                    "standard": optional_text("可选：标准号；null 清空"),
+                    "clause": optional_text("可选：条款；null 清空"),
+                    "status": { "type": "string", "enum": ["草稿", "待审核", "启用", "已停用"], "description": "状态，新建默认 草稿" },
+                    "source": s("可选：来源，新建默认 项目自定义"),
+                    "version": optional_text("可选：版本，默认 v0.1"),
+                    "description": optional_text("可选：说明；null 清空"),
+                    "keywords": { "type": "array", "items": { "type": "string" }, "description": "可选：关键词列表" },
+                    "pins": symbol_pin_schema(),
+                    "template": optional_text("可选：模板标识；null 清空"),
+                    "elements": symbol_element_schema(),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_delete_symbol",
+            label: "预演删除符号",
+            group: "write",
+            description: "预演删除自定义符号（内置符号本身不可删；若自定义记录覆盖了内置符号，删除覆盖后恢复内置版本）。",
+            schema: obj(
+                &["id"],
+                json!({
+                    "id": s("自定义符号 id（先用 list_symbols 查）"),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_save_electric_part",
+            label: "预演新增或修改电器件",
+            group: "write",
+            description: "预演新增或修改电器库条目（code 为件号，按大小写不敏感匹配：已存在则只改传入字段，不存在则新建）。新增必须传 kind 与 group；护套必须填 cavities > 0；线径范围下限不能大于上限。线径为 mm²×100 的整数（0.35mm² = 35）。",
+            schema: obj(
+                &["code"],
+                json!({
+                    "code": s("件号（新增必填）"),
+                    "kind": { "type": "string", "enum": ["护套", "端子", "防水栓", "盲堵", "其它"], "description": "类别（新增必填）" },
+                    "group": optional_text("分组（新增必填，如 DG / 安普）；null 清空"),
+                    "name": optional_text("名称；null 清空"),
+                    "series": optional_text("系列；null 清空"),
+                    "cavities": { "type": ["integer", "null"], "minimum": 0, "maximum": 4294967295u64, "description": "孔数（护套必填且 > 0）；null 清空" },
+                    "gender": optional_text("公母/方向；null 清空"),
+                    "wireMin": { "type": ["integer", "null"], "minimum": 0, "maximum": 4294967295u64, "description": "适用线径下限（mm²×100）；null 清空" },
+                    "wireMax": { "type": ["integer", "null"], "minimum": 0, "maximum": 4294967295u64, "description": "适用线径上限（mm²×100）；null 清空" },
+                    "ratedCurrentMa": { "type": ["integer", "null"], "minimum": 0, "maximum": 4294967295u64, "description": "额定电流（mA）；null 清空" },
+                    "sealing": optional_text("密封形式；null 清空"),
+                    "fits": { "type": "array", "items": { "type": "string" }, "description": "适配件号列表" },
+                    "remark": optional_text("可选：备注；null 清空"),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_delete_electric_part",
+            label: "预演删除电器件",
+            group: "write",
+            description: "预演删除电器库中的指定件号。",
+            schema: obj(
+                &["code"],
+                json!({
+                    "code": s("件号（先用 search_electric_parts 或 list_electric_parts 查）"),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
             name: "apply_change_plan",
             label: "提交变更计划",
             group: "write",
@@ -863,13 +1284,13 @@ mod tests {
         assert_eq!(off.len(), 32);
         assert!(!tool_allowed(&windows, false, "apply_change_plan"));
         let on = visible_tools(&windows, true);
-        assert_eq!(on.len(), 46);
+        assert_eq!(on.len(), 62);
         assert!(tool_allowed(&windows, true, "apply_change_plan"));
         assert!(tool_allowed(&windows, true, "plan_update_tree_segment"));
-        assert_eq!(all_tools().len(), 46);
+        assert_eq!(all_tools().len(), 62);
         let android = PlatformCapabilities::for_platform(PlatformKind::Android);
         assert_eq!(visible_tools(&android, false).len(), 26);
-        assert_eq!(visible_tools(&android, true).len(), 40);
+        assert_eq!(visible_tools(&android, true).len(), 56);
         for name in [
             "plan_create_connector",
             "plan_update_connector",
@@ -877,6 +1298,22 @@ mod tests {
             "plan_update_pin",
             "plan_create_wire",
             "plan_update_wire",
+            "plan_create_device",
+            "plan_update_device",
+            "plan_delete_device",
+            "plan_save_fuse",
+            "plan_delete_fuse",
+            "plan_save_ground",
+            "plan_delete_ground",
+            "plan_save_box",
+            "plan_delete_box",
+            "plan_save_code_book",
+            "plan_delete_code_book",
+            "plan_set_current_code_book",
+            "plan_save_symbol",
+            "plan_delete_symbol",
+            "plan_save_electric_part",
+            "plan_delete_electric_part",
         ] {
             assert!(tool_allowed(&windows, true, name));
             assert!(tool_allowed(&android, true, name));
