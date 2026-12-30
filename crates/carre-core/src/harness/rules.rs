@@ -52,11 +52,19 @@ pub fn next_id_after<'a>(
 /// `<线束号>.C03` / 手写的 `CN1` —— 统一取尾部连续数字，避免删改后跟现存编号
 /// 撞号。线束号本身可重复，接插件仍由内置唯一 id 区分（与编号显示无关）。
 pub fn connector_code(harness_code: &str, existing: &[Connector]) -> String {
+    let base = harness_code.trim();
+    let base = if base.is_empty() { "HX" } else { base };
     let mut max = 0u32;
     for connector in existing {
-        let digits: String = connector
-            .code
-            .trim()
+        let code = connector.code.trim();
+        // 新格式是 `<线束代号><两位序号>`：线束代号本身常以数字结尾（如 HX-0101），
+        // 序号必须从「去掉线束代号后的尾部」取，否则会把线束号里的 0101 当成序号。
+        let suffix = code
+            .get(..base.len())
+            .filter(|prefix| prefix.eq_ignore_ascii_case(base))
+            .map(|_| &code[base.len()..])
+            .unwrap_or(code);
+        let digits: String = suffix
             .chars()
             .rev()
             .take_while(|c| c.is_ascii_digit())
@@ -68,8 +76,6 @@ pub fn connector_code(harness_code: &str, existing: &[Connector]) -> String {
             max = max.max(number);
         }
     }
-    let base = harness_code.trim();
-    let base = if base.is_empty() { "HX" } else { base };
     format!("{base}{:02}", max + 1)
 }
 

@@ -94,14 +94,29 @@ impl Harness {
     /// 当前内容的稳定指纹（FNV-1a 64 位）：给 MCP 变更计划判断「预览后数据有没有被改过」，
     /// 也用于撤销前确认当前状态正是某次变更写完后的样子。包含 meta + 孔位 + 导线。
     pub fn content_fingerprint(&self) -> String {
-        let value = content_value(&self.current_version());
-        let bytes = serde_json::to_vec(&value).unwrap_or_default();
-        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-        for byte in bytes {
-            hash ^= u64::from(byte);
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-        format!("{hash:016x}")
+        fingerprint_version(&self.current_version())
+    }
+
+    /// 用内存中的孔位 / 导线计算指纹，口径与 [`Self::content_fingerprint`] 完全一致。
+    ///
+    /// MCP 的受控写入要在「不落盘」的预览阶段算写入后的指纹：把改完的 meta + 孔位 +
+    /// 导线交给这里，提交时再和磁盘重读后的指纹比对。
+    pub fn fingerprint_with(&self, pins: &[PinSet], wires: &[Wire]) -> String {
+        let mut meta = self.clone();
+        meta.path = None;
+        let pins: Vec<PinSet> = pins
+            .iter()
+            .filter(|set| !set.configs.is_empty())
+            .cloned()
+            .collect();
+        let version = HarnessVersion {
+            stamp: String::new(),
+            at: String::new(),
+            meta,
+            pins,
+            wires: wires.to_vec(),
+        };
+        fingerprint_version(&version)
     }
 
     /// 当前磁盘状态（不落盘，只读出来做快照或对比）。
@@ -342,6 +357,17 @@ impl Harness {
         }
         Ok(())
     }
+}
+
+fn fingerprint_version(version: &HarnessVersion) -> String {
+    let value = content_value(version);
+    let bytes = serde_json::to_vec(&value).unwrap_or_default();
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in bytes {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{hash:016x}")
 }
 
 /// 快照落盘文件的内容：`内容` 就是整束数据本体，和界面/时间无关的字段放在外面。

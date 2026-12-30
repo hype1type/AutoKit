@@ -147,7 +147,7 @@ fn pin_counts(pins: &[Pin]) -> Value {
     })
 }
 
-fn connector_json(connector: &Connector, pins: &[Pin]) -> Value {
+pub(crate) fn connector_json(connector: &Connector, pins: &[Pin]) -> Value {
     json!({
         "id": connector.id,
         "code": connector.code,
@@ -193,7 +193,7 @@ fn list_connectors(args: &Value) -> Result<Value, ServiceError> {
     }))
 }
 
-fn pin_json(connector: &Connector, pin: &Pin) -> Value {
+pub(crate) fn pin_json(connector: &Connector, pin: &Pin) -> Value {
     json!({
         "connectorId": connector.id,
         "connectorCode": connector.code,
@@ -255,7 +255,7 @@ fn list_pins(args: &Value) -> Result<Value, ServiceError> {
     Ok(page)
 }
 
-fn wire_json(wire: &Wire) -> Value {
+pub(crate) fn wire_json(wire: &Wire) -> Value {
     json!({
         "id": wire.id,
         "code": wire.no,
@@ -756,9 +756,18 @@ pub(crate) fn checks_json(harness: &Harness, tables: &HarnessTables, devices: &[
 /// 给 MCP 变更计划做写入前/写入后对比。
 pub(crate) fn checks_for(project_id: &str, harness: &Harness) -> Value {
     let tables = harness.load_tables();
+    checks_for_tables(project_id, harness, &tables)
+}
+
+/// 用内存中的孔位 / 导线执行完整校验（MCP 预览阶段不落盘时用）。
+pub(crate) fn checks_for_tables(
+    project_id: &str,
+    harness: &Harness,
+    tables: &HarnessTables,
+) -> Value {
     let devices = load_devices(project_id);
     let power = load_power(project_id);
-    checks_json(harness, &tables, &devices, &power)
+    checks_json(harness, tables, &devices, &power)
 }
 
 fn get_harness_overview(args: &Value) -> Result<Value, ServiceError> {

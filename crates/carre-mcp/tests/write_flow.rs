@@ -75,7 +75,7 @@ fn write_flow_requires_opt_in_and_supports_plan_apply_undo() {
     let info = service.server_info();
     assert_eq!(info["readOnly"], false);
     assert_eq!(info["writeEnabled"], true);
-    assert_eq!(info["toolCount"], 40);
+    assert_eq!(info["toolCount"], 46);
     let listed = handle_message(
         &service,
         &json!({ "jsonrpc": "2.0", "id": 99, "method": "tools/list" }),
@@ -108,7 +108,7 @@ fn write_flow_requires_opt_in_and_supports_plan_apply_undo() {
         .unwrap_err()
         .contains("CAPABILITY_UNAVAILABLE"));
     carre_core::license::save("WLD1661267808").unwrap();
-    assert_eq!(service.server_info()["toolCount"], 40);
+    assert_eq!(service.server_info()["toolCount"], 46);
 
     // 1) 修改线束信息：预览不落盘，提交后生效，重复提交幂等，撤销恢复
     let plan = tool(&service, "plan_update_harness", json!({

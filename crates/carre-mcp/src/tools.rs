@@ -134,6 +134,55 @@ fn optional_text(desc: &str) -> Value {
     })
 }
 
+/// 在已有 properties 对象上追加字段（写工具共享孔位 / 导线字段，不重复抄 schema）。
+fn with_props(base: Value, extra: Value) -> Value {
+    let mut map = match base {
+        Value::Object(map) => map,
+        other => return other,
+    };
+    if let Value::Object(extra) = extra {
+        for (key, value) in extra {
+            map.entry(key).or_insert(value);
+        }
+    }
+    Value::Object(map)
+}
+
+fn pin_patch_props() -> Value {
+    json!({
+        "state": { "type": "string", "enum": ["已用", "空置", "预留"], "description": "可选：孔状态" },
+        "signal": optional_text("可选：信号名（如 KL30 / CAN_H）；null 清空"),
+        "code": optional_text("可选：规范代号；null 清空"),
+        "desc": optional_text("可选：功能描述；修改后描述来源记为「手动」，null 清空"),
+        "kind": optional_text("可选：孔类型（如 电源 / 接地 / 信号）；null 清空"),
+        "dir": optional_text("可选：方向；null 清空"),
+        "currentMa": { "type": ["integer", "null"], "minimum": 0, "maximum": 4294967295u64, "description": "可选：额定电流（mA）；null 清空" },
+        "wireMm2": { "type": ["number", "null"], "minimum": 0, "maximum": 1000, "description": "可选：线径要求（mm²，0.35 这类小数）；null 清空" },
+        "terminalSeries": optional_text("可选：端子系列（2.8 / 4.8 / 6.3）；null 清空"),
+        "fuse": optional_text("可选：供电保险丝 id（如 f-0001）；状态为已用时校验存在性；null 清空"),
+        "fuseTerminal": { "type": ["string", "null"], "enum": ["IN", "OUT", "", null], "description": "可选：保险丝虚拟端子 IN / OUT；null 清空" },
+        "ground": optional_text("可选：接地点 id（如 gp-0001）；状态为已用时校验存在性；null 清空"),
+        "deviceId": optional_text("可选：绑定的器件 id；null 清空"),
+        "devicePort": optional_text("可选：器件功能端口 id；null 清空"),
+        "remark": optional_text("可选：备注；null 清空"),
+    })
+}
+
+fn with_pin_patch(base: Value) -> Value {
+    with_props(base, pin_patch_props())
+}
+
+fn wire_endpoint_props() -> Value {
+    json!({
+        "fromConnectorId": optional_text("可选：起点接插件 id；null 清空"),
+        "fromPin": optional_text("可选：起点孔号；null 清空"),
+        "fromNode": optional_text("可选：起点节点/外部端点；null 清空"),
+        "toConnectorId": optional_text("可选：终点接插件 id；null 清空"),
+        "toPin": optional_text("可选：终点孔号；null 清空"),
+        "toNode": optional_text("可选：终点节点/外部端点；null 清空"),
+    })
+}
+
 
 pub fn all_tools() -> Vec<ToolDef> {
     vec![
@@ -591,6 +640,130 @@ pub fn all_tools() -> Vec<ToolDef> {
             ),
         },
         ToolDef {
+            name: "plan_create_connector",
+            label: "预演新增接插件",
+            group: "write",
+            description: "预演新增一个接插件并按孔数初始化孔位表（标准配置、1..N 号空置孔）；code 留空自动生成，返回 change plan。",
+            schema: obj(
+                &["projectId", "harnessId", "name", "cavities"],
+                json!({
+                    "projectId": project_id(),
+                    "harnessId": harness_id(),
+                    "name": s("接插件名称（如 蓄电池插头）"),
+                    "code": s("可选：接插件编号（如 HX-010101）；留空按线束代号自动生成两位序号"),
+                    "model": s("可选：护套型号/件号；空 = 未绑定型号"),
+                    "role": { "type": "string", "enum": ["", "插头", "插座", "无线"], "description": "公母/角色；空 = 未填" },
+                    "cavities": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "孔数（1..1000），会据此生成孔位表" },
+                    "deviceId": s("可选：所属器件 id（先用 list_devices 查）；空 = 对接件/悬空端"),
+                    "remark": s("可选：备注"),
+                    "sheets": { "type": "array", "items": { "type": "string" }, "description": "可选：所在图页，格式「图号/页次」" },
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_update_connector",
+            label: "预演修改接插件",
+            group: "write",
+            description: "预演修改接插件字段（编号 / 名称 / 型号 / 角色 / 孔数 / 所属器件 / 备注 / 图页）。改孔数会同步扩缩孔位表；缩孔若裁到有内容或导线引用的孔会被拒绝。",
+            schema: obj(
+                &["projectId", "harnessId", "connectorId"],
+                json!({
+                    "projectId": project_id(),
+                    "harnessId": harness_id(),
+                    "connectorId": s("接插件 id（如 c-0001，先用 list_connectors 查）"),
+                    "code": optional_text("可选：新的接插件编号（不能为空）"),
+                    "name": optional_text("可选：新的名称；null 清空"),
+                    "model": optional_text("可选：新的护套型号；null 清空"),
+                    "role": { "type": ["string", "null"], "enum": ["", "插头", "插座", "无线", null], "description": "可选：角色；空或 null 清空" },
+                    "cavities": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "可选：新的孔数；会同步扩缩孔位表" },
+                    "deviceId": optional_text("可选：所属器件 id；null 清空"),
+                    "remark": optional_text("可选：备注；null 清空"),
+                    "sheets": { "type": ["array", "null"], "items": { "type": "string" }, "description": "可选：整份图页列表；null 或 [] 清空" },
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_add_pin",
+            label: "预演新增孔位",
+            group: "write",
+            description: "预演在接插件已有孔数范围内新增一个孔位并填写字段；若该接插件还没有孔位表会先按孔数初始化整表。孔号必须等于 1..cavities，已存在请改用 plan_update_pin。",
+            schema: obj(
+                &["projectId", "harnessId", "connectorId", "pin"],
+                with_pin_patch(json!({
+                    "projectId": project_id(),
+                    "harnessId": harness_id(),
+                    "connectorId": s("接插件 id（先用 list_connectors 查）"),
+                    "pin": s("孔号（1..cavities 的整数，如 \"1\"）"),
+                    "note": change_note(),
+                }))
+            ),
+        },
+        ToolDef {
+            name: "plan_update_pin",
+            label: "预演修改孔位",
+            group: "write",
+            description: "预演修改接插件某个孔位的字段（只改传入字段）；状态仅限 已用 / 空置 / 预留，保险丝/接地/器件端口引用会校验。",
+            schema: obj(
+                &["projectId", "harnessId", "connectorId", "pin"],
+                with_pin_patch(json!({
+                    "projectId": project_id(),
+                    "harnessId": harness_id(),
+                    "connectorId": s("接插件 id（先用 list_connectors 查）"),
+                    "pin": s("孔号（如 \"1\"，先用 list_pins 查）"),
+                    "note": change_note(),
+                }))
+            ),
+        },
+        ToolDef {
+            name: "plan_create_wire",
+            label: "预演新增导线",
+            group: "write",
+            description: "预演新增一根导线（wireNo 留空自动生成 W0001 形式线号）。端点支持接插件孔（fromConnectorId+fromPin）或节点/外部端点（fromNode：并接点 id、gnd:搭铁点id、port:器件id:端口id、fuse:保险丝id:IN/OUT），一个端点只能一种落点。",
+            schema: obj(
+                &["projectId", "harnessId"],
+                with_props(json!({
+                        "projectId": project_id(),
+                        "harnessId": harness_id(),
+                        "wireNo": s("可选：线号；留空自动生成"),
+                        "wireMm2": { "type": ["number", "null"], "minimum": 0, "maximum": 1000, "description": "可选：线径（mm²，0.35 这类小数；null = 未填）" },
+                        "color": optional_text("可选：主色代号"),
+                        "color2": optional_text("可选：条色代号"),
+                        "lengthMm": nullable_len(),
+                        "lengthSource": length_src(),
+                        "group": optional_text("可选：线组"),
+                        "segments": { "type": ["array", "null"], "items": { "type": "string" }, "description": "可选：经过的分支段 id 列表（需存在于当前线束走向树）" },
+                        "remark": optional_text("可选：备注"),
+                        "note": change_note(),
+                    }), wire_endpoint_props())
+            ),
+        },
+        ToolDef {
+            name: "plan_update_wire",
+            label: "预演修改导线",
+            group: "write",
+            description: "预演修改导线字段（只改传入字段）。改端点时一个端点仍只能一种落点：从接插件孔改成节点时，把接插件字段传 null 清空；清空长度可用 lengthMm:null（lengthSource 会一并清空）。",
+            schema: obj(
+                &["projectId", "harnessId", "wireId"],
+                with_props(json!({
+                        "projectId": project_id(),
+                        "harnessId": harness_id(),
+                        "wireId": s("导线 id（如 w-0001，先用 list_wires 查）"),
+                        "wireNo": optional_text("可选：新的线号（不能为空）"),
+                        "wireMm2": { "type": ["number", "null"], "minimum": 0, "maximum": 1000, "description": "可选：线径（mm²）；null 清空" },
+                        "color": optional_text("可选：主色代号；null 清空"),
+                        "color2": optional_text("可选：条色代号；null 清空"),
+                        "lengthMm": nullable_len(),
+                        "lengthSource": length_src(),
+                        "group": optional_text("可选：线组；null 清空"),
+                        "segments": { "type": ["array", "null"], "items": { "type": "string" }, "description": "可选：整份经过分支段 id 列表；null 或 [] 清空" },
+                        "remark": optional_text("可选：备注；null 清空"),
+                        "note": change_note(),
+                    }), wire_endpoint_props())
+            ),
+        },
+        ToolDef {
             name: "apply_change_plan",
             label: "提交变更计划",
             group: "write",
@@ -690,12 +863,24 @@ mod tests {
         assert_eq!(off.len(), 32);
         assert!(!tool_allowed(&windows, false, "apply_change_plan"));
         let on = visible_tools(&windows, true);
-        assert_eq!(on.len(), 40);
+        assert_eq!(on.len(), 46);
         assert!(tool_allowed(&windows, true, "apply_change_plan"));
         assert!(tool_allowed(&windows, true, "plan_update_tree_segment"));
-        assert_eq!(all_tools().len(), 40);
+        assert_eq!(all_tools().len(), 46);
         let android = PlatformCapabilities::for_platform(PlatformKind::Android);
         assert_eq!(visible_tools(&android, false).len(), 26);
-        assert_eq!(visible_tools(&android, true).len(), 34);
+        assert_eq!(visible_tools(&android, true).len(), 40);
+        for name in [
+            "plan_create_connector",
+            "plan_update_connector",
+            "plan_add_pin",
+            "plan_update_pin",
+            "plan_create_wire",
+            "plan_update_wire",
+        ] {
+            assert!(tool_allowed(&windows, true, name));
+            assert!(tool_allowed(&android, true, name));
+            assert!(!tool_allowed(&windows, false, name));
+        }
     }
 }

@@ -150,6 +150,13 @@ impl Service {
     }
 
     pub fn call_tool(&self, name: &str, args: &Value) -> Result<Value, ServiceError> {
+        let started = std::time::Instant::now();
+        let result = self.dispatch_tool(name, args);
+        crate::mcp_log::record_call(name, args, &result, started.elapsed().as_millis());
+        result
+    }
+
+    fn dispatch_tool(&self, name: &str, args: &Value) -> Result<Value, ServiceError> {
         let writes_enabled = self.writes_enabled();
         if !tools::tool_allowed(&self.caps, writes_enabled, name) {
             let known = tools::all_tools().iter().any(|tool| tool.name == name);

@@ -2,13 +2,13 @@
 
 AutoKit 作为 **MCP Server**：默认只读，外部 AI 客户端可以查询线束、导线、器件、电源分配与接地、
 节点、标准件编号解析/标准件与电器库/标准符号库/代号册与 Windows 专属数据模板/数据页。用户可以在「设置 → MCP 接入」
-手动开启**受控写入（第一批）**：先预览变更计划、再提交，并支持变更集撤销；不提供 SQL 或脚本执行。
+手动开启**受控写入（第一、二批）**：先预览变更计划、再提交，并支持变更集撤销；不提供 SQL 或脚本执行。
 
 ## 架构
 
 | 层 | 位置 | 职责 |
 |---|---|---|
-| 共享 MCP 服务 | `crates/carre-mcp/` | 工具清单与 schema、平台过滤、只读查询 DTO、受控写入计划/变更集、JSON-RPC 分发、stdio 与 HTTP |
+| 共享 MCP 服务 | `crates/carre-mcp/` | 工具清单与 schema、平台过滤、只读查询 DTO、受控写入计划/变更集、MCP 调用日志、JSON-RPC 分发、stdio 与 HTTP |
 | 领域读取 | `crates/carre-core/` | 既有 `harness` / `catalog` / `electric` / `terminal` / `harness_code` / `connector_code` / `page` / `template` 读取接口 |
 | Windows 入口 | `autokit-mcp`（`crates/carre-mcp/src/bin/autokit-mcp.rs`） | 独立 stdio 进程；由 MCP 客户端直接拉起；也可在应用内开启局域网 HTTP 服务 |
 | Android 入口 | `crates/carre-tauri/src/commands/mcp.rs` | 应用内 `0.0.0.0:<随机端口>` HTTP（Streamable HTTP 的 JSON 响应子集），同时提供本机与局域网地址 |
@@ -82,9 +82,9 @@ core 类型多数没有 `Serialize`，由 `carre-mcp` 手工映射成稳定的 c
 - 服务只在本应用进程内有效，退出应用后停止，下次启动默认关闭。桌面端仍默认推荐 stdio 方式，
   局域网 HTTP 为可选能力；Android 设置页同时展示本机地址、局域网地址和可复制的 HTTP 客户端配置。
 
-## 受控写入（第一批）
+## 受控写入（第一批 + 第二批）
 
-开启写入后新增 8 个工具（`write` 分组）：
+开启写入后新增 14 个工具（`write` 分组）：
 
 | 工具 | 作用 |
 |---|---|
@@ -93,16 +93,37 @@ core 类型多数没有 `Serialize`，由 `carre-mcp` 手工映射成稳定的 c
 | `plan_add_tree_node` | 在指定父节点下新增分支点 / 过孔 / 固定点，并原子新增父分支段（需要已有父节点；空走向树需先在界面铺一版结构） |
 | `plan_update_tree_node` | 修改节点名称 / 备注 |
 | `plan_update_tree_segment` | 修改分支段长度、长度来源、方向、包扎方式（不自动改写已有导线长度；界面会提示按走向计算的导线过期） |
+| `plan_create_connector` | 新增接插件并按孔数初始化孔位表（标准配置、1..N 号空置孔）；`code` 留空按线束代号生成两位序号，编号查重；校验器件、图页格式 |
+| `plan_update_connector` | 修改接插件编号 / 名称 / 型号 / 角色 / 孔数 / 所属器件 / 备注 / 图页；改孔数同步扩缩孔位表，缩孔裁到有内容或导线引用的孔时拒绝 |
+| `plan_add_pin` | 在已有孔数范围内新增孔位并填字段；接插件还没有孔位表时先按孔数初始化整表；孔号必须在 `1..cavities` 且该孔尚不存在 |
+| `plan_update_pin` | 修改孔位字段（状态仅限 已用 / 空置 / 预留）；线径按 mm² 转内部百分之一存储，描述改动记为「手动」，校验保险丝 / 接地 / 器件端口引用 |
+| `plan_create_wire` | 新增导线（线号留空自动生成 `W0001`）；端点支持接插件孔或节点 / 外部端点（并接点、`gnd:` 搭铁、`port:` 器件端口、`fuse:` 保险丝端子）；自动补 `w-xxxx` id |
+| `plan_update_wire` | 修改导线字段；端点仍遵循单落点约束（接插件孔切到节点时需把接插件字段传 `null` 清空）；线径、长度、长度来源、经过分支段、线号、颜色、线组、备注均可改 |
 | `apply_change_plan` | 提交计划：锁内重读、比对内容指纹防过期、重新校验、保存并记录变更集 |
-| `list_change_sets` | 列出最近 MCP 变更记录（可按项目/线束筛选） |
-| `undo_change_set` | 撤销变更集：校验当前数据仍是写入后状态，冲突时拒绝覆盖 |
+| `list_change_sets` | 列出最近 MCP 变更记录（可按项目/线束筛选），含提交时的 `result` 修改结果与 `diff` 差异 |
+| `undo_change_set` | 撤销变更集：校验当前数据仍是写入后状态，冲突时拒绝覆盖（需按变更栈从新到旧撤销） |
 
-`plan_*` 只返回内存计划（10 分钟过期），包含 `diff`、校验结果、导线统计/完成度/BOM 影响；
-有阻塞错误时返回 `VALIDATION_FAILED`，不生成可提交计划。提交成功后复用整束历史快照，
-撤销会恢复到写入前版本。变更记录持久化在 `<数据根>/carre/config/mcp/changes.json`（最多保留 200 条）。
+`plan_*` 只返回内存计划（10 分钟过期），包含 `diff`、校验结果、导线统计/完成度/BOM 影响，预览阶段不落盘；
+有阻塞错误时返回 `VALIDATION_FAILED`，不生成可提交计划。第二批写入在内存中同时改 `meta + 孔位 + 导线`，
+预览与提交使用同一套内容指纹（`Harness::fingerprint_with`），提交通过 `save` / `save_pins` / `save_wires`
+分别落盘后再以磁盘重读指纹登记变更集。校验口径与界面保存一致：只拦本次新增问题（导线端点 / 线号 / 长度来源、
+保险丝与接地点引用、器件端口绑定、孔位裁切、图页格式、经过分支段存在性），既有历史问题保留为 warnings / impact。
+提交成功后复用整束历史快照，撤销会整束恢复 meta、孔位与导线；同一线束有后续变更时，跨变更撤销会被 `UNDO_CONFLICT` 拒绝。
+变更记录持久化在 `<数据根>/carre/config/mcp/changes.json`（最多保留 200 条；`result` / `diff` 字段对旧记录可缺省）。
 Windows 独立进程直接通过 `carre-core` 的 SQLite 事务写入；若 AutoKit 界面同时打开，
 写入完成后需刷新界面。同一数据根建议只运行一个执行写入的 MCP 进程（计划缓存和变更记录按进程写入）。
 开关与变更记录位于 `carre/config/`，会随整库备份一起保留；它们是本机配置，不参与双端同步。
+
+### MCP 调用日志
+
+- 每次 MCP 工具调用（只读 / 写入 / `plan_*` / 失败调用）都会写入应用日志
+  `<数据根>/carre/logs/app-YYYY-MM-DD.log`，与设置页「最近日志」读取的是同一目录。
+- 行格式：`[HH:MM:SS.mmm] INFO  [MCP] tool=<工具名> ok=true project=<项目> harness=<线束> durationMs=<耗时> args=<参数摘要> outcome=<结果摘要>`；
+  失败调用为 `WARN` 且 `ok=false outcome=errorCode=... message=...`。
+- 写入类调用的 `outcome` 包含 `status` / `planId` / `changeSetId` / `summary` / `result` / `diff`（影响只记 `impactCounts`），
+  提交后可以直接在日志里核对修改结果；`list_change_sets` 也会返回同样的 `result` 与 `diff`。
+- `args` / `outcome` 会做单行化、长度截断；`token` / `secret` / `password` / `authorization` / `apiKey` 等字段一律打码为 `***`，不写入访问令牌。
+- 日志写入失败不影响工具返回。
 
 ## 工具清单
 
@@ -114,7 +135,7 @@ Windows 独立进程直接通过 `carre-core` 的 SQLite 事务写入；若 Auto
 | 节点与走向 | `list_nodes`、`get_node_detail` |
 | 标准件、电器库、符号库与代号册 | `search_standard_parts`、`lookup_standard_part`（标准件编号查询）、`search_electric_parts`、`list_symbols`、`get_symbol`、`list_code_books`、`get_code_book` |
 | 工具模板与数据页（Windows） | `list_templates`、`get_template`、`list_pages`、`get_page`、`list_page_entries`、`get_page_entry` |
-| 受控写入（默认关闭） | `plan_create_harness`、`plan_update_harness`、`plan_add_tree_node`、`plan_update_tree_node`、`plan_update_tree_segment`、`apply_change_plan`、`list_change_sets`、`undo_change_set` |
+| 受控写入（默认关闭） | `plan_create_harness`、`plan_update_harness`、`plan_add_tree_node`、`plan_update_tree_node`、`plan_update_tree_segment`、`plan_create_connector`、`plan_update_connector`、`plan_add_pin`、`plan_update_pin`、`plan_create_wire`、`plan_update_wire`、`apply_change_plan`、`list_change_sets`、`undo_change_set` |
 
 列表类工具支持 `limit`（默认 100，最大 500）与 `offset`，返回 `{ total, offset, limit, hasMore, nextOffset, items }`。
 
@@ -130,7 +151,7 @@ Windows 独立进程直接通过 `carre-core` 的 SQLite 事务写入；若 Auto
 - **导线查询**：`list_wires` 支持 `keyword`（线号/线色/备注/接插件编号名称/端点信号/节点/外部端点）、`connectorId`（id 或编号）、`nodeId`、`signal`、`color`、`lengthSource`；
   `get_wire_detail` 按 `wireId` 或 `wireNo` 返回单根导线、起终点解析（接插件与孔位信号/器件绑定、并接点/走向节点、搭铁/保险丝/器件端口外部端点）与经过分支段。
 业务错误通过 MCP 工具结果 `isError: true` + `structuredContent.error: { code, message }` 返回；
-错误码包括 `INVALID_ARGS`、`NOT_FOUND`、`CAPABILITY_UNAVAILABLE`、`DATA_NOT_READY`、`TOOL_NOT_FOUND`、`INTERNAL_ERROR`。
+错误码包括 `INVALID_ARGS`、`NOT_FOUND`、`CAPABILITY_UNAVAILABLE`、`DATA_NOT_READY`、`TOOL_NOT_FOUND`、`VALIDATION_FAILED`、`STALE_PLAN`、`PLAN_EXPIRED`、`UNDO_CONFLICT`、`UNDO_UNAVAILABLE`、`ALREADY_UNDONE`、`INTERNAL_ERROR`。
 
 ## 资源
 
@@ -140,8 +161,8 @@ Windows 独立进程直接通过 `carre-core` 的 SQLite 事务写入；若 Auto
 
 ## 暂未开放
 
-- 接插件 / 孔位 / 导线 / 器件 / 电源 / 工艺附件的写入工具；
-- 删除线束、移动节点等影响面较大的结构操作，以及批量修改；
+- 器件 / 电源（保险丝、接地点、配电盒）/ 工艺附件 / 图纸属性的写入工具；
+- 删除线束、删除接插件 / 孔位 / 导线、移动节点等影响面较大的结构操作，以及批量修改、组合多步计划；
 - Windows 写入统一经由运行中的 AutoKit 主进程执行（当前独立进程直接写 SQLite，界面需刷新）；
 - 项目级权限范围限制与 Windows / Android 独立工具组配置；
 - CATIA / COM / Python / 打印等桌面集成工具组；

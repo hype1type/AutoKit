@@ -11,6 +11,7 @@ pub mod args;
 pub mod harness_tools;
 pub mod http;
 pub mod library_tools;
+pub mod mcp_log;
 pub mod page_tools;
 pub mod power_tools;
 pub mod protocol;
