@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use carre_core::catalog::{Catalog, CatalogEntry};
 use carre_core::constants::PARSED_FIELDS;
-use carre_core::connector_library::{ConnectorLibrary, PartKind};
+use carre_core::connector_library::{validate_part, ConnectorLibrary, ConnectorPart, PartKind, PartSpec};
 use carre_core::symbol_library::{SymbolLibrary, SymbolRecord};
 use carre_core::symbol_library_builtins;
 use serde_json::{json, Map, Value};
@@ -150,28 +150,53 @@ fn search_connector_parts(args: &Value) -> Result<Value, ServiceError> {
     let hits: Vec<_> = connector_library
         .search(&query)
         .into_iter()
-        .filter(|part| kind.map(|wanted| part.kind == wanted).unwrap_or(true))
+        .filter(|part| kind.map(|wanted| part.kind() == wanted).unwrap_or(true))
         .collect();
-    let page = paginate(hits, offset(args)?, limit(args)?, |part| {
-        json!({
-            "code": part.code,
-            "name": part.name,
-            "kind": part.kind.as_str(),
-            "group": part.group,
-            "series": part.series,
-            "cavities": part.cavities,
-            "gender": part.gender,
-            "wireMin": part.wire_lo,
-            "wireMax": part.wire_hi,
-            "wireMinMm2": part.wire_lo.map(|w| w as f64 / 100.0),
-            "wireMaxMm2": part.wire_hi.map(|w| w as f64 / 100.0),
-            "ratedCurrentMa": part.rated_current_ma,
-            "sealing": part.sealing,
-            "fits": part.fits,
-            "remark": part.remark,
-        })
-    });
+    let page = paginate(hits, offset(args)?, limit(args)?, |part| part_json(part));
     Ok(page)
+}
+
+/// 接插件物料的 MCP 输出：公共字段 + 当前类别专属的 `spec`。
+///
+/// 不再把孔数 / 线径 / 额定电流等全部平铺给所有类别，避免 AI 把护套字段填到端子里。
+/// 老数据如果缺当前类别必填字段，在 `issues` 里说明，方便先补录再选型。
+fn part_json(part: &ConnectorPart) -> Value {
+    let spec = match &part.spec {
+        PartSpec::Sheath(spec) => json!({
+            "cavities": spec.cavities,
+            "gender": spec.gender,
+            "sealing": spec.sealing,
+        }),
+        PartSpec::Terminal(spec) => json!({
+            "gender": spec.gender,
+            "wireMin": spec.wire_lo,
+            "wireMax": spec.wire_hi,
+            "wireMinMm2": spec.wire_lo.map(|w| w as f64 / 100.0),
+            "wireMaxMm2": spec.wire_hi.map(|w| w as f64 / 100.0),
+            "ratedCurrentMa": spec.rated_current_ma,
+            "fits": spec.fits,
+        }),
+        PartSpec::Seal(spec) => json!({
+            "wireMin": spec.wire_lo,
+            "wireMax": spec.wire_hi,
+            "wireMinMm2": spec.wire_lo.map(|w| w as f64 / 100.0),
+            "wireMaxMm2": spec.wire_hi.map(|w| w as f64 / 100.0),
+            "fits": spec.fits,
+        }),
+        PartSpec::Plug(spec) => json!({ "fits": spec.fits }),
+        PartSpec::Other => json!({}),
+    };
+    let issues: Vec<String> = validate_part(part).err().into_iter().collect();
+    json!({
+        "code": part.code,
+        "name": part.name,
+        "kind": part.kind().as_str(),
+        "group": part.group,
+        "series": part.series,
+        "spec": spec,
+        "remark": part.remark,
+        "issues": issues,
+    })
 }
 
 /// 内置符号与自定义符号合并后的统一视图（自定义同 id 覆盖内置，与前端 `mergeSymbols` 一致）。

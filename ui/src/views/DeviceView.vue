@@ -29,6 +29,7 @@ import DeviceList from '../components/devices/DeviceList.vue'
 import DeviceOverviewPanel from '../components/devices/DeviceOverviewPanel.vue'
 import DevicePinsPanel from '../components/devices/DevicePinsPanel.vue'
 import DeviceUsagePanel from '../components/devices/DeviceUsagePanel.vue'
+import { mcpEventMatchesProject, useMcpRefresh } from '../composables/useMcpRefresh'
 import { useAppStore } from '../stores/app'
 import { deviceStatusOf, deviceToDraft, emptyDevice } from '../ui/deviceList'
 import { nextDeviceTag } from '../ui/deviceFunctional'
@@ -349,6 +350,21 @@ const leaveGuard = async (): Promise<boolean> => {
   if (!dirty.value) return true
   return confirmAction('当前器件有未保存的改动，离开就丢了。继续吗？', { danger: true })
 }
+
+useMcpRefresh(async (event) => {
+  if (event.scope === 'symbol') {
+    await loadSymbols()
+    return
+  }
+  if (event.scope !== 'device' || !mcpEventMatchesProject(event, app.projectId)) return
+  if (busy.value) return
+  if (dirty.value || isNew.value) {
+    toastOk('MCP 已修改器件；当前有未保存内容，草稿已保留')
+    return
+  }
+  await refreshFromServer(activeId.value)
+  toastOk('MCP 已修改器件，已刷新')
+})
 
 onMounted(async () => {
   setLeaveGuard(leaveGuard)

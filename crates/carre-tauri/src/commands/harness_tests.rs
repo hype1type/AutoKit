@@ -691,31 +691,33 @@ fn restore_wires_goes_back_to_snapshot() {
 /// BOM 要用的 `ConnectorLibrary` 是**传进去**的（不走 AppState），所以这里直接造一份，
 /// 不碰 `carre/data/connector_library.json` —— 用例不该改用户的库。
 fn test_library() -> ConnectorLibrary {
-    use carre_core::connector_library::{ConnectorPart, PartKind};
+    use carre_core::connector_library::{
+        ConnectorPart, PartFields, PartKind,
+    };
 
     let mut connector_library = ConnectorLibrary::empty();
 
-    let mut sheath = ConnectorPart::new("DJ7021-6.3-21", PartKind::Sheath);
-    sheath.series = "6.3".to_string();
-    sheath.cavities = Some(2);
-    sheath.sealing = "IP67".to_string();
-    connector_library.upsert(sheath);
-
-    let mut terminal = ConnectorPart::new("DJ621-6.3B", PartKind::Terminal);
-    terminal.series = "6.3".to_string();
-    terminal.wire_lo = Some(100);
-    terminal.wire_hi = Some(150);
-    connector_library.upsert(terminal);
-
-    let mut seal = ConnectorPart::new("SEAL-L", PartKind::Seal);
-    seal.series = "6.3".to_string();
-    seal.wire_lo = Some(100);
-    seal.wire_hi = Some(150);
-    connector_library.upsert(seal);
-
-    let mut plug = ConnectorPart::new("PLUG-6.3", PartKind::Plug);
-    plug.series = "6.3".to_string();
-    connector_library.upsert(plug);
+    let make = |code: &str, kind: PartKind, cavities, wire_lo, wire_hi, sealing: &str| {
+        ConnectorPart::from_fields(PartFields {
+            code: code.to_string(),
+            name: String::new(),
+            kind,
+            group: "DG".to_string(),
+            series: "6.3".to_string(),
+            cavities,
+            gender: String::new(),
+            wire_lo,
+            wire_hi,
+            rated_current_ma: None,
+            sealing: sealing.to_string(),
+            fits: Vec::new(),
+            remark: String::new(),
+        })
+    };
+    connector_library.upsert(make("DJ7021-6.3-21", PartKind::Sheath, Some(2), None, None, "IP67"));
+    connector_library.upsert(make("DJ621-6.3B", PartKind::Terminal, None, Some(100), Some(150), ""));
+    connector_library.upsert(make("SEAL-L", PartKind::Seal, None, Some(100), Some(150), ""));
+    connector_library.upsert(make("PLUG-6.3", PartKind::Plug, None, None, None, ""));
 
     connector_library
 }

@@ -274,9 +274,9 @@ fn audit_references_order_identity_and_delete_warnings() {
     apply(&service, &plan).unwrap();
     let plan = tool(
         &service,
-        "plan_save_connector_part",
+        "plan_save_housing",
         json!({
-            "code": "DJ-TEST-01", "kind": "护套", "group": "DJ", "name": "测试护套", "cavities": 2
+            "code": "DJ-TEST-01", "group": "DJ", "name": "测试护套", "series": "6.3", "cavities": 2
         }),
     )
     .unwrap();

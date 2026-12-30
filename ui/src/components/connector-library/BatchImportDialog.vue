@@ -114,11 +114,11 @@ async function commit(): Promise<void> {
   }
 }
 
-/** 状态标签的颜色：新增绿、覆盖黄、认不出红，其余灰。 */
+/** 状态标签的颜色：新增绿、覆盖黄、未识别 / 无效红，其余灰。 */
 function tagType(status: string): 'success' | 'warning' | 'danger' | 'info' {
   if (status === '新增') return 'success'
   if (status === '覆盖') return 'warning'
-  if (status === '未识别') return 'danger'
+  if (status === '未识别' || status === '无效') return 'danger'
   return 'info'
 }
 </script>
@@ -135,7 +135,7 @@ function tagType(status: string): 'success' | 'warning' | 'danger' | 'info' {
       <div class="hint">
         一行一个件号（从 Excel 粘过来也行，只认第一列）。只解析 DJ 接插件：
         护套读得出孔数 / 系列 / 公母，端子读得出系列 / 公母 / 线径；
-        认不出的行会列出来但不入库 —— 这类件（扎带 / 熔断器盒 …）先手填。
+        认不出的行或缺少当前类别必填项的行（如护套没孔数、端子没线径下限）会列出来但不入库。
       </div>
 
       <div class="group-line">

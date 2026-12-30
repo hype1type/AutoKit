@@ -2540,6 +2540,10 @@ fn apply_change_plan(args: &Value, state: &mut WriteState) -> Result<Value, Serv
         ));
     }
     let result = commit_plan(&plan)?;
+    if let Some(change_set_id) = result.get("changeSetId").and_then(Value::as_str) {
+        // 通知文件只给宿主刷新用，写失败不能把已经落库的提交变成失败。
+        publish_notice(change_set_id, "applied");
+    }
     state.plans.remove(&plan_id);
     if state.applied.len() >= 100 {
         state.applied.clear();
@@ -2714,6 +2718,15 @@ pub(crate) fn append_change(record: ChangeRecord) -> Result<(), ServiceError> {
     write_log(&log)
 }
 
+/// 提交成功后按变更集 id 找回记录并发布刷新通知（含范围 / 项目 / 线束）。
+fn publish_notice(change_set_id: &str, action: &str) {
+    if let Ok(log) = read_log() {
+        if let Some(record) = log.changes.iter().find(|record| record.id == change_set_id) {
+            crate::notify::publish(record, action);
+        }
+    }
+}
+
 fn change_json(record: &ChangeRecord) -> Value {
     json!({
         "id": record.id,
@@ -2797,6 +2810,7 @@ fn undo_change_set(args: &Value) -> Result<Value, ServiceError> {
     log.changes[index].undone_at = Some(now_text());
     write_log(&log)?;
     let record = &log.changes[index];
+    crate::notify::publish(record, "undone");
     Ok(json!({
         "status": "undone",
         "changeSetId": record.id,

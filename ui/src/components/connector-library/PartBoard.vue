@@ -6,7 +6,7 @@
  * `connectorLibraryForm` 的 `partSummary`，前端不另算适配关系（那在后端算）。
  */
 import type { PartRow } from '../../api/connectorLibrary'
-import { kindChipClass, partSummary } from '../../ui/connectorLibraryForm'
+import { kindChipClass, partFootText, partSummary } from '../../ui/connectorLibraryForm'
 import PartGlyph from './PartGlyph.vue'
 
 defineProps<{
@@ -29,9 +29,7 @@ function specChips(part: PartRow): string[] {
 }
 
 function footText(part: PartRow): string {
-  if (part.kind === '护套') return part.sealing || `${part.cavities ?? '—'} 孔`
-  if (part.kind === '端子') return part.gender || '端子'
-  return part.sealing || part.gender || part.series || '—'
+  return partFootText(part)
 }
 </script>
 

@@ -25,9 +25,9 @@ export interface PartRow {
   wireLo: number | null
   wireHi: number | null
   /**
-   * 端子的额定电流（mA）。只对端子有意义，其它类别留空。
+   * 端子的额定电流（mA）。只对端子有意义，其它类别由后端置空。
    *
-   * 可选：这是后加的字段，老库文件里没有 —— 缺字段与 `null` 同一个意思
+   * 可选：老库 / 老进程里可能没有该字段，缺字段与 `null` 同一个意思
    * （**没录**，校验跳过），所以不要在这里逼出 `0`：0 A 的端子不存在。
    */
   currentMa?: number | null

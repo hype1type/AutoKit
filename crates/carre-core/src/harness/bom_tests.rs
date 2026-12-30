@@ -2,7 +2,10 @@
 
 use super::*;
 
-use crate::connector_library::{ConnectorLibrary, ConnectorPart, PartKind};
+use crate::connector_library::{
+    ConnectorLibrary, ConnectorPart, PartKind, PartSpec, PlugSpec, SealSpec, SheathSpec,
+    TerminalSpec,
+};
 
 fn part(code: &str, kind: PartKind, series: &str) -> ConnectorPart {
     let mut item = ConnectorPart::new(code, kind);
@@ -10,36 +13,48 @@ fn part(code: &str, kind: PartKind, series: &str) -> ConnectorPart {
     item
 }
 
+fn sheath_with(code: &str, series: &str, cavities: u32, sealing: &str) -> ConnectorPart {
+    let mut item = part(code, PartKind::Sheath, series);
+    item.spec = PartSpec::Sheath(SheathSpec {
+        cavities: Some(cavities),
+        gender: String::new(),
+        sealing: sealing.to_string(),
+    });
+    item
+}
+
+fn wired(code: &str, kind: PartKind, series: &str, lo: u32, hi: u32) -> ConnectorPart {
+    let mut item = part(code, kind, series);
+    item.spec = match kind {
+        PartKind::Terminal => PartSpec::Terminal(TerminalSpec {
+            gender: String::new(),
+            wire_lo: Some(lo),
+            wire_hi: Some(hi),
+            rated_current_ma: None,
+            fits: Vec::new(),
+        }),
+        PartKind::Seal => PartSpec::Seal(SealSpec {
+            wire_lo: Some(lo),
+            wire_hi: Some(hi),
+            fits: Vec::new(),
+        }),
+        _ => PartSpec::empty(kind),
+    };
+    item
+}
+
 /// 一套够用的库：一个 6.3 系列防水护套 + 两个线径段的端子 / 防水栓 + 一种盲堵。
 fn library() -> ConnectorLibrary {
     let mut connector_library = ConnectorLibrary::empty();
 
-    let mut sheath = part("DJ7021-6.3-21", PartKind::Sheath, "6.3");
-    sheath.cavities = Some(6);
-    sheath.sealing = "IP67".to_string();
-    connector_library.upsert(sheath);
-
-    let mut small = part("DJ621-6.3A", PartKind::Terminal, "6.3");
-    small.wire_lo = Some(35);
-    small.wire_hi = Some(75);
-    connector_library.upsert(small);
-
-    let mut big = part("DJ621-6.3B", PartKind::Terminal, "6.3");
-    big.wire_lo = Some(100);
-    big.wire_hi = Some(150);
-    connector_library.upsert(big);
-
-    let mut seal_s = part("SEAL-S", PartKind::Seal, "6.3");
-    seal_s.wire_lo = Some(35);
-    seal_s.wire_hi = Some(75);
-    connector_library.upsert(seal_s);
-
-    let mut seal_l = part("SEAL-L", PartKind::Seal, "6.3");
-    seal_l.wire_lo = Some(100);
-    seal_l.wire_hi = Some(150);
-    connector_library.upsert(seal_l);
-
-    connector_library.upsert(part("PLUG-6.3", PartKind::Plug, "6.3"));
+    connector_library.upsert(sheath_with("DJ7021-6.3-21", "6.3", 6, "IP67"));
+    connector_library.upsert(wired("DJ621-6.3A", PartKind::Terminal, "6.3", 35, 75));
+    connector_library.upsert(wired("DJ621-6.3B", PartKind::Terminal, "6.3", 100, 150));
+    connector_library.upsert(wired("SEAL-S", PartKind::Seal, "6.3", 35, 75));
+    connector_library.upsert(wired("SEAL-L", PartKind::Seal, "6.3", 100, 150));
+    let mut plug = part("PLUG-6.3", PartKind::Plug, "6.3");
+    plug.spec = PartSpec::Plug(PlugSpec::default());
+    connector_library.upsert(plug);
 
     connector_library
 }
@@ -174,13 +189,8 @@ fn unknown_or_wrong_kind_model_is_reported() {
 #[test]
 fn sheath_without_sealing_skips_seals_and_says_so() {
     let mut connector_library = library();
-    let mut sheath = part("PLAIN-2.8-11", PartKind::Sheath, "2.8");
-    sheath.cavities = Some(2);
-    connector_library.upsert(sheath);
-    let mut terminal = part("T-2.8", PartKind::Terminal, "2.8");
-    terminal.wire_lo = Some(35);
-    terminal.wire_hi = Some(75);
-    connector_library.upsert(terminal);
+    connector_library.upsert(sheath_with("PLAIN-2.8-11", "2.8", 2, ""));
+    connector_library.upsert(wired("T-2.8", PartKind::Terminal, "2.8", 35, 75));
 
     let connectors = vec![Connector {
         id: "c-0001".to_string(),
@@ -212,10 +222,7 @@ fn sheath_without_sealing_skips_seals_and_says_so() {
 fn terminal_series_hint_narrows_the_pick() {
     let mut connector_library = library();
     // 再放一个「同线径、不同系列」的端子：不加提示会挑到件号更小的那个
-    let mut other = part("DJ621-2.8A", PartKind::Terminal, "2.8");
-    other.wire_lo = Some(35);
-    other.wire_hi = Some(75);
-    connector_library.upsert(other);
+    connector_library.upsert(wired("DJ621-2.8A", PartKind::Terminal, "2.8", 35, 75));
 
     let connectors = vec![connector("DJ7021-6.3-21")];
     let sets = vec![set(vec![pin("1", PinState::Used, Some(35), "6.3")])];

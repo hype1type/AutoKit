@@ -21,6 +21,8 @@ import {
   type LogicalWireRow
 } from '../../api/harness'
 import { errorText } from '../../api/ipc'
+import { mcpEventMatchesProject, useMcpRefresh } from '../../composables/useMcpRefresh'
+import { useAppStore } from '../../stores/app'
 import { confirmAction, toastError, toastOk } from '../../ui/feedback'
 import {
   filterLogicalWires,
@@ -36,6 +38,8 @@ import {
   type PhysicalPathHarness
 } from '../../ui/logicalWirePath'
 import LogicalWireCard from './LogicalWireCard.vue'
+
+const app = useAppStore()
 
 const props = defineProps<{
   /** 外部入口（如器件页）带来的器件过滤；由 focusKey 触发重新应用。 */
@@ -143,6 +147,19 @@ async function load(): Promise<void> {
     loading.value = false
   }
 }
+
+useMcpRefresh(async (event) => {
+  const scope = event.scope ?? ''
+  if (!['harness', 'device', 'power'].includes(scope)) return
+  if (!mcpEventMatchesProject(event, app.projectId)) return
+  if (busy.value) return
+  if (dirty.value) {
+    toastOk('MCP 已修改器件 / 线束 / 电源数据；当前有未保存改动，草稿已保留')
+    return
+  }
+  await load()
+  toastOk('MCP 已修改数据，显式逻辑导线已刷新')
+})
 
 onMounted(() => void load())
 

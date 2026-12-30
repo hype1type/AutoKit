@@ -6,7 +6,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use carre_core::connector_library::{ConnectorLibrary, ConnectorPart, PartKind};
+use carre_core::connector_library::{
+    validate_part, ConnectorLibrary, ConnectorPart, PartFields, PartKind,
+};
 use carre_core::harness::{
     self, Device, DeviceFunctional, DistributionBox, Fuse, GroundPoint, PowerSet,
 };
@@ -52,7 +54,11 @@ const TOOLS: &[&str] = &[
     "plan_set_current_code_book",
     "plan_save_symbol",
     "plan_delete_symbol",
-    "plan_save_connector_part",
+    "plan_save_housing",
+    "plan_save_terminal",
+    "plan_save_seal",
+    "plan_save_plug",
+    "plan_save_other_connector_part",
     "plan_delete_connector_part",
 ];
 
@@ -80,7 +86,13 @@ pub(crate) fn plan(
         "plan_set_current_code_book" => plan_set_current_code_book(args, state),
         "plan_save_symbol" => plan_save_symbol(args, state),
         "plan_delete_symbol" => plan_delete_symbol(args, state),
-        "plan_save_connector_part" => plan_save_connector_part(args, state),
+        "plan_save_housing" => plan_save_connector_part_kind(args, state, PartKind::Sheath, "plan_save_housing"),
+        "plan_save_terminal" => plan_save_connector_part_kind(args, state, PartKind::Terminal, "plan_save_terminal"),
+        "plan_save_seal" => plan_save_connector_part_kind(args, state, PartKind::Seal, "plan_save_seal"),
+        "plan_save_plug" => plan_save_connector_part_kind(args, state, PartKind::Plug, "plan_save_plug"),
+        "plan_save_other_connector_part" => {
+            plan_save_connector_part_kind(args, state, PartKind::Other, "plan_save_other_connector_part")
+        }
         "plan_delete_connector_part" => plan_delete_connector_part(args, state),
         other => Err(ServiceError::new(
             "TOOL_NOT_FOUND",
@@ -1942,121 +1954,175 @@ fn connector_library_fp(value: Option<&Value>) -> String {
     json_hash(value.unwrap_or(&Value::Null))
 }
 
-fn plan_save_connector_part(args: &Value, state: &mut WriteState) -> Result<Value, ServiceError> {
+/// 每种接插件物料允许通过 MCP 写入的字段（公共字段 + 该类别专属字段）。
+///
+/// 传入不属于该类别的字段（例如给护套写 wireMin、给防水栓写 cavities）直接报错，
+/// 不静默忽略 —— 否则 AI 会以为写进去了，实际库里没有。
+fn connector_part_allowed_keys(kind: PartKind) -> &'static [&'static str] {
+    match kind {
+        PartKind::Sheath => &[
+            "code", "group", "name", "series", "cavities", "gender", "sealing", "remark", "note",
+        ],
+        PartKind::Terminal => &[
+            "code",
+            "group",
+            "name",
+            "series",
+            "gender",
+            "wireMin",
+            "wireMax",
+            "ratedCurrentMa",
+            "fits",
+            "remark",
+            "note",
+        ],
+        PartKind::Seal => &[
+            "code", "group", "name", "series", "wireMin", "wireMax", "fits", "remark", "note",
+        ],
+        PartKind::Plug => &["code", "group", "name", "series", "fits", "remark", "note"],
+        PartKind::Other => &["code", "group", "name", "series", "remark", "note"],
+    }
+}
+
+fn reject_unsupported_part_fields(args: &Value, kind: PartKind) -> Result<(), ServiceError> {
+    let Some(object) = args.as_object() else {
+        return Ok(());
+    };
+    let allowed = connector_part_allowed_keys(kind);
+    for key in object.keys() {
+        if !allowed.contains(&key.as_str()) {
+            return Err(ServiceError::validation(format!(
+                "{}不使用字段 {key}；{}可用字段：{}",
+                kind.as_str(),
+                kind.as_str(),
+                allowed.join(" / ")
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn plan_save_connector_part_kind(
+    args: &Value,
+    state: &mut WriteState,
+    kind: PartKind,
+    tool_name: &str,
+) -> Result<Value, ServiceError> {
+    reject_unsupported_part_fields(args, kind)?;
     let code = require(args, "code")?;
     let library = ConnectorLibrary::load_default();
     let existing = library.get(&code).cloned();
+    if let Some(current) = existing.as_ref() {
+        if current.kind() != kind {
+            return Err(ServiceError::validation(format!(
+                "件号 {} 在库里是{}，不能用「{}」工具修改；请改用对应的{}工具，或先删除再新建",
+                current.code,
+                current.kind().as_str(),
+                tool_name,
+                current.kind().as_str()
+            )));
+        }
+    }
     let create = existing.is_none();
-    let mut part = existing.clone().unwrap_or_else(|| ConnectorPart::new(code.clone(), PartKind::Other));
-    let mut changed = Vec::new();
+    let mut fields = existing
+        .as_ref()
+        .map(|part| part.to_fields())
+        .unwrap_or_else(|| PartFields {
+            kind,
+            ..PartFields::default()
+        });
+    fields.kind = kind;
     if create {
-        let kind_input = require(args, "kind")?;
-        let group_input = require(args, "group")?;
-        part.kind = match kind_input.as_str() {
-            "护套" => PartKind::Sheath,
-            "端子" => PartKind::Terminal,
-            "防水栓" => PartKind::Seal,
-            "盲堵" => PartKind::Plug,
-            "其它" => PartKind::Other,
-            other => {
-                return Err(ServiceError::invalid(format!(
-                    "kind 只能是 护套 / 端子 / 防水栓 / 盲堵 / 其它，收到 {other}"
-                )))
+        fields.code = code.clone();
+    }
+    let mut changed: Vec<&'static str> = Vec::new();
+
+    // 公共字段
+    if let Some(value) = opt_string(args, "group")? {
+        fields.group = value.unwrap_or_default();
+        changed.push("group");
+    }
+    if let Some(value) = opt_string(args, "name")? {
+        fields.name = value.unwrap_or_default();
+        changed.push("name");
+    }
+    if let Some(value) = opt_string(args, "series")? {
+        fields.series = value.unwrap_or_default();
+        changed.push("series");
+    }
+    if let Some(value) = opt_string(args, "remark")? {
+        fields.remark = value.unwrap_or_default();
+        changed.push("remark");
+    }
+
+    // 类别专属字段
+    match kind {
+        PartKind::Sheath => {
+            if let Some(value) = opt_u32(args, "cavities")? {
+                fields.cavities = value;
+                changed.push("cavities");
             }
-        };
-        part.group = group_input;
-        part.name = arg_string(args, "name")?;
-        part.series = arg_string(args, "series")?;
-        part.cavities = opt_u32(args, "cavities")?.flatten();
-        part.gender = arg_string(args, "gender")?;
-        part.wire_lo = opt_u32(args, "wireMin")?.flatten();
-        part.wire_hi = opt_u32(args, "wireMax")?.flatten();
-        part.rated_current_ma = opt_u32(args, "ratedCurrentMa")?.flatten();
-        part.sealing = arg_string(args, "sealing")?;
-        part.fits = parse_string_list(args, "fits")?.unwrap_or_default();
-        part.remark = arg_string(args, "remark")?;
-        changed.extend(["code", "kind", "group", "name", "series", "cavities", "gender", "wireMin", "wireMax", "ratedCurrentMa", "sealing", "fits", "remark"]);
-    } else {
-        if let Some(kind_input) = present_string(args, "kind")? {
-            part.kind = match kind_input.as_str() {
-                "护套" => PartKind::Sheath,
-                "端子" => PartKind::Terminal,
-                "防水栓" => PartKind::Seal,
-                "盲堵" => PartKind::Plug,
-                "其它" => PartKind::Other,
-                other => {
-                    return Err(ServiceError::invalid(format!(
-                        "kind 只能是 护套 / 端子 / 防水栓 / 盲堵 / 其它，收到 {other}"
-                    )))
-                }
-            };
-            changed.push("kind");
-        }
-        for key in ["name", "group", "series", "gender", "sealing", "remark"] {
-            if let Some(value) = opt_string(args, key)? {
-                let text = value.unwrap_or_default();
-                match key {
-                    "name" => part.name = text,
-                    "group" => part.group = text,
-                    "series" => part.series = text,
-                    "gender" => part.gender = text,
-                    "sealing" => part.sealing = text,
-                    "remark" => part.remark = text,
-                    _ => {}
-                }
-                changed.push(key);
+            if let Some(value) = opt_string(args, "gender")? {
+                fields.gender = value.unwrap_or_default();
+                changed.push("gender");
+            }
+            if let Some(value) = opt_string(args, "sealing")? {
+                fields.sealing = value.unwrap_or_default();
+                changed.push("sealing");
             }
         }
-        if let Some(value) = opt_u32(args, "cavities")? {
-            part.cavities = value;
-            changed.push("cavities");
+        PartKind::Terminal => {
+            if let Some(value) = opt_string(args, "gender")? {
+                fields.gender = value.unwrap_or_default();
+                changed.push("gender");
+            }
+            if let Some(value) = opt_u32(args, "wireMin")? {
+                fields.wire_lo = value;
+                changed.push("wireMin");
+            }
+            if let Some(value) = opt_u32(args, "wireMax")? {
+                fields.wire_hi = value;
+                changed.push("wireMax");
+            }
+            if let Some(value) = opt_u32(args, "ratedCurrentMa")? {
+                fields.rated_current_ma = value;
+                changed.push("ratedCurrentMa");
+            }
+            if let Some(fits) = parse_string_list(args, "fits")? {
+                fields.fits = fits;
+                changed.push("fits");
+            }
         }
-        if let Some(value) = opt_u32(args, "wireMin")? {
-            part.wire_lo = value;
-            changed.push("wireMin");
+        PartKind::Seal => {
+            if let Some(value) = opt_u32(args, "wireMin")? {
+                fields.wire_lo = value;
+                changed.push("wireMin");
+            }
+            if let Some(value) = opt_u32(args, "wireMax")? {
+                fields.wire_hi = value;
+                changed.push("wireMax");
+            }
+            if let Some(fits) = parse_string_list(args, "fits")? {
+                fields.fits = fits;
+                changed.push("fits");
+            }
         }
-        if let Some(value) = opt_u32(args, "wireMax")? {
-            part.wire_hi = value;
-            changed.push("wireMax");
+        PartKind::Plug => {
+            if let Some(fits) = parse_string_list(args, "fits")? {
+                fields.fits = fits;
+                changed.push("fits");
+            }
         }
-        if let Some(value) = opt_u32(args, "ratedCurrentMa")? {
-            part.rated_current_ma = value;
-            changed.push("ratedCurrentMa");
-        }
-        if let Some(fits) = parse_string_list(args, "fits")? {
-            part.fits = fits;
-            changed.push("fits");
-        }
+        PartKind::Other => {}
     }
-    part.code = part.code.trim().to_string();
-    part.name = part.name.trim().to_string();
-    part.group = part.group.trim().to_string();
-    part.series = part.series.trim().to_string();
-    part.gender = part.gender.trim().to_string();
-    part.sealing = part.sealing.trim().to_string();
-    part.remark = part.remark.trim().to_string();
-    if part.code.is_empty() {
-        return Err(ServiceError::validation("件号不能为空"));
-    }
-    if part.group.is_empty() {
-        return Err(ServiceError::validation(
-            "分组不能为空：用来区分 DG / 安普等接插件体系",
-        ));
-    }
-    if part.kind == PartKind::Sheath && part.cavities.unwrap_or(0) == 0 {
-        return Err(ServiceError::validation(
-            "护套必须填孔数（孔位定义按它生成，不能空）",
-        ));
-    }
-    if let (Some(lo), Some(hi)) = (part.wire_lo, part.wire_hi) {
-        if lo > hi {
-            return Err(ServiceError::validation("线径下限不能大于上限"));
-        }
-    }
+
+    let part = ConnectorPart::from_fields(fields);
+    validate_part(&part).map_err(ServiceError::validation)?;
     if !create && changed.is_empty() {
-        return Err(ServiceError::invalid(
-            "至少要传 name / kind / group / series / cavities / gender / wireMin / wireMax / ratedCurrentMa / sealing / fits / remark 之一",
-        ));
+        return Err(ServiceError::invalid(format!(
+            "至少要传 {} 允许的字段之一",
+            kind.as_str()
+        )));
     }
     if existing.as_ref() == Some(&part) {
         return Err(ServiceError::invalid("没有产生任何实际修改"));
@@ -2064,21 +2130,27 @@ fn plan_save_connector_part(args: &Value, state: &mut WriteState) -> Result<Valu
     let before_val = existing.as_ref().map(to_value).unwrap_or(Value::Null);
     let after_val = to_value(&part);
     let summary = if create {
-        format!("新增接插件物料 {}「{}」", part.code, part.name)
+        format!("新增{} {}「{}」", kind.as_str(), part.code, part.name)
     } else {
-        format!("修改接插件物料 {}「{}」的 {}", part.code, part.name, changed.join(" / "))
+        format!(
+            "修改{} {}「{}」的 {}",
+            kind.as_str(),
+            part.code,
+            part.name,
+            changed.join(" / ")
+        )
     };
     let prepared = prepared(
         connector_library_fp(existing.as_ref().map(to_value).as_ref()),
         connector_library_fp(Some(&after_val)),
         summary,
-        json!({ "scope": "connector_library", "code": part.code, "before": before_val, "after": after_val, "changedFields": changed }),
+        json!({ "scope": "connector_library", "kind": kind.as_str(), "code": part.code, "before": before_val, "after": after_val, "changedFields": changed }),
         json!({ "part": after_val }),
         Vec::new(),
     );
     Ok(finish(
         state,
-        "plan_save_connector_part",
+        tool_name,
         "",
         DataOp::SaveConnectorPart { part, create },
         prepared,

@@ -26,7 +26,7 @@ use serde::Serialize;
 
 use crate::connector::{self, Parsed, Rule};
 
-use super::{ConnectorPart, PartKind};
+use super::{ConnectorPart, PartKind, PartSpec, PlugSpec, SealSpec, SheathSpec, TerminalSpec};
 
 /// 一件「按件号猜出来的字段」。
 ///
@@ -213,8 +213,16 @@ pub fn apply_guess(part: &mut ConnectorPart, guess: &Guess) -> Vec<String> {
         return changed;
     };
 
-    if part.kind != kind {
-        part.kind = kind;
+    let old_kind = part.kind();
+    let old_gender = part.gender().to_string();
+    let old_cavities = part.cavities();
+    let old_wire_lo = part.wire_lo();
+    let old_wire_hi = part.wire_hi();
+    let old_rated = part.rated_current_ma();
+    let old_sealing = part.sealing().to_string();
+    let old_fits = part.fits().to_vec();
+
+    if old_kind != kind {
         changed.push("类别".to_string());
     }
     if part.name != guess.name {
@@ -229,36 +237,58 @@ pub fn apply_guess(part: &mut ConnectorPart, guess: &Guess) -> Vec<String> {
             changed.push("系列".to_string());
         }
     }
-    // 孔数只有护套有：猜成端子就清空（端子上带孔数是脏数据）
+
+    // 只保留目标类别适用的字段：人的判断（防护等级 / 适配覆盖 / 备注）不碰，
+    // 但类别切换后不再适用于新类别的旧字段必须丢掉，不能让它变成跨类别脏数据。
     let cavities = if kind == PartKind::Sheath {
         guess.cavities
     } else {
         None
     };
-    if part.cavities != cavities {
-        part.cavities = cavities;
-        if cavities.is_some() {
-            changed.push("孔数".to_string());
-        }
+    if old_cavities != cavities && cavities.is_some() {
+        changed.push("孔数".to_string());
     }
-    if part.gender != guess.gender {
-        part.gender = guess.gender.clone();
-        if !guess.gender.is_empty() {
-            changed.push("公母".to_string());
-        }
+    let gender = if matches!(kind, PartKind::Sheath | PartKind::Terminal) {
+        guess.gender.clone()
+    } else {
+        String::new()
+    };
+    if old_gender != gender && !gender.is_empty() {
+        changed.push("公母".to_string());
     }
-    if part.wire_lo != guess.wire_lo {
-        part.wire_lo = guess.wire_lo;
-        if guess.wire_lo.is_some() {
-            changed.push("线径下限".to_string());
-        }
+    let (wire_lo, wire_hi) = if matches!(kind, PartKind::Terminal | PartKind::Seal) {
+        (guess.wire_lo, guess.wire_hi)
+    } else {
+        (None, None)
+    };
+    if old_wire_lo != wire_lo && wire_lo.is_some() {
+        changed.push("线径下限".to_string());
     }
-    if part.wire_hi != guess.wire_hi {
-        part.wire_hi = guess.wire_hi;
-        if guess.wire_hi.is_some() {
-            changed.push("线径上限".to_string());
-        }
+    if old_wire_hi != wire_hi && wire_hi.is_some() {
+        changed.push("线径上限".to_string());
     }
+
+    part.spec = match kind {
+        PartKind::Sheath => PartSpec::Sheath(SheathSpec {
+            cavities,
+            gender,
+            sealing: old_sealing,
+        }),
+        PartKind::Terminal => PartSpec::Terminal(TerminalSpec {
+            gender,
+            wire_lo,
+            wire_hi,
+            rated_current_ma: old_rated,
+            fits: old_fits,
+        }),
+        PartKind::Seal => PartSpec::Seal(SealSpec {
+            wire_lo,
+            wire_hi,
+            fits: old_fits,
+        }),
+        PartKind::Plug => PartSpec::Plug(PlugSpec { fits: old_fits }),
+        PartKind::Other => PartSpec::Other,
+    };
     changed
 }
 

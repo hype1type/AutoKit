@@ -12,6 +12,14 @@
 //! 两种用法混一张表会互相拖累：前缀匹配被厂家件号拖慢、类别筛选互相污染，
 //! 而且改一边的结构就得迁另一边的数据。
 //!
+//! ## 类别不同，规格字段不同
+//!
+//! 四类接插件不是「同一张表里的四个标签」：护套有孔数 / 公母 / 防护等级，端子有
+//! 公母 / 线径范围 / 额定电流，防水栓有按线径分型的范围，盲堵只需要系列和适配覆盖。
+//! 所以领域模型按 `PartSpec` 判别联合存规格，哪些字段属于哪一类由类型直接保证；
+//! 存储层（SQLite 列 / JSON 中文键 / MCP 写入快照）仍保留原来的扁平成列格式，
+//! 只做「适合当前类别的字段」的读写，兼容旧数据且不丢同步/撤销能力。
+//!
 //! ## 适配靠「系列」，不靠件号对件号
 //!
 //! 现实里端子适配的是**系列 + 孔位尺寸**，不是某一个护套件号 —— 一个 6.3 系列的
@@ -29,6 +37,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::paths;
@@ -97,6 +106,12 @@ impl PartKind {
     ];
 }
 
+impl Default for PartKind {
+    fn default() -> Self {
+        Self::Other
+    }
+}
+
 impl Serialize for PartKind {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
@@ -120,14 +135,96 @@ impl<'de> Deserialize<'de> for PartKind {
 /// 平滑迁过来，避免老条目全变成「未分组」而被分组筛选藏掉。
 pub const LEGACY_GROUP: &str = "DG";
 
+/// 护套的专属参数。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SheathSpec {
+    /// 孔数。**孔位定义的行数由它生成** —— 不给自由填孔号。
+    pub cavities: Option<u32>,
+    /// 插头 / 插座 / 无线。
+    pub gender: String,
+    /// 防水等级：`IP67` 这种。
+    pub sealing: String,
+}
+
+/// 端子的专属参数。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TerminalSpec {
+    /// 公 / 母。
+    pub gender: String,
+    /// 适配线径下限（`mm² × 100`，即 `35` = 0.35 mm²）。
+    pub wire_lo: Option<u32>,
+    /// 适配线径上限（同上）。
+    pub wire_hi: Option<u32>,
+    /// 额定电流（mA）。
+    ///
+    /// 为什么放件上而不是放孔上：额定值是**端子件**的属性（同一个 6.3 插片，
+    /// 0.5 和 0.75 的压接区额定值就不一样）。孔只声明「我要过多少」。
+    /// 空 = 库里还没录，校验跳过 —— 没填不等于扛得住。
+    pub rated_current_ma: Option<u32>,
+    /// 显式适配覆盖：**这些件号一定能配**，跨系列也认。优先于系列匹配。
+    pub fits: Vec<String>,
+}
+
+/// 防水栓的专属参数：每孔一个，按线径分型号。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SealSpec {
+    pub wire_lo: Option<u32>,
+    pub wire_hi: Option<u32>,
+    /// 显式适配覆盖（点名护套件号）。
+    pub fits: Vec<String>,
+}
+
+/// 盲堵的专属参数：按分组 + 系列适配护套，必要时点名覆盖。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PlugSpec {
+    pub fits: Vec<String>,
+}
+
+/// 按类别分开的规格参数（判别联合）。
+///
+/// 不是所有类别共用一张字段表：例如端子根本不存在 `cavities`，护套也不会带
+/// `rated_current_ma`。这样保存、清单、MCP 写入都不可能混入无意义字段。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PartSpec {
+    Sheath(SheathSpec),
+    Terminal(TerminalSpec),
+    Seal(SealSpec),
+    Plug(PlugSpec),
+    Other,
+}
+
+impl PartSpec {
+    pub fn kind(&self) -> PartKind {
+        match self {
+            Self::Sheath(_) => PartKind::Sheath,
+            Self::Terminal(_) => PartKind::Terminal,
+            Self::Seal(_) => PartKind::Seal,
+            Self::Plug(_) => PartKind::Plug,
+            Self::Other => PartKind::Other,
+        }
+    }
+
+    pub fn empty(kind: PartKind) -> Self {
+        match kind {
+            PartKind::Sheath => Self::Sheath(SheathSpec::default()),
+            PartKind::Terminal => Self::Terminal(TerminalSpec::default()),
+            PartKind::Seal => Self::Seal(SealSpec::default()),
+            PartKind::Plug => Self::Plug(PlugSpec::default()),
+            PartKind::Other => Self::Other,
+        }
+    }
+}
+
 /// 接插件库里的一条。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+///
+/// 公共信息（件号 / 名称 / 分组 / 系列 / 备注）放外层，类别专属规格放 `spec`。
+/// 序列化仍输出旧的扁平 camelCase 字段（见下方 `Serialize` 实现），这样 MCP
+/// 变更记录里的旧快照、同步文件和撤销流程不用整体改格式。
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConnectorPart {
     /// 件号（键）：厂家件号，界面上可改，改了就换一个键。
     pub code: String,
     pub name: String,
-    pub kind: PartKind,
     /// 分组：区分不同厂家 / 接插件体系（如 `DG`、`安普`）。
     ///
     /// 和「系列」是两回事：系列是 `2.8 / 4.8 / 6.3` 这种安装尺寸，分组是
@@ -136,55 +233,196 @@ pub struct ConnectorPart {
     pub group: String,
     /// 系列：`2.8` / `4.8` / `6.3` / `DJ621`。适配的第一判据。
     pub series: String,
-    /// 孔数（护套专用）。**孔位定义的行数由它生成** —— 不给自由填孔号。
+    pub remark: String,
+    pub spec: PartSpec,
+}
+
+/// 扁平字段视图：用于界面行 / MCP 写入参数与强类型模型之间转换。
+///
+/// 转换时只保留当前类别适用的字段，其余字段一律丢弃（旧数据里的跨类别脏值
+/// 会在下次保存时随之清掉）。
+#[derive(Debug, Clone, Default)]
+pub struct PartFields {
+    pub code: String,
+    pub name: String,
+    pub kind: PartKind,
+    pub group: String,
+    pub series: String,
     pub cavities: Option<u32>,
-    /// 公 / 母 / 无线。
     pub gender: String,
-    /// 适配线径下限（`mm² × 100`，即 `35` = 0.35 mm²）。
     pub wire_lo: Option<u32>,
-    /// 适配线径上限（同上）。
     pub wire_hi: Option<u32>,
-    /// 额定电流（mA，端子专用）。
-    ///
-    /// 为什么放件上而不是放孔上：额定值是**端子件**的属性（同一个 6.3 插片，
-    /// 0.5 和 0.75 的压接区额定值就不一样）。孔只声明「我要过多少」。
-    /// 空 = 库里还没录，校验跳过 —— 没填不等于扛得住。
     pub rated_current_ma: Option<u32>,
-    /// 防水等级（护套专用）：`IP67` 这种。
     pub sealing: String,
-    /// 显式适配覆盖：**这些件号一定能配**，跨系列也认。优先于系列匹配。
     pub fits: Vec<String>,
     pub remark: String,
 }
 
 impl ConnectorPart {
+    /// 新建一条空白物料（规格字段取该类别默认值）。
     pub fn new(code: impl Into<String>, kind: PartKind) -> Self {
         Self {
             code: code.into(),
             name: String::new(),
-            kind,
             group: LEGACY_GROUP.to_string(),
             series: String::new(),
-            cavities: None,
-            gender: String::new(),
-            wire_lo: None,
-            wire_hi: None,
-            rated_current_ma: None,
-            sealing: String::new(),
-            fits: Vec::new(),
             remark: String::new(),
+            spec: PartSpec::empty(kind),
         }
     }
 
-    /// 线径是否落在本件的适配范围内。没写上下限 = 不限制（老数据 / 非线径件）。
+    pub fn kind(&self) -> PartKind {
+        self.spec.kind()
+    }
+
+    /// 换类别：旧类别的专属规格整体丢弃，公共信息保留。
+    pub fn set_kind(&mut self, kind: PartKind) {
+        if self.kind() != kind {
+            self.spec = PartSpec::empty(kind);
+        }
+    }
+
+    pub fn cavities(&self) -> Option<u32> {
+        match &self.spec {
+            PartSpec::Sheath(spec) => spec.cavities,
+            _ => None,
+        }
+    }
+
+    pub fn gender(&self) -> &str {
+        match &self.spec {
+            PartSpec::Sheath(spec) => &spec.gender,
+            PartSpec::Terminal(spec) => &spec.gender,
+            _ => "",
+        }
+    }
+
+    pub fn wire_lo(&self) -> Option<u32> {
+        match &self.spec {
+            PartSpec::Terminal(spec) => spec.wire_lo,
+            PartSpec::Seal(spec) => spec.wire_lo,
+            _ => None,
+        }
+    }
+
+    pub fn wire_hi(&self) -> Option<u32> {
+        match &self.spec {
+            PartSpec::Terminal(spec) => spec.wire_hi,
+            PartSpec::Seal(spec) => spec.wire_hi,
+            _ => None,
+        }
+    }
+
+    pub fn rated_current_ma(&self) -> Option<u32> {
+        match &self.spec {
+            PartSpec::Terminal(spec) => spec.rated_current_ma,
+            _ => None,
+        }
+    }
+
+    pub fn sealing(&self) -> &str {
+        match &self.spec {
+            PartSpec::Sheath(spec) => &spec.sealing,
+            _ => "",
+        }
+    }
+
+    pub fn fits(&self) -> &[String] {
+        match &self.spec {
+            PartSpec::Terminal(spec) => &spec.fits,
+            PartSpec::Seal(spec) => &spec.fits,
+            PartSpec::Plug(spec) => &spec.fits,
+            _ => &[],
+        }
+    }
+
+    /// 展开成扁平的字段视图（不适用字段为空 / null）。
+    pub fn to_fields(&self) -> PartFields {
+        PartFields {
+            code: self.code.clone(),
+            name: self.name.clone(),
+            kind: self.kind(),
+            group: self.group.clone(),
+            series: self.series.clone(),
+            cavities: self.cavities(),
+            gender: self.gender().to_string(),
+            wire_lo: self.wire_lo(),
+            wire_hi: self.wire_hi(),
+            rated_current_ma: self.rated_current_ma(),
+            sealing: self.sealing().to_string(),
+            fits: self.fits().to_vec(),
+            remark: self.remark.clone(),
+        }
+    }
+
+    /// 从扁平字段视图构造；只保留当前类别适用的字段。
+    pub fn from_fields(fields: PartFields) -> Self {
+        let PartFields {
+            code,
+            name,
+            kind,
+            group,
+            series,
+            cavities,
+            gender,
+            wire_lo,
+            wire_hi,
+            rated_current_ma,
+            sealing,
+            fits,
+            remark,
+        } = fields;
+        let clean_fits: Vec<String> = fits
+            .into_iter()
+            .map(|item| item.trim().to_string())
+            .filter(|item| !item.is_empty())
+            .collect();
+        let spec = match kind {
+            PartKind::Sheath => PartSpec::Sheath(SheathSpec {
+                cavities,
+                gender: gender.trim().to_string(),
+                sealing: sealing.trim().to_string(),
+            }),
+            PartKind::Terminal => PartSpec::Terminal(TerminalSpec {
+                gender: gender.trim().to_string(),
+                wire_lo,
+                wire_hi,
+                rated_current_ma,
+                fits: clean_fits,
+            }),
+            PartKind::Seal => PartSpec::Seal(SealSpec {
+                wire_lo,
+                wire_hi,
+                fits: clean_fits,
+            }),
+            PartKind::Plug => PartSpec::Plug(PlugSpec { fits: clean_fits }),
+            PartKind::Other => PartSpec::Other,
+        };
+        Self {
+            code: code.trim().to_string(),
+            name: name.trim().to_string(),
+            group: group.trim().to_string(),
+            series: series.trim().to_string(),
+            remark: remark.trim().to_string(),
+            spec,
+        }
+    }
+
+    /// 线径是否落在本件的适配范围内。
+    ///
+    /// 只有端子和防水栓按线径分型；护套 / 盲堵 / 其它不受线径限制。
+    /// 端子或防水栓没写上下限 = 不限制（老数据容错）。
     pub fn covers_wire(&self, wire: Option<u32>) -> bool {
         let Some(wire) = wire else { return true };
-        if let Some(lo) = self.wire_lo {
+        if !matches!(self.kind(), PartKind::Terminal | PartKind::Seal) {
+            return true;
+        }
+        if let Some(lo) = self.wire_lo() {
             if wire < lo {
                 return false;
             }
         }
-        if let Some(hi) = self.wire_hi {
+        if let Some(hi) = self.wire_hi() {
             if wire > hi {
                 return false;
             }
@@ -194,7 +432,7 @@ impl ConnectorPart {
 
     /// 适配区间的宽度（用来在多个候选里挑最贴的那个）。没写范围算无限宽。
     fn wire_span(&self) -> u32 {
-        match (self.wire_lo, self.wire_hi) {
+        match (self.wire_lo(), self.wire_hi()) {
             (Some(lo), Some(hi)) => hi.saturating_sub(lo),
             _ => u32::MAX,
         }
@@ -209,30 +447,56 @@ impl ConnectorPart {
         if !self.group.is_empty() {
             map.insert("分组".into(), self.group.clone().into());
         }
-        map.insert("类别".into(), self.kind.as_str().into());
+        map.insert("类别".into(), self.kind().as_str().into());
         if !self.series.is_empty() {
             map.insert("系列".into(), self.series.clone().into());
         }
-        if let Some(n) = self.cavities {
-            map.insert("孔数".into(), n.into());
-        }
-        if !self.gender.is_empty() {
-            map.insert("公母".into(), self.gender.clone().into());
-        }
-        if let Some(n) = self.wire_lo {
-            map.insert("线径下限".into(), n.into());
-        }
-        if let Some(n) = self.wire_hi {
-            map.insert("线径上限".into(), n.into());
-        }
-        if let Some(n) = self.rated_current_ma {
-            map.insert("额定电流".into(), n.into());
-        }
-        if !self.sealing.is_empty() {
-            map.insert("防水等级".into(), self.sealing.clone().into());
-        }
-        if !self.fits.is_empty() {
-            map.insert("适配".into(), self.fits.clone().into());
+        match &self.spec {
+            PartSpec::Sheath(spec) => {
+                if let Some(n) = spec.cavities {
+                    map.insert("孔数".into(), n.into());
+                }
+                if !spec.gender.is_empty() {
+                    map.insert("公母".into(), spec.gender.clone().into());
+                }
+                if !spec.sealing.is_empty() {
+                    map.insert("防水等级".into(), spec.sealing.clone().into());
+                }
+            }
+            PartSpec::Terminal(spec) => {
+                if !spec.gender.is_empty() {
+                    map.insert("公母".into(), spec.gender.clone().into());
+                }
+                if let Some(n) = spec.wire_lo {
+                    map.insert("线径下限".into(), n.into());
+                }
+                if let Some(n) = spec.wire_hi {
+                    map.insert("线径上限".into(), n.into());
+                }
+                if let Some(n) = spec.rated_current_ma {
+                    map.insert("额定电流".into(), n.into());
+                }
+                if !spec.fits.is_empty() {
+                    map.insert("适配".into(), spec.fits.clone().into());
+                }
+            }
+            PartSpec::Seal(spec) => {
+                if let Some(n) = spec.wire_lo {
+                    map.insert("线径下限".into(), n.into());
+                }
+                if let Some(n) = spec.wire_hi {
+                    map.insert("线径上限".into(), n.into());
+                }
+                if !spec.fits.is_empty() {
+                    map.insert("适配".into(), spec.fits.clone().into());
+                }
+            }
+            PartSpec::Plug(spec) => {
+                if !spec.fits.is_empty() {
+                    map.insert("适配".into(), spec.fits.clone().into());
+                }
+            }
+            PartSpec::Other => {}
         }
         if !self.remark.is_empty() {
             map.insert("备注".into(), self.remark.clone().into());
@@ -241,33 +505,168 @@ impl ConnectorPart {
     }
 
     /// 从一条 JSON 读；没有件号就当成畸形条目丢掉（没有键，存回去就是脏数据）。
+    ///
+    /// 旧数据里跨类别的字段（例如端子上的孔数）在这里按当前类别忽略，不报错。
     fn from_json(item: &serde_json::Value) -> Option<Self> {
         let obj = item.as_object()?;
         let code = text_of(obj.get("件号"));
         if code.is_empty() {
             return None;
         }
+        let kind = PartKind::parse(&text_of(obj.get("类别")));
         let group = text_of(obj.get("分组"));
-        Some(Self {
+        let fields = PartFields {
             code,
             name: text_of(obj.get("名称")),
-            kind: PartKind::parse(&text_of(obj.get("类别"))),
+            kind,
             group: if group.is_empty() {
                 LEGACY_GROUP.to_string()
             } else {
                 group
             },
             series: text_of(obj.get("系列")),
-            cavities: number_of(obj.get("孔数")).map(|n| n as u32),
+            cavities: u32_of(obj.get("孔数")),
             gender: text_of(obj.get("公母")),
-            wire_lo: number_of(obj.get("线径下限")).map(|n| n as u32),
-            wire_hi: number_of(obj.get("线径上限")).map(|n| n as u32),
-            rated_current_ma: number_of(obj.get("额定电流")).map(|n| n as u32),
+            wire_lo: u32_of(obj.get("线径下限")),
+            wire_hi: u32_of(obj.get("线径上限")),
+            rated_current_ma: u32_of(obj.get("额定电流")),
             sealing: text_of(obj.get("防水等级")),
             fits: list_of(obj.get("适配")),
             remark: text_of(obj.get("备注")),
-        })
+        };
+        Some(Self::from_fields(fields))
     }
+}
+
+impl Serialize for ConnectorPart {
+    /// 保持旧的扁平 camelCase 结构（用于 MCP 变更快照 / 撤销记录）。
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(13))?;
+        map.serialize_entry("code", &self.code)?;
+        map.serialize_entry("name", &self.name)?;
+        map.serialize_entry("kind", &self.kind())?;
+        map.serialize_entry("group", &self.group)?;
+        map.serialize_entry("series", &self.series)?;
+        map.serialize_entry("cavities", &self.cavities())?;
+        map.serialize_entry("gender", &self.gender())?;
+        map.serialize_entry("wireLo", &self.wire_lo())?;
+        map.serialize_entry("wireHi", &self.wire_hi())?;
+        map.serialize_entry("ratedCurrentMa", &self.rated_current_ma())?;
+        map.serialize_entry("sealing", &self.sealing())?;
+        map.serialize_entry("fits", &self.fits())?;
+        map.serialize_entry("remark", &self.remark)?;
+        map.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for ConnectorPart {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct FlatPart {
+            #[serde(default)]
+            code: String,
+            #[serde(default)]
+            name: String,
+            #[serde(default)]
+            kind: PartKind,
+            #[serde(default)]
+            group: String,
+            #[serde(default)]
+            series: String,
+            #[serde(default)]
+            cavities: Option<u32>,
+            #[serde(default)]
+            gender: String,
+            #[serde(default)]
+            wire_lo: Option<u32>,
+            #[serde(default)]
+            wire_hi: Option<u32>,
+            #[serde(default)]
+            rated_current_ma: Option<u32>,
+            #[serde(default)]
+            sealing: String,
+            #[serde(default)]
+            fits: Vec<String>,
+            #[serde(default)]
+            remark: String,
+        }
+        let flat = FlatPart::deserialize(deserializer)?;
+        Ok(ConnectorPart::from_fields(PartFields {
+            code: flat.code,
+            name: flat.name,
+            kind: flat.kind,
+            group: flat.group,
+            series: flat.series,
+            cavities: flat.cavities,
+            gender: flat.gender,
+            wire_lo: flat.wire_lo,
+            wire_hi: flat.wire_hi,
+            rated_current_ma: flat.rated_current_ma,
+            sealing: flat.sealing,
+            fits: flat.fits,
+            remark: flat.remark,
+        }))
+    }
+}
+
+/// 按类别校验一条接插件物料（所有写入入口唯一底线）。
+///
+/// 规则与界面 `connectorLibraryForm.ts::validatePart` 保持一致：
+/// - 公共：件号、分组必填；护套 / 端子 / 防水栓 / 盲堵必须填系列（适配按分组 + 系列匹配）。
+/// - 护套：孔数必填且 > 0。
+/// - 端子：线径下限必填且 > 0；有上限时下限不能大于上限；额定电流可选。
+/// - 防水栓：线径下限必填且 > 0；有上限时下限不能大于上限。
+/// - 盲堵：只要求公共信息；其它：只要求件号与分组。
+pub fn validate_part(part: &ConnectorPart) -> Result<(), String> {
+    if part.code.trim().is_empty() {
+        return Err("件号不能为空".to_string());
+    }
+    if part.group.trim().is_empty() {
+        return Err("分组不能为空：用来区分 DG / 安普等接插件体系".to_string());
+    }
+    let kind = part.kind();
+    if kind != PartKind::Other && part.series.trim().is_empty() {
+        return Err(format!(
+            "{}必须填系列：适配按分组 + 系列匹配，缺了配不上件",
+            kind.as_str()
+        ));
+    }
+    match &part.spec {
+        PartSpec::Sheath(spec) => {
+            if spec.cavities.unwrap_or(0) == 0 {
+                return Err("护套必须填孔数（孔位定义按它生成，不能空）".to_string());
+            }
+        }
+        PartSpec::Terminal(spec) => {
+            if spec.wire_lo.is_none() {
+                return Err("端子必须填线径下限（物料清单按线径选型，不能空）".to_string());
+            }
+            check_wire_range(spec.wire_lo, spec.wire_hi, "端子")?;
+        }
+        PartSpec::Seal(spec) => {
+            if spec.wire_lo.is_none() {
+                return Err("防水栓必须填线径下限（按线径分型号，不能空）".to_string());
+            }
+            check_wire_range(spec.wire_lo, spec.wire_hi, "防水栓")?;
+        }
+        PartSpec::Plug(_) | PartSpec::Other => {}
+    }
+    Ok(())
+}
+
+fn check_wire_range(lo: Option<u32>, hi: Option<u32>, kind: &str) -> Result<(), String> {
+    if let Some(lo) = lo {
+        if lo == 0 {
+            return Err(format!("线径下限必须大于 0（{kind}按线径选型）"));
+        }
+    }
+    if let (Some(lo), Some(hi)) = (lo, hi) {
+        if lo > hi {
+            return Err("线径下限不能大于上限".to_string());
+        }
+    }
+    Ok(())
 }
 
 /// 一个接插件物料的「适配关系」：库里所有条目 + 内存索引。
@@ -342,7 +741,7 @@ impl ConnectorLibrary {
     pub fn of_kind(&self, kind: PartKind) -> Vec<&ConnectorPart> {
         self.parts
             .values()
-            .filter(|part| part.kind == kind)
+            .filter(|part| part.kind() == kind)
             .collect()
     }
 
@@ -383,14 +782,15 @@ impl ConnectorLibrary {
                     return true;
                 }
                 let haystack = format!(
-                    "{} {} {} {} {} {} {}",
+                    "{} {} {} {} {} {} {} {}",
                     part.code,
                     part.name,
                     part.group,
                     part.series,
                     part.remark,
-                    part.gender,
-                    part.kind.as_str()
+                    part.gender(),
+                    part.sealing(),
+                    part.kind().as_str()
                 )
                 .to_uppercase();
                 terms.iter().all(|term| haystack.contains(term))
@@ -408,9 +808,13 @@ impl ConnectorLibrary {
         let host_series = host.series.trim().to_uppercase();
         let mut out: Vec<&ConnectorPart> = self
             .iter()
-            .filter(|part| part.kind == kind && !eq_code(&part.code, &host.code))
+            .filter(|part| part.kind() == kind && !eq_code(&part.code, &host.code))
             .filter(|part| {
-                if part.fits.iter().any(|code| eq_code(code, &host.code)) {
+                if part
+                    .fits()
+                    .iter()
+                    .any(|code| eq_code(code, &host.code))
+                {
                     return true;
                 }
                 !host_series.is_empty()
@@ -419,10 +823,10 @@ impl ConnectorLibrary {
             })
             .collect();
         out.sort_by(|a, b| {
-            b.fits
+            b.fits()
                 .iter()
                 .any(|code| eq_code(code, &host.code))
-                .cmp(&a.fits.iter().any(|code| eq_code(code, &host.code)))
+                .cmp(&a.fits().iter().any(|code| eq_code(code, &host.code)))
                 .then_with(|| a.code.cmp(&b.code))
         });
         out
@@ -476,9 +880,13 @@ impl ConnectorLibrary {
     pub fn hosts_of(&self, part: &ConnectorPart) -> Vec<&ConnectorPart> {
         let series = part.series.trim().to_uppercase();
         self.iter()
-            .filter(|host| host.kind == PartKind::Sheath && !eq_code(&host.code, &part.code))
+            .filter(|host| host.kind() == PartKind::Sheath && !eq_code(&host.code, &part.code))
             .filter(|host| {
-                if part.fits.iter().any(|code| eq_code(code, &host.code)) {
+                if part
+                    .fits()
+                    .iter()
+                    .any(|code| eq_code(code, &host.code))
+                {
                     return true;
                 }
                 !series.is_empty()
@@ -579,6 +987,10 @@ fn number_of(value: Option<&serde_json::Value>) -> Option<i64> {
     }
     // 手工填的 JSON 里常写成 "6" 或 6.0，都认
     value.as_f64().map(|n| n as i64)
+}
+
+fn u32_of(value: Option<&serde_json::Value>) -> Option<u32> {
+    number_of(value).and_then(|n| u32::try_from(n).ok())
 }
 
 fn list_of(value: Option<&serde_json::Value>) -> Vec<String> {

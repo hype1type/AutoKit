@@ -82,6 +82,10 @@ core 类型多数没有 `Serialize`，由 `carre-mcp` 手工映射成稳定的 c
 - 服务只在本应用进程内有效，退出应用后停止，下次启动默认关闭。桌面端仍默认推荐 stdio 方式，
   局域网 HTTP 为可选能力；Android 设置页同时展示本机地址、局域网地址和可复制的 HTTP 客户端配置。
 
+## 写入后界面刷新
+
+MCP 每次成功提交或撤销都会原子写入变更通知 `<数据根>/carre/config/mcp/last_change.json`，内含递增序号与最近一段事件队列（范围、项目、线束、变更集摘要），宿主按序号逐条消费，短时间连续提交多个范围也不会漏。AutoKit 宿主发现变化后刷新接插件库等内存缓存，并向界面广播 `carre:mcp-changed`：当前已打开的接插件库 / 器件 / 电源接地 / 线束 / 节点 / 导线（含显式逻辑导线）/ 图纸 / 符号库 / 反查页会自动重读，代号册模块缓存也会失效重载；当前页有未保存草稿时只更新列表并提示，不覆盖草稿。
+
 ## 受控写入（第一批 + 第二批 + 第三批）
 
 开启写入后共有 30 个工具（`write` 分组）：
@@ -113,7 +117,11 @@ core 类型多数没有 `Serialize`，由 `carre-mcp` 手工映射成稳定的 c
 | `plan_set_current_code_book` | 切换当前代号册（按三类分别切换） |
 | `plan_save_symbol` | 新增或修改自定义符号（不传 id 自动生成；传内置 id 创建 / 更新覆盖记录）；内存中完成规范化、校验与图元检查，至少 1 个图元 |
 | `plan_delete_symbol` | 删除自定义符号 / 覆盖记录（内置符号本身不可删）；仍有器件引用该符号时在 warnings 提示会回退为按功能 / 类别自动匹配 |
-| `plan_save_connector_part` | 新增或修改接插件库条目（件号大小写不敏感匹配；已存在按补丁更新，不存在需 kind / group）；校验护套孔数与线径上下限 |
+| `plan_save_housing` | 新增或修改护套（件号大小写不敏感匹配；已存在按补丁更新）；只接受护套字段 `cavities`（必填 >0）、`gender`、`sealing`；拒绝其它类别字段和用本工具修改非护套件号 |
+| `plan_save_terminal` | 新增或修改端子；只接受 `gender`、`wireMin`（必填 >0）、`wireMax`、`ratedCurrentMa`、`fits`；拒绝护套 / 防水栓 / 盲堵专属字段 |
+| `plan_save_seal` | 新增或修改防水栓；只接受 `wireMin`（必填 >0）、`wireMax`、`fits`；拒绝孔数、公母、额定电流、防护等级 |
+| `plan_save_plug` | 新增或修改盲堵；只接受 `fits`（按分组 + 系列适配护套）；拒绝孔数、线径、电流、防护等级 |
+| `plan_save_other_connector_part` | 新增或修改「其它」类别接插件库条目；只接受公共字段 `code`、`name`、`group`、`series`、`remark`，不启用专属规格字段 |
 | `plan_delete_connector_part` | 删除接插件库中的指定件号；仍有接插件型号引用时在 warnings 提示断引用与物料清单影响 |
 | `apply_change_plan` | 提交计划：锁内重读、比对内容指纹防过期、重新校验、保存并记录变更集 |
 | `list_change_sets` | 列出最近 MCP 变更记录（可按项目/线束筛选），含提交时的 `result` 修改结果与 `diff` 差异 |
@@ -154,9 +162,10 @@ Windows 独立进程直接通过 `carre-core` 的 SQLite 事务写入；若 Auto
 | 接插件与导线 | `list_connectors`、`list_pins`、`list_wires`（导线查询）、`get_wire_detail`、`get_wire_bom` |
 | 器件与电源 | `list_devices`、`get_device_detail`、`list_logical_wires`、`get_power_summary`、`get_power_allocation`（电源分配）、`get_ground_allocation`（接地分配） |
 | 节点与走向 | `list_nodes`、`get_node_detail` |
+接插件库写入的 `wireMin` / `wireMax` 与全项目导线字段一致，均为 mm²×100 的整数（如 0.35 mm² 传 35）；`ratedCurrentMa` 单位为 mA。查询 `search_connector_parts` 的每条结果输出公共字段 `code` / `name` / `kind` / `group` / `series` / `remark`、按类别生成的 `spec` 对象（护套：`cavities` / `gender` / `sealing`；端子：`gender` / `wireMin` / `wireMax` / `wireMinMm2` / `wireMaxMm2` / `ratedCurrentMa` / `fits`；防水栓：`wireMin` / `wireMax` / `wireMinMm2` / `wireMaxMm2` / `fits`；盲堵：`fits`；其它：`{}`），以及该条目按类别校验的问题列表 `issues`（旧库中跨类别残留字段按类别忽略，不参与校验）。
 | 标准件、接插件库、符号库与代号册 | `search_standard_parts`、`lookup_standard_part`（标准件编号查询）、`search_connector_parts`、`list_symbols`、`get_symbol`、`list_code_books`、`get_code_book` |
 | 工具模板与数据页（Windows） | `list_templates`、`get_template`、`list_pages`、`get_page`、`list_page_entries`、`get_page_entry` |
-| 受控写入（默认关闭） | `plan_create_harness`、`plan_update_harness`、`plan_add_tree_node`、`plan_update_tree_node`、`plan_update_tree_segment`、`plan_create_connector`、`plan_update_connector`、`plan_add_pin`、`plan_update_pin`、`plan_create_wire`、`plan_update_wire`、`plan_create_device`、`plan_update_device`、`plan_delete_device`、`plan_save_fuse`、`plan_delete_fuse`、`plan_save_ground`、`plan_delete_ground`、`plan_save_box`、`plan_delete_box`、`plan_save_code_book`、`plan_delete_code_book`、`plan_set_current_code_book`、`plan_save_symbol`、`plan_delete_symbol`、`plan_save_connector_part`、`plan_delete_connector_part`、`apply_change_plan`、`list_change_sets`、`undo_change_set` |
+| 受控写入（默认关闭） | `plan_create_harness`、`plan_update_harness`、`plan_add_tree_node`、`plan_update_tree_node`、`plan_update_tree_segment`、`plan_create_connector`、`plan_update_connector`、`plan_add_pin`、`plan_update_pin`、`plan_create_wire`、`plan_update_wire`、`plan_create_device`、`plan_update_device`、`plan_delete_device`、`plan_save_fuse`、`plan_delete_fuse`、`plan_save_ground`、`plan_delete_ground`、`plan_save_box`、`plan_delete_box`、`plan_save_code_book`、`plan_delete_code_book`、`plan_set_current_code_book`、`plan_save_symbol`、`plan_delete_symbol`、`plan_save_housing`、`plan_save_terminal`、`plan_save_seal`、`plan_save_plug`、`plan_save_other_connector_part`、`plan_delete_connector_part`、`apply_change_plan`、`list_change_sets`、`undo_change_set` |
 
 列表类工具支持 `limit`（默认 100，最大 500）与 `offset`，返回 `{ total, offset, limit, hasMore, nextOffset, items }`。
 

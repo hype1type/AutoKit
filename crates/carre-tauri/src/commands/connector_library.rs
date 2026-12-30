@@ -13,7 +13,9 @@ use tauri::State;
 
 use std::collections::HashSet;
 
-use carre_core::connector_library::{apply_guess, guess_lines, guess_part, ConnectorPart, Guess, PartKind};
+use carre_core::connector_library::{
+    apply_guess, guess_lines, guess_part, validate_part, ConnectorPart, Guess, PartFields, PartKind,
+};
 
 use crate::error::{invalid, CmdResult};
 use crate::state::AppState;
@@ -37,8 +39,8 @@ pub struct PartRow {
     pub gender: String,
     pub wire_lo: Option<u32>,
     pub wire_hi: Option<u32>,
-    /// 端子额定电流（mA）。空的 = 库里还没录。
-    pub rated_current_ma: Option<u32>,
+    /// 端子额定电流（mA）。空的 = 库里还没录。前端字段名与 MCP 统一为 currentMa。
+    pub current_ma: Option<u32>,
     pub sealing: String,
     pub fits: Vec<String>,
     pub remark: String,
@@ -50,21 +52,21 @@ impl PartRow {
             code: part.code.clone(),
             name: part.name.clone(),
             group: part.group.clone(),
-            kind: part.kind.as_str().to_string(),
+            kind: part.kind().as_str().to_string(),
             series: part.series.clone(),
-            cavities: part.cavities,
-            gender: part.gender.clone(),
-            wire_lo: part.wire_lo,
-            wire_hi: part.wire_hi,
-            rated_current_ma: part.rated_current_ma,
-            sealing: part.sealing.clone(),
-            fits: part.fits.clone(),
+            cavities: part.cavities(),
+            gender: part.gender().to_string(),
+            wire_lo: part.wire_lo(),
+            wire_hi: part.wire_hi(),
+            current_ma: part.rated_current_ma(),
+            sealing: part.sealing().to_string(),
+            fits: part.fits().to_vec(),
             remark: part.remark.clone(),
         }
     }
 
     fn into_part(self) -> ConnectorPart {
-        ConnectorPart {
+        ConnectorPart::from_fields(PartFields {
             code: self.code.trim().to_string(),
             name: self.name.trim().to_string(),
             kind: PartKind::parse(&self.kind),
@@ -74,11 +76,11 @@ impl PartRow {
             gender: self.gender.trim().to_string(),
             wire_lo: self.wire_lo,
             wire_hi: self.wire_hi,
-            rated_current_ma: self.rated_current_ma,
+            rated_current_ma: self.current_ma,
             sealing: self.sealing.trim().to_string(),
             fits: self.fits,
             remark: self.remark,
-        }
+        })
     }
 }
 
@@ -101,7 +103,7 @@ pub fn list(
     let rows: Vec<PartRow> = library
         .search(keyword.unwrap_or(""))
         .into_iter()
-        .filter(|part| want.is_none_or(|filter| part.kind == filter))
+        .filter(|part| want.is_none_or(|filter| part.kind() == filter))
         .map(PartRow::of)
         .collect();
     Ok(rows)
@@ -130,7 +132,7 @@ pub fn counts(state: &AppState, keyword: Option<&str>) -> CmdResult<Vec<KindCoun
         .iter()
         .map(|want| KindCount {
             kind: want.as_str().to_string(),
-            count: rows.iter().filter(|part| part.kind == *want).count(),
+            count: rows.iter().filter(|part| part.kind() == *want).count(),
         })
         .collect())
 }
@@ -227,22 +229,7 @@ pub fn hosts(state: &AppState, code: &str) -> CmdResult<Vec<PartRow>> {
 /// 新增或覆盖一条，落盘后刷新快照。
 pub fn save(state: &AppState, row: PartRow) -> CmdResult<PartRow> {
     let part = row.into_part();
-    if part.code.is_empty() {
-        return Err(invalid("件号不能为空"));
-    }
-    if part.group.is_empty() {
-        return Err(invalid("分组不能为空：用来区分 DG / 安普等接插件体系"));
-    }
-    // 护套必须有孔数：孔位定义的行数是它生成的，「没有孔数的护套」到后面
-    // 根本开不出孔位表来。这里挡住，比让它带着空值流到后面强。
-    if part.kind == PartKind::Sheath && part.cavities.unwrap_or(0) == 0 {
-        return Err(invalid("护套必须填孔数（孔位定义按它生成，不能空）"));
-    }
-    if let (Some(lo), Some(hi)) = (part.wire_lo, part.wire_hi) {
-        if lo > hi {
-            return Err(invalid("线径下限不能大于上限"));
-        }
-    }
+    validate_part(&part).map_err(|message| invalid(&message))?;
     let mut library = (*state.connector_library()).clone();
     library.upsert(part.clone());
     library.save()?;
@@ -277,7 +264,7 @@ pub struct ImportRow {
     pub name: String,
     /// 改动了哪几项；跳过时说为什么跳过。
     pub note: String,
-    /// `新增` / `覆盖` / `无变化` / `已存在` / `重复` / `未识别`。
+    /// `新增` / `覆盖` / `无变化` / `已存在` / `重复` / `未识别` / `无效`。
     pub status: String,
 }
 
@@ -374,15 +361,16 @@ pub fn import(
             part.group = group.to_string();
         }
         let filled = apply_guess(&mut part, &guess);
-        if part.kind == PartKind::Sheath && part.cavities.unwrap_or(0) == 0 {
-            // 件号里读不出孔数的护套存不进库（孔位定义的行数按它生成）
+        if let Err(problem) = validate_part(&part) {
+            // 按当前类别必填的字段（护套孔数 / 端子与防水栓线径下限）读不出来时
+            // 不入库，避免产生看似成功、选型却永远配不上的记录。
             result.skipped += 1;
             result.rows.push(ImportRow {
                 code,
-                kind: part.kind.as_str().to_string(),
+                kind: part.kind().as_str().to_string(),
                 name: part.name.clone(),
-                note: "护套读不出孔数，先别入库".to_string(),
-                status: "未识别".to_string(),
+                note: problem,
+                status: "无效".to_string(),
             });
             continue;
         }
@@ -395,7 +383,7 @@ pub fn import(
         }
         result.rows.push(ImportRow {
             code: part.code.clone(),
-            kind: part.kind.as_str().to_string(),
+            kind: part.kind().as_str().to_string(),
             name: part.name.clone(),
             note: if filled.is_empty() {
                 "没有要改的字段（已经和件号一致）".to_string()
@@ -432,7 +420,7 @@ pub fn fill_all(state: &AppState, dry_run: bool) -> CmdResult<ImportResult> {
             result.skipped += 1;
             result.rows.push(ImportRow {
                 code,
-                kind: part.kind.as_str().to_string(),
+                kind: part.kind().as_str().to_string(),
                 name: part.name.clone(),
                 note: guess.notes.join("；"),
                 status: "未识别".to_string(),
@@ -440,6 +428,17 @@ pub fn fill_all(state: &AppState, dry_run: bool) -> CmdResult<ImportResult> {
             continue;
         }
         let changed = apply_guess(&mut part, &guess);
+        if let Err(problem) = validate_part(&part) {
+            result.skipped += 1;
+            result.rows.push(ImportRow {
+                code,
+                kind: part.kind().as_str().to_string(),
+                name: part.name.clone(),
+                note: problem,
+                status: "无效".to_string(),
+            });
+            continue;
+        }
         let status = if changed.is_empty() {
             "无变化"
         } else {
@@ -452,7 +451,7 @@ pub fn fill_all(state: &AppState, dry_run: bool) -> CmdResult<ImportResult> {
         }
         result.rows.push(ImportRow {
             code,
-            kind: part.kind.as_str().to_string(),
+            kind: part.kind().as_str().to_string(),
             name: part.name.clone(),
             note: if changed.is_empty() {
                 "字段已经和件号一致".to_string()

@@ -200,7 +200,7 @@ fn expand_connector(
     // 型号查不到就推不出任何配件：孔位上写着「已用」也没用
     let Some(host) = host else { return };
 
-    let sealed = !host.sealing.trim().is_empty();
+    let sealed = !host.sealing().trim().is_empty();
     if !sealed {
         gaps.push(format!(
             "{label}（{}）：护套没标防水等级 —— 按非防水处理，未计防水栓",
@@ -496,11 +496,11 @@ fn look_up<'a>(
         return None;
     }
     match connector_library.get(model) {
-        Some(part) if part.kind == PartKind::Sheath => Some(part),
+        Some(part) if part.kind() == PartKind::Sheath => Some(part),
         Some(part) => {
             gaps.push(format!(
                 "{label}：型号 {model} 在接插件库里是{}，不是护套 —— 端子 / 防水栓 / 盲堵都没算",
-                part.kind.as_str()
+                part.kind().as_str()
             ));
             None
         }

@@ -20,6 +20,7 @@ import {
 } from '../api/harness'
 import SplicePanel from '../components/harness/SplicePanel.vue'
 import NodeTopologyPanel from '../components/nodes/NodeTopologyPanel.vue'
+import { mcpEventMatchesHarness, mcpEventMatchesProject, useMcpRefresh } from '../composables/useMcpRefresh'
 import { useWireTable } from '../composables/useWireTable'
 import type { TopologyViewMode } from '../ui/nodeTopologyViews'
 import { useAppStore } from '../stores/app'
@@ -57,6 +58,8 @@ const anyDirty = computed(() => topologyDirty.value || wires.dirty.value)
 const activeDirty = computed(() => (tab.value === 'topology' ? topologyDirty.value : wires.dirty.value))
 
 let loadSeq = 0
+/** 外部变更后重挂拓扑面板，保证面板重新读走向树。 */
+const mcpReloadKey = ref(0)
 
 async function loadHarnessList(): Promise<void> {
   try {
@@ -160,6 +163,20 @@ const leaveGuard = async (): Promise<boolean> => {
   return confirmAction('节点有未保存的改动，离开就丢了。继续吗？', { danger: true })
 }
 
+useMcpRefresh(async (event) => {
+  if (event.scope !== 'harness' || !mcpEventMatchesProject(event, app.projectId)) return
+  await loadHarnessList()
+  const id = harnessId.value
+  if (!id || !mcpEventMatchesHarness(event, app.projectId, id)) return
+  if (anyDirty.value) {
+    toastOk('MCP 已修改当前线束节点；当前有未保存改动，草稿已保留')
+    return
+  }
+  mcpReloadKey.value += 1
+  await loadHarnessData(id)
+  toastOk('MCP 已修改节点 / 走向，已刷新')
+})
+
 onMounted(async () => {
   setLeaveGuard(leaveGuard)
   await loadHarnessList()
@@ -244,6 +261,7 @@ watch(
         <template v-if="doc">
           <div v-show="tab === 'topology'" class="np-panel">
             <NodeTopologyPanel
+              :key="mcpReloadKey"
               :harness-id="harnessId"
               :connectors="doc.connectors"
               :view-mode="topoView"

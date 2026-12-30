@@ -38,10 +38,19 @@ import BatchImportDialog from '../components/connector-library/BatchImportDialog
 import PartBoard from '../components/connector-library/PartBoard.vue'
 import PartInspector from '../components/connector-library/PartInspector.vue'
 import PartList from '../components/connector-library/PartList.vue'
+import { useMcpRefresh } from '../composables/useMcpRefresh'
 import { useAppStore } from '../stores/app'
 import { alertText, confirmAction, toastError, toastOk } from '../ui/feedback'
 import { impactMessage, needsImpactConfirm } from '../ui/harnessImpact'
-import { DEFAULT_GROUP, emptyPart, parseFits, validatePart, PART_KINDS } from '../ui/connectorLibraryForm'
+import {
+  DEFAULT_GROUP,
+  emptyPart,
+  hasFits,
+  normalizePartForKind,
+  parseFits,
+  validatePart,
+  PART_KINDS
+} from '../ui/connectorLibraryForm'
 
 /** 左栏类别筛子：`''` = 全部。 */
 const ALL = ''
@@ -87,7 +96,15 @@ const showImport = ref(false)
 
 const app = useAppStore()
 
-const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(baseline.value))
+const dirty = computed(() => {
+  // 适应配覆盖是独立文本输入（提交前才拆成数组），必须一起参与脏检查，
+  // 否则只改这一栏时「保存」按钮不会亮，改动会静默丢掉。
+  const current = {
+    ...draft.value,
+    fits: hasFits(draft.value.kind) ? parseFits(fitsText.value) : []
+  }
+  return JSON.stringify(current) !== JSON.stringify(baseline.value)
+})
 
 const canSave = computed(() => !busy.value && dirty.value)
 
@@ -159,10 +176,59 @@ async function load(): Promise<void> {
   }
 }
 
+/**
+ * MCP 写入（含独立进程）后刷新列表。
+ *
+ * 有未保存草稿时只更新左侧列表 / 计数，不覆盖右侧正在编辑的内容；无草稿时把当前选中
+ * 条目的最新内容顶上来，适配关系一并重读。
+ */
+async function refreshAfterMcp(): Promise<void> {
+  if (busy.value) return
+  await load()
+  if (isNew.value || !active.value) return
+  const code = active.value
+  let row = rows.value.find((item) => item.code === code)
+  if (!row) {
+    try {
+      const hits = await listConnectorParts(code)
+      row = hits.find((item) => item.code === code)
+    } catch {
+      row = undefined
+    }
+  }
+  if (!row) {
+    if (!dirty.value) {
+      const fallback = rows.value[0]
+      if (fallback) {
+        apply(fallback)
+      } else {
+        active.value = ''
+        isNew.value = false
+        draft.value = emptyPart()
+        baseline.value = emptyPart()
+        fitsText.value = ''
+        mates.value = {}
+        hosts.value = []
+      }
+    }
+    return
+  }
+  if (dirty.value) {
+    toastOk('MCP 已修改接插件库；当前有未保存改动，草稿已保留')
+    return
+  }
+  apply(row)
+  toastOk('MCP 已修改接插件库，已刷新')
+}
+
+useMcpRefresh((event) => {
+  if (event.scope === 'connector_library') void refreshAfterMcp()
+})
+
 /** 点一条：有未保存的改动就先问。 */
 async function select(code: string): Promise<void> {
   if (code === active.value && !isNew.value) return
-  if (dirty.value && !isNew.value) {
+  if (dirty.value) {
     if (!(await confirmAction('当前这条有未保存的改动，换一条就丢了。继续吗？', { danger: true }))) {
       return
     }
@@ -187,12 +253,20 @@ function apply(part: PartRow): void {
   isNew.value = false
   draft.value = { ...part, fits: [...part.fits] }
   baseline.value = JSON.parse(JSON.stringify(draft.value)) as PartRow
-  fitsText.value = part.fits.join('、')
+  fitsText.value = hasFits(part.kind) ? part.fits.join('、') : ''
+
   guessInfo.value = null
   void loadRelations()
 }
 
-function startNew(): void {
+async function startNew(): Promise<void> {
+  if (dirty.value) {
+    if (
+      !(await confirmAction('当前这条有未保存的改动，新增一条就丢了。继续吗？', { danger: true }))
+    ) {
+      return
+    }
+  }
   active.value = ''
   isNew.value = true
   // 正在筛某个分组就按那个分组新建（少点一下）；否则默认 DG（当前唯一的体系）
@@ -233,7 +307,8 @@ async function parseCode(): Promise<void> {
       }
       return
     }
-    draft.value = result.part
+    draft.value = normalizePartForKind(result.part)
+    fitsText.value = hasFits(draft.value.kind) ? draft.value.fits.join('、') : ''
     guessInfo.value = {
       ok: true,
       title: result.guess.title || result.part.name,
@@ -252,7 +327,7 @@ async function parseCode(): Promise<void> {
  */
 async function fillAll(): Promise<void> {
   const ok = await confirmAction(
-    '全库按件号重算：类别、名称、系列、孔数、公母、线径会被件号覆盖（防护、适配覆盖、备注不动）。认不出的条目原样保留。继续吗？',
+    '全库按件号重算：类别、名称、系列、孔数、公母、线径会被件号覆盖（防护、适配覆盖、备注不动）。认不出的条目原样保留，缺当前类别必填项的条目不写入。继续吗？',
     { confirmText: '补齐' }
   )
   if (!ok) return
@@ -260,10 +335,14 @@ async function fillAll(): Promise<void> {
     const result = await connectorLibraryFillAll()
     await load()
     const missed = result.rows.filter((row) => row.status === '未识别').map((row) => row.code)
+    const invalid = result.rows
+      .filter((row) => row.status === '无效')
+      .map((row) => `${row.code}（${row.note}）`)
     toastOk(`已补齐 ${result.updated} 条，跳过 ${result.skipped} 条`)
-    if (missed.length) {
-      await alertText(`这些条目认不出件号，没有动：${missed.join('、')}`, '批量补齐')
-    }
+    const lines: string[] = []
+    if (missed.length) lines.push(`这些条目认不出件号，没有动：${missed.join('、')}`)
+    if (invalid.length) lines.push(`这些条目缺当前类别必填项，没有写入：\n${invalid.join('\n')}`)
+    if (lines.length) await alertText(lines.join('\n\n'), '批量补齐')
   } catch (err) {
     toastError(err, '批量补齐')
   }
@@ -281,12 +360,12 @@ function pickKind(): PartKind {
 
 async function save(): Promise<void> {
   if (busy.value) return
-  const part: PartRow = {
+  const part: PartRow = normalizePartForKind({
     ...draft.value,
     code: draft.value.code.trim(),
     group: draft.value.group.trim(),
-    fits: parseFits(fitsText.value)
-  }
+    fits: hasFits(draft.value.kind) ? parseFits(fitsText.value) : []
+  })
   const problem = validatePart(part)
   if (problem) {
     toastError(problem, '保存接插件物料')
@@ -361,7 +440,7 @@ async function loadRelations(): Promise<void> {
       const want: PartRow['kind'][] = ['端子', '防水栓', '盲堵']
       const entries = await Promise.all(want.map((kind) => connectorLibraryMates(code, kind)))
       mates.value = Object.fromEntries(want.map((kind, at) => [kind, entries[at]]))
-    } else {
+    } else if (draft.value.kind === '端子' || draft.value.kind === '防水栓' || draft.value.kind === '盲堵') {
       hosts.value = await connectorLibraryHosts(code)
     }
   } catch (err) {
@@ -378,16 +457,10 @@ function onCodeChange(): void {
   }
 }
 
-/** 改类别时顺手清掉不适用的字段，免得留下「端子上有个孔数」。 */
+/** 改类别时清掉不适用字段（规则集中在 connectorLibraryForm 的 normalizePartForKind）。 */
 function onKindChange(): void {
-  const kind = draft.value.kind
-  draft.value.cavities = kind === '护套' ? (draft.value.cavities ?? 1) : null
-  if (kind !== '端子' && kind !== '防水栓') {
-    draft.value.wireLo = null
-    draft.value.wireHi = null
-  }
-  // 额定电流只有端子有
-  if (kind !== '端子') draft.value.currentMa = null
+  draft.value = normalizePartForKind(draft.value)
+  if (!hasFits(draft.value.kind)) fitsText.value = ''
   void loadRelations()
 }
 

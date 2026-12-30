@@ -29,6 +29,7 @@ import {
 import GroupPanel from '../components/harness/GroupPanel.vue'
 import WireTable from '../components/harness/WireTable.vue'
 import LogicalWirePanel from '../components/wires/LogicalWirePanel.vue'
+import { mcpEventMatchesHarness, mcpEventMatchesProject, useMcpRefresh } from '../composables/useMcpRefresh'
 import { usePowerOptions } from '../composables/usePowerOptions'
 import { useWireEndpoints } from '../composables/useWireEndpoints'
 import { useWireTable } from '../composables/useWireTable'
@@ -286,6 +287,28 @@ const leaveGuard = async (): Promise<boolean> => {
   if (!anyDirty.value) return true
   return confirmAction('导线有未保存的改动，离开就丢了。继续吗？', { danger: true })
 }
+
+useMcpRefresh(async (event) => {
+  if (!mcpEventMatchesProject(event, app.projectId)) return
+  if (event.scope === 'device') {
+    await loadDeviceOptions()
+    return
+  }
+  if (event.scope === 'power') {
+    await power.reload()
+    return
+  }
+  if (event.scope !== 'harness') return
+  await loadHarnessList()
+  const id = harnessId.value
+  if (!id || !mcpEventMatchesHarness(event, app.projectId, id)) return
+  if (anyDirty.value) {
+    toastOk('MCP 已修改当前线束导线；当前有未保存改动，草稿已保留')
+    return
+  }
+  await loadHarnessData(id)
+  toastOk('MCP 已修改线束导线，已刷新')
+})
 
 onMounted(async () => {
   setLeaveGuard(leaveGuard)

@@ -35,7 +35,7 @@ fn load_from_conn(conn: &mut Connection) -> Result<ConnectorLibrary, String> {
         .query_map([], |row| {
             let kind: String = row.get(2)?;
             let fits_json: String = row.get(11)?;
-            Ok(ConnectorPart {
+            Ok(ConnectorPart::from_fields(PartFields {
                 code: row.get(0)?,
                 name: row.get(1)?,
                 kind: PartKind::parse(&kind),
@@ -49,7 +49,7 @@ fn load_from_conn(conn: &mut Connection) -> Result<ConnectorLibrary, String> {
                 sealing: row.get(10)?,
                 fits: serde_json::from_str(&fits_json).unwrap_or_default(),
                 remark: row.get(12)?,
-            })
+            }))
         })
         .map_err(|e| crate::db::db_err("读取接插件库失败", e))?;
     for row in rows {
@@ -65,7 +65,8 @@ pub(crate) fn replace_connector_library(conn: &Connection, connector_library: &C
         .map_err(|e| crate::db::db_err("清空接插件库失败", e))?;
     let now = crate::db::now_ts();
     for part in connector_library.parts.values() {
-        let fits = serde_json::to_string(&part.fits)
+        let fields = part.to_fields();
+        let fits = serde_json::to_string(&fields.fits)
             .map_err(|e| format!("序列化适配列表失败：{e}"))?;
         conn.execute(
             "INSERT INTO connector_part(
@@ -73,19 +74,19 @@ pub(crate) fn replace_connector_library(conn: &Connection, connector_library: &C
                 wire_lo, wire_hi, rated_current_ma, sealing, fits_json, remark, updated_at
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
-                part.code,
-                part.name,
-                part.kind.as_str(),
-                part.group,
-                part.series,
-                part.cavities,
-                part.gender,
-                part.wire_lo,
-                part.wire_hi,
-                part.rated_current_ma,
-                part.sealing,
+                fields.code,
+                fields.name,
+                fields.kind.as_str(),
+                fields.group,
+                fields.series,
+                fields.cavities,
+                fields.gender,
+                fields.wire_lo,
+                fields.wire_hi,
+                fields.rated_current_ma,
+                fields.sealing,
                 fits,
-                part.remark,
+                fields.remark,
                 now
             ],
         )
@@ -107,7 +108,8 @@ pub(super) fn save_default(connector_library: &ConnectorLibrary) -> Result<(), S
             .map_err(|e| crate::db::db_err("清空接插件库失败", e))?;
         let now = crate::db::now_ts();
         for part in connector_library.parts.values() {
-            let fits = serde_json::to_string(&part.fits)
+            let fields = part.to_fields();
+            let fits = serde_json::to_string(&fields.fits)
                 .map_err(|e| format!("序列化适配列表失败：{e}"))?;
             tx.execute(
                 "INSERT INTO connector_part(
@@ -115,19 +117,19 @@ pub(super) fn save_default(connector_library: &ConnectorLibrary) -> Result<(), S
                     wire_lo, wire_hi, rated_current_ma, sealing, fits_json, remark, updated_at
                  ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
                 params![
-                    part.code,
-                    part.name,
-                    part.kind.as_str(),
-                    part.group,
-                    part.series,
-                    part.cavities,
-                    part.gender,
-                    part.wire_lo,
-                    part.wire_hi,
-                    part.rated_current_ma,
-                    part.sealing,
+                    fields.code,
+                    fields.name,
+                    fields.kind.as_str(),
+                    fields.group,
+                    fields.series,
+                    fields.cavities,
+                    fields.gender,
+                    fields.wire_lo,
+                    fields.wire_hi,
+                    fields.rated_current_ma,
+                    fields.sealing,
                     fits,
-                    part.remark,
+                    fields.remark,
                     now
                 ],
             )

@@ -50,6 +50,7 @@ import SchematicEditorWorkbench from '../components/schematic-editor/SchematicEd
 import SchematicCanvas from '../components/schematic/SchematicCanvas.vue'
 import SchematicInspector from '../components/schematic/SchematicInspector.vue'
 import SchematicSearch from '../components/schematic/SchematicSearch.vue'
+import { useMcpRefresh } from '../composables/useMcpRefresh'
 import { useAppStore } from '../stores/app'
 import { toastError, toastOk } from '../ui/feedback'
 import { buildBoardModel, type BoardModel, type SheetLayoutPreset } from '../ui/schematicBoard'
@@ -772,6 +773,36 @@ async function boardLeaveGuard(): Promise<boolean> {
   if (ok) boardDirty.value = false
   return ok
 }
+
+useMcpRefresh(async (event) => {
+  const affectsBoard = ['harness', 'device', 'power', 'connector_library', 'symbol'].includes(
+    event.scope ?? ''
+  )
+  if (!affectsBoard) return
+  if (event.projectId && event.projectId !== app.projectId) return
+  if (event.scope === 'harness' && event.harnessId && event.harnessId !== harnessId.value) {
+    try {
+      harnesses.value = await listHarness()
+    } catch {
+      /* 清单刷新失败不挡当前图纸 */
+    }
+    return
+  }
+  if (event.scope === 'harness') {
+    try {
+      harnesses.value = await listHarness()
+    } catch {
+      /* 同上 */
+    }
+  }
+  if (!harnessId.value) return
+  if (boardDirty.value || editorDirty.value) {
+    toastOk('MCP 已修改数据；当前图纸有未保存改动，草稿已保留')
+    return
+  }
+  await reloadCurrent()
+  toastOk('MCP 已修改数据，图纸已刷新')
+})
 
 onMounted(() => {
   setLeaveGuard(boardLeaveGuard)

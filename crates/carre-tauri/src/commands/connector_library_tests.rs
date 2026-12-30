@@ -28,11 +28,33 @@ fn sheath_row(code: &str) -> PartRow {
         gender: "母".into(),
         wire_lo: None,
         wire_hi: None,
-        rated_current_ma: None,
+        current_ma: None,
         sealing: "IP67".into(),
         fits: Vec::new(),
         remark: String::new(),
     }
+}
+
+fn terminal_row(code: &str) -> PartRow {
+    let mut row = sheath_row(code);
+    row.kind = "端子".into();
+    row.gender = "插座".into();
+    row.cavities = None;
+    row.wire_lo = Some(75);
+    row.wire_hi = Some(150);
+    row.sealing = String::new();
+    row
+}
+
+fn seal_row(code: &str) -> PartRow {
+    let mut row = sheath_row(code);
+    row.kind = "防水栓".into();
+    row.gender = String::new();
+    row.cavities = None;
+    row.wire_lo = Some(75);
+    row.wire_hi = Some(150);
+    row.sealing = String::new();
+    row
 }
 
 #[test]
@@ -72,9 +94,7 @@ fn save_refuses_a_part_without_a_group() {
 fn save_refuses_a_reversed_wire_range() {
     let _lock = lock();
     let state = crate::test_support::state();
-    let mut row = sheath_row("T-REVERSED");
-    row.kind = "端子".into();
-    row.cavities = None;
+    let mut row = terminal_row("T-REVERSED");
     row.wire_lo = Some(150);
     row.wire_hi = Some(75);
     assert!(save(&state, row).unwrap_err().contains("下限"));
@@ -101,9 +121,7 @@ fn groups_are_deduped_and_used_for_matching() {
     let _lock = lock();
     let state = crate::test_support::state();
     save(&state, sheath_row("T-GRP-HOST")).unwrap();
-    let mut amp = sheath_row("T-GRP-AMP");
-    amp.kind = "端子".into();
-    amp.cavities = None;
+    let mut amp = terminal_row("T-GRP-AMP");
     amp.group = "安普".into();
     save(&state, amp).unwrap();
 
@@ -122,9 +140,7 @@ fn list_filters_by_kind_and_treats_blank_as_all() {
     let _lock = lock();
     let state = crate::test_support::state();
     save(&state, sheath_row("T-KIND-A")).unwrap();
-    let mut term = sheath_row("T-KIND-B");
-    term.kind = "端子".into();
-    term.cavities = None;
+    let term = terminal_row("T-KIND-B");
     save(&state, term).unwrap();
 
     let sheaths = list(&state, Some("T-KIND-"), Some("护套")).unwrap();
@@ -141,9 +157,7 @@ fn counts_are_over_the_whole_library_not_the_current_filter() {
     let _lock = lock();
     let state = crate::test_support::state();
     save(&state, sheath_row("T-CNT-A")).unwrap();
-    let mut term = sheath_row("T-CNT-B");
-    term.kind = "端子".into();
-    term.cavities = None;
+    let term = terminal_row("T-CNT-B");
     save(&state, term).unwrap();
 
     let all = counts(&state, Some("T-CNT-")).unwrap();
@@ -168,11 +182,7 @@ fn mates_through_the_command_layer_finds_the_same_series() {
     let _lock = lock();
     let state = crate::test_support::state();
     save(&state, sheath_row("T-MATE-HOST")).unwrap();
-    let mut term = sheath_row("T-MATE-TERM");
-    term.kind = "端子".into();
-    term.cavities = None;
-    term.wire_lo = Some(75);
-    term.wire_hi = Some(150);
+    let term = terminal_row("T-MATE-TERM");
     save(&state, term).unwrap();
 
     let found = mates(&state, "T-MATE-HOST", "端子").unwrap();
@@ -308,4 +318,77 @@ fn fill_all_recomputes_every_entry_and_lists_the_ones_it_cannot_read() {
     let zd = result.rows.iter().find(|row| row.code == "T909").unwrap();
     assert_eq!(zd.status, "未识别");
     assert!(!zd.note.is_empty(), "认不出要说明理由");
+}
+
+#[test]
+fn save_checks_fields_per_kind() {
+    let _lock = lock();
+    let state = crate::test_support::state();
+
+    // 护套必须有系列
+    let mut no_series = sheath_row("T-NOSERIES");
+    no_series.series = "  ".into();
+    assert!(save(&state, no_series).unwrap_err().contains("系列"));
+
+    // 端子必须有线径下限
+    let mut no_wire = terminal_row("T-NOWIRE");
+    no_wire.wire_lo = None;
+    assert!(save(&state, no_wire).unwrap_err().contains("线径下限"));
+
+    // 防水栓也必须有线径下限
+    let mut no_seal_wire = seal_row("T-SEAL-NOWIRE");
+    no_seal_wire.wire_lo = None;
+    assert!(save(&state, no_seal_wire).unwrap_err().contains("线径下限"));
+
+    // 盲堵必须有系列
+    let mut plug = sheath_row("T-PLUG-NOSERIES");
+    plug.kind = "盲堵".into();
+    plug.cavities = None;
+    plug.series = String::new();
+    assert!(save(&state, plug).unwrap_err().contains("系列"));
+}
+
+#[test]
+fn save_drops_fields_that_do_not_belong_to_the_kind() {
+    let _lock = lock();
+    let state = crate::test_support::state();
+    let mut row = terminal_row("T-CLEAN");
+    row.cavities = Some(4);
+    row.sealing = "IP67".into();
+    let saved = save(&state, row).unwrap();
+    assert_eq!(saved.cavities, None, "端子不保存孔数");
+    assert_eq!(saved.sealing, "", "端子不保存防护等级");
+    assert_eq!(saved.wire_lo, Some(75));
+
+    let stored = list(&state, Some("T-CLEAN"), None).unwrap().remove(0);
+    assert_eq!(stored.cavities, None);
+    assert_eq!(stored.sealing, "");
+}
+
+#[test]
+fn current_ma_uses_frontend_field_name_and_roundtrips() {
+    let _lock = lock();
+    let state = crate::test_support::state();
+    let mut row = terminal_row("T-CURRENT");
+    row.current_ma = Some(10_000);
+    let saved = save(&state, row).unwrap();
+    assert_eq!(saved.current_ma, Some(10_000));
+    let json = serde_json::to_value(&saved).unwrap();
+    assert_eq!(json["currentMa"], 10_000);
+    assert!(json.get("ratedCurrentMa").is_none());
+    let stored = list(&state, Some("T-CURRENT"), None).unwrap().remove(0);
+    assert_eq!(stored.current_ma, Some(10_000));
+}
+
+#[test]
+fn import_skips_rows_that_fail_kind_validation() {
+    let _lock = lock();
+    let state = crate::test_support::state();
+    // DJ621-E6.3 是端子但件号没带适应导线代号 → 线径下限读不出，不入库
+    let result = import(&state, "DJ621-E6.3", false, false, "DG").unwrap();
+    assert_eq!(result.added, 0);
+    assert_eq!(result.skipped, 1);
+    assert_eq!(result.rows[0].status, "无效");
+    assert!(result.rows[0].note.contains("线径下限"));
+    assert!(list(&state, Some("DJ621-E6.3"), None).unwrap().is_empty());
 }

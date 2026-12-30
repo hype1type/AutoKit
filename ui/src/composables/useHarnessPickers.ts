@@ -85,5 +85,9 @@ export function useHarnessPickers(reloadKey: () => number) {
   // 存过一次线束：接插件可能被改 / 被删，配对候选里的状态与编号都旧了
   watch(reloadKey, () => void loadMates())
 
-  return { devices, mates, createDevice, reload: loadMates }
+  async function reload(): Promise<void> {
+    await Promise.all([loadDevices(), loadMates()])
+  }
+
+  return { devices, mates, createDevice, reload }
 }

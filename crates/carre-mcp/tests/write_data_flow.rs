@@ -338,21 +338,21 @@ fn mcp_data_write_covers_devices_power_libraries_and_undo() {
     // 5) 接插件库：新增 / 修改 / 删除 / 撤销
     let plan = tool(
         &service,
-        "plan_save_connector_part",
+        "plan_save_housing",
         json!({
-            "code": "DJ7021-6.3-21", "kind": "护套", "group": "DJ",
-            "name": "2孔护套", "cavities": 2, "wireMin": 35, "wireMax": 100
+            "code": "DJ7021-6.3-21", "group": "DJ",
+            "name": "2孔护套", "series": "6.3", "cavities": 2
         }),
     )
     .unwrap();
     let applied = apply(&service, &plan).unwrap();
     assert_eq!(applied["result"]["part"]["code"], "DJ7021-6.3-21");
     let part = ConnectorLibrary::load_default().get("DJ7021-6.3-21").cloned().unwrap();
-    assert_eq!(part.cavities, Some(2));
+    assert_eq!(part.cavities(), Some(2));
 
     let plan = tool(
         &service,
-        "plan_save_connector_part",
+        "plan_save_housing",
         json!({ "code": "DJ7021-6.3-21", "name": "2孔护套B" }),
     )
     .unwrap();
@@ -367,6 +367,151 @@ fn mcp_data_write_covers_devices_power_libraries_and_undo() {
         "2孔护套"
     );
 
+    // 按类别拆分的写入工具：跨类别字段直接拒绝，必填规格缺失直接拒绝
+    let bad_housing = tool(
+        &service,
+        "plan_save_housing",
+        json!({
+            "code": "DJ7021-X", "group": "DJ", "series": "6.3",
+            "cavities": 2, "wireMin": 35
+        }),
+    );
+    assert!(bad_housing.is_err(), "护套不接受 wireMin");
+    let err = bad_housing.unwrap_err();
+    assert!(err.contains("不使用字段 wireMin"), "{err}");
+
+    let bad_terminal = tool(
+        &service,
+        "plan_save_terminal",
+        json!({
+            "code": "DJ621-6.3", "group": "DJ",
+            "name": "片形插座端子", "series": "6.3", "gender": "插座"
+        }),
+    );
+    assert!(bad_terminal.is_err(), "端子缺线径下限应拒绝");
+    let err = bad_terminal.unwrap_err();
+    assert!(err.contains("线径下限"), "{err}");
+
+    let terminal_plan = tool(
+        &service,
+        "plan_save_terminal",
+        json!({
+            "code": "DJ621-6.3", "group": "DJ",
+            "name": "片形插座端子", "series": "6.3", "gender": "插座",
+            "wireMin": 35, "wireMax": 150, "ratedCurrentMa": 20000,
+            "fits": ["DJ7021-6.3-21"]
+        }),
+    )
+    .unwrap();
+    let terminal_applied = apply(&service, &terminal_plan).unwrap();
+    assert_eq!(terminal_applied["result"]["part"]["kind"], "端子");
+    // 提交成功后落跨进程通知文件：宿主据此刷新缓存并通知页面
+    let notice = |action: &str, id: &Value| {
+        let doc: Value =
+            serde_json::from_str(&std::fs::read_to_string(settings::notice_path()).unwrap()).unwrap();
+        let events = doc["events"].as_array().unwrap();
+        let last = events.last().unwrap();
+        assert_eq!(last["action"], action);
+        assert_eq!(last["scope"], "connector_library");
+        assert_eq!(last["changeSetId"], *id);
+        assert_eq!(last["projectId"], "");
+        doc["seq"].as_u64().unwrap()
+    };
+    let seq_after_apply = notice("applied", &terminal_applied["changeSetId"]);
+    let terminal_part = ConnectorLibrary::load_default()
+        .get("DJ621-6.3")
+        .cloned()
+        .unwrap();
+    assert_eq!(terminal_part.kind().as_str(), "端子");
+    assert_eq!(terminal_part.wire_lo(), Some(35));
+    assert_eq!(terminal_part.wire_hi(), Some(150));
+    assert_eq!(terminal_part.rated_current_ma(), Some(20000));
+    assert_eq!(terminal_part.series, "6.3");
+    assert_eq!(terminal_part.cavities(), None);
+
+    // 用错类别工具修改已有件号要拒绝，不能用护套工具改端子
+    let wrong_kind = tool(
+        &service,
+        "plan_save_housing",
+        json!({ "code": "DJ621-6.3", "name": "误改" }),
+    );
+    assert!(wrong_kind.is_err(), "护套工具不能改端子");
+    assert!(wrong_kind.unwrap_err().contains("不能用"));
+
+    // 防水栓/盲堵：密封栓写线径、盲堵不接受孔数
+    let seal_plan = tool(
+        &service,
+        "plan_save_seal",
+        json!({
+            "code": "DJ-SEAL-1", "group": "DJ",
+            "name": "单线防水栓", "series": "6.3", "wireMin": 50, "wireMax": 75
+        }),
+    )
+    .unwrap();
+    apply(&service, &seal_plan).unwrap();
+    let seal = ConnectorLibrary::load_default().get("DJ-SEAL-1").cloned().unwrap();
+    assert_eq!(seal.kind().as_str(), "防水栓");
+    assert_eq!(seal.wire_lo(), Some(50));
+    assert_eq!(seal.cavities(), None);
+    let bad_seal = tool(
+        &service,
+        "plan_save_seal",
+        json!({ "code": "DJ-SEAL-2", "group": "DJ", "series": "6.3", "wireMin": 50, "cavities": 2 }),
+    );
+    assert!(bad_seal.is_err(), "防水栓不接受 cavities");
+
+    let plug_plan = tool(
+        &service,
+        "plan_save_plug",
+        json!({
+            "code": "DJ-PLUG-1", "group": "DJ",
+            "name": "盲堵", "series": "6.3", "fits": ["DJ7021-6.3-21"]
+        }),
+    )
+    .unwrap();
+    apply(&service, &plug_plan).unwrap();
+    let plug = ConnectorLibrary::load_default().get("DJ-PLUG-1").cloned().unwrap();
+    assert_eq!(plug.kind().as_str(), "盲堵");
+    assert_eq!(plug.fits(), vec!["DJ7021-6.3-21"]);
+    let bad_plug = tool(
+        &service,
+        "plan_save_plug",
+        json!({ "code": "DJ-PLUG-2", "group": "DJ", "series": "6.3", "wireMin": 50 }),
+    );
+    assert!(bad_plug.is_err(), "盲堵不接受 wireMin");
+
+    // 查询结构：公共字段 + 按类别的 spec + issues
+    let page = tool(
+        &service,
+        "search_connector_parts",
+        json!({ "query": "DJ621-6.3", "kind": "端子" }),
+    )
+    .unwrap();
+    let rows = page["items"].as_array().unwrap();
+    let row = rows.iter().find(|row| row["code"] == "DJ621-6.3").unwrap();
+    assert_eq!(row["kind"], "端子");
+    assert_eq!(row["spec"]["wireMin"], 35);
+    assert_eq!(row["spec"]["wireMax"], 150);
+    assert_eq!(row["spec"]["ratedCurrentMa"], 20000);
+    assert_eq!(row["spec"]["fits"], json!(["DJ7021-6.3-21"]));
+    assert!(row["issues"].as_array().unwrap().is_empty());
+    assert!(row["spec"].get("cavities").is_none());
+    let housing_page = tool(
+        &service,
+        "search_connector_parts",
+        json!({ "query": "DJ7021-6.3-21", "kind": "护套" }),
+    )
+    .unwrap();
+    let housing_row = housing_page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["code"] == "DJ7021-6.3-21")
+        .unwrap();
+    assert_eq!(housing_row["spec"]["cavities"], 2);
+    assert_eq!(housing_row["spec"]["series"], Value::Null, "spec 只放类别专属字段");
+    assert!(housing_row["spec"].get("wireMin").is_none());
+
     let plan = tool(
         &service,
         "plan_delete_connector_part",
@@ -377,6 +522,8 @@ fn mcp_data_write_covers_devices_power_libraries_and_undo() {
     assert!(ConnectorLibrary::load_default().get("DJ7021-6.3-21").is_none());
     undo(&service, deleted["changeSetId"].as_str().unwrap()).unwrap();
     assert!(ConnectorLibrary::load_default().get("DJ7021-6.3-21").is_some());
+    let seq_after_undo = notice("undone", &deleted["changeSetId"]);
+    assert!(seq_after_undo > seq_after_apply);
 
     // 变更记录里包含这些对象级快照
     let sets = tool(&service, "list_change_sets", json!({ "limit": 200 })).unwrap();
