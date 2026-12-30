@@ -8,6 +8,26 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 
+/// 一条可稳定比较的校验问题。
+///
+/// `key` 只由内部 id / 规则类型组成，不随编号、线号、名称这类显示字段变化；
+/// `message` 是给人看的中文。界面与命令层继续只取 `message`，MCP 的「只拦新增问题」
+/// 按 `key` 比较，避免改名把原有问题误判成新增。
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct HarnessProblem {
+    pub key: String,
+    pub message: String,
+}
+
+impl HarnessProblem {
+    pub(crate) fn new(key: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            message: message.into(),
+        }
+    }
+}
+
 /// 按孔数生成孔号：`1..n`。
 ///
 /// 单测钉住两件事：**0 孔给空表**（不是 `["1"]`）、**不许出现重复孔号**。
@@ -348,53 +368,104 @@ pub fn wire_problems(
     devices: &[Device],
     fuses: &[Fuse],
 ) -> Vec<String> {
+    wire_problem_items(wires, connectors, sets, nodes, grounds, devices, fuses)
+        .into_iter()
+        .map(|problem| problem.message)
+        .collect()
+}
+
+/// 与 [`wire_problems`] 同一套规则、同样顺序，额外带不随显示字段变化的稳定 `key`。
+pub fn wire_problem_items(
+    wires: &[Wire],
+    connectors: &[Connector],
+    sets: &[PinSet],
+    nodes: &[Node],
+    grounds: &[GroundPoint],
+    devices: &[Device],
+    fuses: &[Fuse],
+) -> Vec<HarnessProblem> {
     let used = used_pins(connectors, sets);
-    let mut problems = splice_problems(nodes);
-    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut problems = splice_problem_items(nodes);
+    let mut seen: BTreeMap<&str, Vec<String>> = BTreeMap::new();
 
     for (index, wire) in wires.iter().enumerate() {
         let line = index + 1;
+        let wire_id = {
+            let id = wire.id.trim();
+            if id.is_empty() {
+                format!("row-{line}")
+            } else {
+                id.to_string()
+            }
+        };
         let name = if wire.no.trim().is_empty() {
             format!("第 {line} 行")
         } else {
             wire.no.trim().to_string()
         };
         if wire.no.trim().is_empty() {
-            problems.push(format!("第 {line} 行没有线号"));
+            problems.push(HarnessProblem::new(
+                format!("wire|{wire_id}|no-empty"),
+                format!("第 {line} 行没有线号"),
+            ));
         } else {
-            *seen.entry(wire.no.trim()).or_insert(0) += 1;
+            seen.entry(wire.no.trim()).or_default().push(wire_id.clone());
         }
         // 「不是孔」的那一半（并接点 / 搭铁点）单独判
-        problems.extend(wire_end_problems(wire, nodes, grounds, devices, fuses));
+        problems.extend(wire_end_problem_items_keyed(
+            wire, &wire_id, nodes, grounds, devices, fuses,
+        ));
 
-        for (from, side) in [(true, "起点"), (false, "终点")] {
+        for (from, side, side_key) in [(true, "起点", "from"), (false, "终点", "to")] {
             let end = wire_end(wire, from);
             if end.is_empty() {
-                problems.push(format!(
-                    "{name}：{side}没选（接插件孔、并接点、搭铁点、器件端口或保险丝端子）"
+                problems.push(HarnessProblem::new(
+                    format!("wire|{wire_id}|end-empty|{side_key}"),
+                    format!(
+                        "{name}：{side}没选（接插件孔、并接点、搭铁点、器件端口或保险丝端子）"
+                    ),
                 ));
             } else if end.is_node() {
                 // 并接点、搭铁点都算有落点，存在性由上面那条判
                 continue;
             } else if !used.contains(&(end.connector.clone(), end.pin.clone())) {
-                problems.push(format!(
-                    "{name}：{side} {} 不在已用孔上（孔位表里没有，或不是「已用」）",
-                    end.pin.trim()
+                problems.push(HarnessProblem::new(
+                    format!(
+                        "wire|{wire_id}|pin-not-used|{side_key}|{}|{}",
+                        end.connector.trim(),
+                        end.pin.trim()
+                    ),
+                    format!(
+                        "{name}：{side} {} 不在已用孔上（孔位表里没有，或不是「已用」）",
+                        end.pin.trim()
+                    ),
                 ));
             }
         }
         if wire.is_self_loop() {
-            problems.push(format!("{name}：起点和终点是同一个孔"));
+            problems.push(HarnessProblem::new(
+                format!("wire|{wire_id}|self-loop"),
+                format!("{name}：起点和终点是同一个孔"),
+            ));
         }
         if wire.length_mm.is_some() && wire.length_src.trim().is_empty() {
-            problems.push(format!("{name}：填了长度但没写来源（实测 / 计算 / 估算）"));
+            problems.push(HarnessProblem::new(
+                format!("wire|{wire_id}|length-no-source"),
+                format!("{name}：填了长度但没写来源（实测 / 计算 / 估算）"),
+            ));
         }
     }
 
-    for (no, count) in &seen {
-        if *count > 1 {
-            problems.push(format!(
-                "线号 {no} 有 {count} 根：线号是这根线的钥匙，必须唯一"
+    for (no, ids) in &seen {
+        if ids.len() > 1 {
+            let mut sorted = ids.clone();
+            sorted.sort();
+            problems.push(HarnessProblem::new(
+                format!("wire-no-dup|{}", sorted.join("|")),
+                format!(
+                    "线号 {no} 有 {} 根：线号是这根线的钥匙，必须唯一",
+                    ids.len()
+                ),
             ));
         }
     }

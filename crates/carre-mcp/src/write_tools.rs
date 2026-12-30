@@ -1138,13 +1138,16 @@ fn wire_endpoint_label(connector: &str, pin: &str, node: &str) -> String {
 }
 
 /// 设计类数据（接插件 / 孔位 / 导线）的硬校验集合，用于「只拦本次新增问题」。
-fn design_problem_set(project_id: &str, work: &WorkState) -> BTreeSet<String> {
+///
+/// 返回 `稳定 key -> 给人看的文案`：key 用内部 id / 规则类型组成，不随接插件编号、
+/// 导线线号、并接点名称这类显示字段变化，所以改名不会被误判成新增问题；展示仍用文案。
+fn design_problem_map(project_id: &str, work: &WorkState) -> BTreeMap<String, String> {
     let harness = &work.harness;
     let sets = work.ordered_pin_sets();
     let devices = load_devices(project_id);
     let power = load_power(project_id);
-    let mut out = BTreeSet::new();
-    for message in wire_problems(
+    let mut out = BTreeMap::new();
+    for problem in wire_problem_items(
         &work.tables.wires,
         &harness.connectors,
         &sets,
@@ -1153,11 +1156,30 @@ fn design_problem_set(project_id: &str, work: &WorkState) -> BTreeSet<String> {
         &devices,
         &power.fuses,
     ) {
-        out.insert(message);
+        out.insert(problem.key, problem.message);
     }
+    let stable_wires: Vec<Wire> = work
+        .tables
+        .wires
+        .iter()
+        .map(|wire| {
+            let mut stable = wire.clone();
+            stable.no = wire.id.clone();
+            stable
+        })
+        .collect();
     for connector in &harness.connectors {
-        for message in connector_sheet_problems(connector) {
-            out.insert(message);
+        let mut stable_connector = connector.clone();
+        stable_connector.code = connector.id.clone();
+        stable_connector.name.clear();
+        for (stable, message) in connector_sheet_problems(&stable_connector)
+            .into_iter()
+            .zip(connector_sheet_problems(connector))
+        {
+            out.insert(
+                format!("connector-sheet|{}|{stable}", connector.id),
+                message,
+            );
         }
         let Some(set) = work.tables.pins.get(&connector.id) else {
             continue;
@@ -1170,9 +1192,13 @@ fn design_problem_set(project_id: &str, work: &WorkState) -> BTreeSet<String> {
             connector.code.trim().to_string()
         };
         let mut bindings: Vec<(String, String, String)> = Vec::new();
+        let mut stable_bindings: Vec<(String, String, String)> = Vec::new();
         for pin in pins {
             for message in pin_ref_problems(pin, &power.fuses, &power.grounds) {
-                out.insert(format!("{label} 孔 {}：{message}", pin.no));
+                out.insert(
+                    format!("pin-ref|{}|{}|{message}", connector.id, pin.no),
+                    format!("{label} 孔 {}：{message}", pin.no),
+                );
             }
             if !pin.device_id.trim().is_empty() || !pin.device_port.trim().is_empty() {
                 bindings.push((
@@ -1180,21 +1206,48 @@ fn design_problem_set(project_id: &str, work: &WorkState) -> BTreeSet<String> {
                     pin.device_id.clone(),
                     pin.device_port.clone(),
                 ));
+                stable_bindings.push((
+                    format!("{} {} 号孔", connector.id, pin.no),
+                    pin.device_id.clone(),
+                    pin.device_port.clone(),
+                ));
             }
         }
         if !bindings.is_empty() {
-            for message in pin_binding_problems(&devices, &bindings) {
-                out.insert(message);
+            for (stable, message) in pin_binding_problems(&devices, &stable_bindings)
+                .into_iter()
+                .zip(pin_binding_problems(&devices, &bindings))
+            {
+                out.insert(format!("pin-binding|{stable}"), message);
             }
         }
         if connector.cavities > 0 && !pins.is_empty() {
-            for message in pin_trim_problems(connector, pins, &work.tables.wires, connector.cavities)
-            {
-                out.insert(message);
+            for (stable, message) in pin_trim_problems(
+                &stable_connector,
+                pins,
+                &stable_wires,
+                connector.cavities,
+            )
+            .into_iter()
+            .zip(pin_trim_problems(
+                connector,
+                pins,
+                &work.tables.wires,
+                connector.cavities,
+            )) {
+                out.insert(format!("pin-trim|{stable}"), message);
             }
         }
     }
-    for wire in &work.tables.wires {
+    for (index, wire) in work.tables.wires.iter().enumerate() {
+        let wire_key = {
+            let id = wire.id.trim();
+            if id.is_empty() {
+                format!("row-{}", index + 1)
+            } else {
+                id.to_string()
+            }
+        };
         let name = if wire.no.trim().is_empty() {
             wire.id.clone()
         } else {
@@ -1205,7 +1258,10 @@ fn design_problem_set(project_id: &str, work: &WorkState) -> BTreeSet<String> {
             if !target.is_empty()
                 && !harness.segments.iter().any(|item| item.id.trim() == target)
             {
-                out.insert(format!("{name}：经过的分支段 {target} 不存在"));
+                out.insert(
+                    format!("wire-segment|{wire_key}|{target}"),
+                    format!("{name}：经过的分支段 {target} 不存在"),
+                );
             }
         }
     }
@@ -1833,14 +1889,16 @@ fn validate_after(
         }
     }
     if op.is_design() {
-        let before_problems = design_problem_set(project_id, before);
-        let mut new_problems: Vec<String> = design_problem_set(project_id, after)
+        let before_problems = design_problem_map(project_id, before);
+        let new_problems: BTreeSet<String> = design_problem_map(project_id, after)
             .into_iter()
-            .filter(|problem| !before_problems.contains(problem))
+            .filter(|(key, _)| !before_problems.contains_key(key))
+            .map(|(_, message)| message)
             .collect();
         if !new_problems.is_empty() {
-            new_problems.sort();
-            return Err(ServiceError::validation(new_problems.join("；")));
+            return Err(ServiceError::validation(
+                new_problems.into_iter().collect::<Vec<_>>().join("；"),
+            ));
         }
     }
     Ok(())

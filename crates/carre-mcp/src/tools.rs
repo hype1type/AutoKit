@@ -743,7 +743,7 @@ pub fn all_tools() -> Vec<ToolDef> {
             name: "plan_update_wire",
             label: "预演修改导线",
             group: "write",
-            description: "预演修改导线字段（只改传入字段）。改端点时一个端点仍只能一种落点：从接插件孔改成节点时，把接插件字段传 null 清空；清空长度可用 lengthMm:null（lengthSource 会一并清空）。",
+            description: "预演修改导线字段（只改传入字段）。改端点时一个端点仍只能一种落点：从接插件孔改成节点时，把接插件字段传 null 清空；从节点改成接插件孔时，把对应的 node 字段传 null 清空。清空长度可用 lengthMm:null（lengthSource 会一并清空）。",
             schema: obj(
                 &["projectId", "harnessId", "wireId"],
                 with_props(json!({

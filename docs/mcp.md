@@ -15,7 +15,7 @@ AutoKit 作为 **MCP Server**：默认只读，外部 AI 客户端可以查询�
 | 设置页 | `ui/src/components/settings/McpPane.vue` 等 | 「设置 → MCP 接入」页签：状态、接入配置、能力清单、自检诊断 |
 
 MCP 层不提供 `invoke_command(name, args)` 透传；业务读取与受控写入全部复用 `carre-core`。
-MCP 层直接读写的只有 `<数据根>/carre/config/mcp/settings.json`（写入开关）与 `changes.json`（变更记录）；线束等业务数据全部经由 `carre-core` 接口读写。
+MCP 层直接读写的只有 `<数据根>/carre/config/mcp/settings.json`（写入开关）、`changes.json`（变更记录）以及应用日志目录下的 MCP 调用日志；线束等业务数据全部经由 `carre-core` 接口读写。
 core 类型多数没有 `Serialize`，由 `carre-mcp` 手工映射成稳定的 camelCase JSON。
 
 ## 只读保障
@@ -163,7 +163,7 @@ Windows 独立进程直接通过 `carre-core` 的 SQLite 事务写入；若 Auto
 
 - 器件 / 电源（保险丝、接地点、配电盒）/ 工艺附件 / 图纸属性的写入工具；
 - 删除线束、删除接插件 / 孔位 / 导线、移动节点等影响面较大的结构操作，以及批量修改、组合多步计划；
-- Windows 写入统一经由运行中的 AutoKit 主进程执行（当前独立进程直接写 SQLite，界面需刷新）；
+- 写入后自动刷新已打开的 AutoKit 界面、同一数据根多进程并发写入协调；
 - 项目级权限范围限制与 Windows / Android 独立工具组配置；
 - CATIA / COM / Python / 打印等桌面集成工具组；
 - 跨端 MCP 工具模板共享（Windows 工具模板当前只提供只读查询）。
