@@ -20,7 +20,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { Edit, Plus } from '@element-plus/icons-vue'
 
 import ListPane from '../common/ListPane.vue'
-import type { PartRow } from '../../api/electric'
+import type { PartRow } from '../../api/connectorLibrary'
 import type { ConnectorRow, PinRow, PinSetRow } from '../../api/harness'
 
 const props = defineProps<{

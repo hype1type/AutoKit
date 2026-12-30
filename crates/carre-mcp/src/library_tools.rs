@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use carre_core::catalog::{Catalog, CatalogEntry};
 use carre_core::constants::PARSED_FIELDS;
-use carre_core::electric::{Electric, PartKind};
+use carre_core::connector_library::{ConnectorLibrary, PartKind};
 use carre_core::symbol_library::{SymbolLibrary, SymbolRecord};
 use carre_core::symbol_library_builtins;
 use serde_json::{json, Map, Value};
@@ -16,7 +16,7 @@ pub fn call(name: &str, args: &Value) -> Result<Value, ServiceError> {
     match name {
         "search_standard_parts" => search_standard_parts(args),
         "lookup_standard_part" => lookup_standard_part(args),
-        "search_electric_parts" => search_electric_parts(args),
+        "search_connector_parts" => search_connector_parts(args),
         "list_symbols" => list_symbols(args),
         "get_symbol" => get_symbol(args),
         "list_code_books" => list_code_books(args),
@@ -143,11 +143,11 @@ fn lookup_standard_part(args: &Value) -> Result<Value, ServiceError> {
     Ok(standard_part_lookup(&catalog, &code))
 }
 
-fn search_electric_parts(args: &Value) -> Result<Value, ServiceError> {
+fn search_connector_parts(args: &Value) -> Result<Value, ServiceError> {
     let query = opt_str(args, "query").unwrap_or_default();
     let kind = opt_str(args, "kind").map(|raw| PartKind::parse(&raw));
-    let electric = Electric::load_default();
-    let hits: Vec<_> = electric
+    let connector_library = ConnectorLibrary::load_default();
+    let hits: Vec<_> = connector_library
         .search(&query)
         .into_iter()
         .filter(|part| kind.map(|wanted| part.kind == wanted).unwrap_or(true))

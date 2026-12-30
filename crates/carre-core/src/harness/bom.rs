@@ -31,7 +31,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::electric::{Electric, ElectricPart, PartKind};
+use crate::connector_library::{ConnectorLibrary, ConnectorPart, PartKind};
 
 use super::*;
 
@@ -113,9 +113,9 @@ pub fn bom_of(
     connectors: &[Connector],
     sets: &[PinSet],
     wires: &[Wire],
-    electric: &Electric,
+    connector_library: &ConnectorLibrary,
 ) -> Bom {
-    bom_of_with_extras(connectors, sets, wires, electric, &[], &[], &[])
+    bom_of_with_extras(connectors, sets, wires, connector_library, &[], &[], &[])
 }
 
 /// 在孔位推导之外，把阶段 3 的固定点 / 包覆 / 手工附件并进 BOM（3.2 / 3.3 / 3.5）。
@@ -126,7 +126,7 @@ pub fn bom_of_with_extras(
     connectors: &[Connector],
     sets: &[PinSet],
     wires: &[Wire],
-    electric: &Electric,
+    connector_library: &ConnectorLibrary,
     fixed_points: &[FixedPoint],
     protections: &[Protection],
     attachments: &[Attachment],
@@ -135,7 +135,7 @@ pub fn bom_of_with_extras(
     let mut gaps: Vec<String> = Vec::new();
 
     for connector in connectors {
-        expand_connector(connector, sets, electric, &mut buckets, &mut gaps);
+        expand_connector(connector, sets, connector_library, &mut buckets, &mut gaps);
     }
     let totals = collect_wires(wires, &mut buckets, &mut gaps);
     add_extras(
@@ -179,12 +179,12 @@ pub fn bom_of_with_extras(
 fn expand_connector(
     connector: &Connector,
     sets: &[PinSet],
-    electric: &Electric,
+    connector_library: &ConnectorLibrary,
     buckets: &mut BTreeMap<(String, String), Bucket>,
     gaps: &mut Vec<String>,
 ) {
     let label = connector_label(connector);
-    let host = look_up(electric, connector, &label, gaps);
+    let host = look_up(connector_library, connector, &label, gaps);
     if let Some(part) = host {
         add(buckets, "护套", &part.code, &part.name, 1, &label);
     }
@@ -212,7 +212,7 @@ fn expand_connector(
         match PinState::parse(&pin.state) {
             PinState::Used => {
                 let wire = pin.wire;
-                match electric.pick_series(host, PartKind::Terminal, wire, &pin.terminal) {
+                match connector_library.pick_series(host, PartKind::Terminal, wire, &pin.terminal) {
                     Some(part) => add(buckets, "端子", &part.code, &part.name, 1, &label),
                     None => gaps.push(format!(
                         "{label} 的 {} 号孔：库里找不到适配端子（系列{}，线径 {}）",
@@ -226,7 +226,7 @@ fn expand_connector(
                     )),
                 }
                 if sealed {
-                    match electric.pick_series(host, PartKind::Seal, wire, "") {
+                    match connector_library.pick_series(host, PartKind::Seal, wire, "") {
                         Some(part) => add(buckets, "防水栓", &part.code, &part.name, 1, &label),
                         None => gaps.push(format!(
                             "{label} 的 {} 号孔：护套是防水的，但库里没有覆盖 {} 的防水栓",
@@ -236,7 +236,7 @@ fn expand_connector(
                     }
                 }
             }
-            PinState::Blank => match electric.pick_series(host, PartKind::Plug, None, "") {
+            PinState::Blank => match connector_library.pick_series(host, PartKind::Plug, None, "") {
                 Some(part) => add(buckets, "盲堵", &part.code, &part.name, 1, &label),
                 None => gaps.push(format!(
                     "{label} 的 {} 号孔是空置，但库里没有适配这个护套的盲堵",
@@ -485,17 +485,17 @@ fn connector_label(connector: &Connector) -> String {
 
 /// 从接插件库找这个接插件对应的护套。找不到就把原因记进 `gaps`（不许静默跳过）。
 fn look_up<'a>(
-    electric: &'a Electric,
+    connector_library: &'a ConnectorLibrary,
     connector: &Connector,
     label: &str,
     gaps: &mut Vec<String>,
-) -> Option<&'a ElectricPart> {
+) -> Option<&'a ConnectorPart> {
     let model = connector.model.trim();
     if model.is_empty() {
         gaps.push(format!("{label}：没有型号 —— 物料一项都算不出来"));
         return None;
     }
-    match electric.get(model) {
+    match connector_library.get(model) {
         Some(part) if part.kind == PartKind::Sheath => Some(part),
         Some(part) => {
             gaps.push(format!(

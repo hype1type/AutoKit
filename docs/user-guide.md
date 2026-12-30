@@ -470,7 +470,7 @@ Android 没有功能键，页面底部提供可点击的「帮助」入口，里
     │   ├── library/            大体积、基本不改的领域资料
     │   │   ├── standard_parts.json   标准件基础对照表（勿删）
     │   │   ├── page_groups.json      标准件手动分组
-    │   │   ├── electric.json         接插件库兜底数据
+    │   │   ├── connector_library.json         接插件库兜底数据
     │   │   ├── symbol_library.json   符号库
     │   │   └── specs/                标准件规格分片与图片（specs/parts、specs/images）
     │   └── .trash/             回收站（项目、线束、图片、同步覆盖快照等）

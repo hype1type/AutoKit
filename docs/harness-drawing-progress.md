@@ -1,6 +1,6 @@
 # 线束 / 原理图绘制路线进度
 
-> 更新时间：2026-12-19。分支 `ui/electric-redesign`；工作区未提交（按用户要求最后统一提交）。
+> 更新时间：2026-12-19。分支 `ui/connector-library-redesign`；工作区未提交（按用户要求最后统一提交）。
 > 规则：只改 `ui/` 跑 `./scripts/check.ps1 -Fast`；动了 `crates/` 跑完整 `./scripts/check.ps1`。
 
 ## 一、本轮路线完成情况

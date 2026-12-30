@@ -4,13 +4,13 @@
  *
  * 表单编辑的是父组件那唯一一份 `draft`：子组件不持副本，写入统一发 `update:part`
  * 整对象（改哪个字段就展开旧值只换那一项，避免把别的字段冲掉）。
- * 件号解析 / 保存 / 删除这些会失败或有确认框的动作仍由 `ElectricView` 做。
+ * 件号解析 / 保存 / 删除这些会失败或有确认框的动作仍由 `ConnectorLibraryView` 做。
  */
 import { computed } from 'vue'
 
-import type { PartRow } from '../../api/electric'
+import type { PartRow } from '../../api/connectorLibrary'
 import Mm2Input from '../common/Mm2Input.vue'
-import { KIND_HINTS, kindChipClass, PART_KINDS } from '../../ui/electricForm'
+import { KIND_HINTS, kindChipClass, PART_KINDS } from '../../ui/connectorLibraryForm'
 import PartGlyph from './PartGlyph.vue'
 import PartRelations from './PartRelations.vue'
 

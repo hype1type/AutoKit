@@ -230,7 +230,7 @@ pub async fn sync_pull<R: Runtime>(
         let summary = carre_core::sync::pull(&base, &address, mode, &mut on)?;
         let state = handle.state::<AppState>();
         state.reload();
-        state.reload_electric();
+        state.reload_connector_library();
         crate::log_info!(
             "局域网同步完成：{}；同步前备份：{}",
             summary.message,

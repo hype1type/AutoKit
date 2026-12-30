@@ -13,7 +13,7 @@ import ElementPlus from 'element-plus'
 import ConnectorNav from '../src/components/harness/ConnectorNav.vue'
 import { useAppStore } from '../src/stores/app'
 import type { ConnectorRow } from '../src/api/harness'
-import type { PartRow } from '../src/api/electric'
+import type { PartRow } from '../src/api/connectorLibrary'
 
 vi.mock('../src/api/uiExtra', () => ({
   uiExtraGet: vi.fn(async () => null),

@@ -1,7 +1,7 @@
 # 线束电气数据模型（契约）
 
 > 状态：v1 · 2026-12-09 · 阶段 1～14 已落地（实现落点见 §11～§23）
-> 相关代码：`crates/carre-core/src/harness/`（线束数据）、`electric.rs`（接插件库）、
+> 相关代码：`crates/carre-core/src/harness/`（线束数据）、`connector_library.rs`（接插件库）、
 > `connector/`（DJ 解析）、`ui/src/ui/sidebarLayout.ts`（侧栏分组）
 > 相关文档：[`AGENTS.md`](../AGENTS.md) §1 分层、§5 检查门、
 > [`harness-architecture.md`](./harness-architecture.md)（整体思路与架构，先读那份）
@@ -589,16 +589,16 @@ carre/data/harness/
 
 | 层 | 文件 | 管什么 |
 |---|---|---|
-| core | `electric.rs` | 接插件库：护套 / 端子 / 防水栓 / 盲堵；适配靠**系列**不靠件号对件号 |
+| core | `connector_library.rs` | 接插件库：护套 / 端子 / 防水栓 / 盲堵；适配靠**系列**不靠件号对件号 |
 | core | `harness.rs` + `harness/{types,rules,store}.rs` | 线束本体与目录读写 |
 | core | `harness/types.rs` | `Pin` / `Connector` / `PinSet` / `Device` / `Node` / `Segment` + json |
 | core | `harness/rules.rs` | 孔号生成、id 分配、编号拼接、成环校验、完成度（纯函数，全部有单测） |
 | core | `harness/store.rs` | `index.json` / `devices.json` / 建删线束（删 = 进 `.trash/`） |
 | core | `connector.rs` + `connector/housing.rs` | 护套那套文法单独成文件（端子那套不同文法） |
-| 命令 | `commands/electric.rs` / `commands/harness.rs` | 只翻译参数；校验（件号非空、护套必有孔数、孔数>0）在这里挡 |
-| 前端 | `ui/src/api/electric.ts` / `harness.ts` | 只包 `invoke` |
-| 前端 | `ui/src/ui/electricForm.ts` | 线径 / 电流的单位换算 + 保存前校验（纯函数，有单测） |
-| 前端 | `views/ElectricView.vue` | 接插件库：清单 + 详情 + 正向/反向适配 |
+| 命令 | `commands/connector_library.rs` / `commands/harness.rs` | 只翻译参数；校验（件号非空、护套必有孔数、孔数>0）在这里挡 |
+| 前端 | `ui/src/api/connectorLibrary.ts` / `harness.ts` | 只包 `invoke` |
+| 前端 | `ui/src/ui/connectorLibraryForm.ts` | 线径 / 电流的单位换算 + 保存前校验（纯函数，有单测） |
+| 前端 | `views/ConnectorLibraryView.vue` | 接插件库：清单 + 详情 + 正向/反向适配 |
 | 前端 | `views/HarnessView.vue` | 线束清单 + 线束详情（接插件/孔位 / 连接 / 物料 / 完成度与走向摘要；旧 tree 导航转发到节点模块走向，只留导线统计与「管理导线」入口） |
 | 前端 | `views/NodeView.vue` | 电气 · 节点模块：拓扑节点与并接点两个页签；旧 `wires/splices` 导航转发入口 |
 | 前端 | `components/nodes/NodeTopologyPanel.vue` / `NodeCreateForm.vue` | 节点模块的拓扑节点工作区：多查看视图 + 唯一走向编辑视图（全画布 + 右侧属性 / 工艺附件抽屉），一份 `useTreeDraft`、一个保存入口；新建 / 改上级 / 删除只在走向视图发生 |

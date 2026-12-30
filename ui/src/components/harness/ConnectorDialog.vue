@@ -17,7 +17,7 @@
  */
 import { computed, ref, watch } from 'vue'
 
-import type { PartRow } from '../../api/electric'
+import type { PartRow } from '../../api/connectorLibrary'
 import type { ConnectorRow, DeviceRow, MateRow, PinRow, WireRow } from '../../api/harness'
 import { checkPinTrim } from '../../ui/connectorBind'
 import { alertText, confirmAction } from '../../ui/feedback'

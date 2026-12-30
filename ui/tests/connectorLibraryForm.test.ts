@@ -15,7 +15,7 @@ import {
   partSummary,
   validatePart,
   wireRangeText
-} from '../src/ui/electricForm'
+} from '../src/ui/connectorLibraryForm'
 
 describe('线径换算', () => {
   it('内部存 mm²×100，显示去掉多余的零', () => {

@@ -89,6 +89,6 @@ describe('目录栏', () => {
     await flushPromises()
 
     expect(store.paneFolded.harness).toBe(true)
-    expect(store.paneFolded.electric).toBeUndefined()
+    expect(store.paneFolded.connector_library).toBeUndefined()
   })
 })

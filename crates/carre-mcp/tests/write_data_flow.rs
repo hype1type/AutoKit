@@ -1,6 +1,6 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use carre_core::electric::Electric;
+use carre_core::connector_library::ConnectorLibrary;
 use carre_core::harness;
 use carre_core::platform::{PlatformCapabilities, PlatformKind};
 use carre_core::symbol_library::SymbolLibrary;
@@ -338,7 +338,7 @@ fn mcp_data_write_covers_devices_power_libraries_and_undo() {
     // 5) 接插件库：新增 / 修改 / 删除 / 撤销
     let plan = tool(
         &service,
-        "plan_save_electric_part",
+        "plan_save_connector_part",
         json!({
             "code": "DJ7021-6.3-21", "kind": "护套", "group": "DJ",
             "name": "2孔护套", "cavities": 2, "wireMin": 35, "wireMax": 100
@@ -347,36 +347,36 @@ fn mcp_data_write_covers_devices_power_libraries_and_undo() {
     .unwrap();
     let applied = apply(&service, &plan).unwrap();
     assert_eq!(applied["result"]["part"]["code"], "DJ7021-6.3-21");
-    let part = Electric::load_default().get("DJ7021-6.3-21").cloned().unwrap();
+    let part = ConnectorLibrary::load_default().get("DJ7021-6.3-21").cloned().unwrap();
     assert_eq!(part.cavities, Some(2));
 
     let plan = tool(
         &service,
-        "plan_save_electric_part",
+        "plan_save_connector_part",
         json!({ "code": "DJ7021-6.3-21", "name": "2孔护套B" }),
     )
     .unwrap();
     let applied = apply(&service, &plan).unwrap();
     assert_eq!(
-        Electric::load_default().get("DJ7021-6.3-21").unwrap().name,
+        ConnectorLibrary::load_default().get("DJ7021-6.3-21").unwrap().name,
         "2孔护套B"
     );
     undo(&service, applied["changeSetId"].as_str().unwrap()).unwrap();
     assert_eq!(
-        Electric::load_default().get("DJ7021-6.3-21").unwrap().name,
+        ConnectorLibrary::load_default().get("DJ7021-6.3-21").unwrap().name,
         "2孔护套"
     );
 
     let plan = tool(
         &service,
-        "plan_delete_electric_part",
+        "plan_delete_connector_part",
         json!({ "code": "DJ7021-6.3-21" }),
     )
     .unwrap();
     let deleted = apply(&service, &plan).unwrap();
-    assert!(Electric::load_default().get("DJ7021-6.3-21").is_none());
+    assert!(ConnectorLibrary::load_default().get("DJ7021-6.3-21").is_none());
     undo(&service, deleted["changeSetId"].as_str().unwrap()).unwrap();
-    assert!(Electric::load_default().get("DJ7021-6.3-21").is_some());
+    assert!(ConnectorLibrary::load_default().get("DJ7021-6.3-21").is_some());
 
     // 变更记录里包含这些对象级快照
     let sets = tool(&service, "list_change_sets", json!({ "limit": 200 })).unwrap();

@@ -6,14 +6,14 @@
  * 预览走的是**同一个函数、同一个 `dry_run` 开关**，所以「看到的」和「写进去的」
  * 不会是两套逻辑算出来的东西。
  *
- * 边界：解析规则和合并规则都在后端（`carre_core::electric::guess`），这里只负责
+ * 边界：解析规则和合并规则都在后端（`carre_core::connector_library::guess`），这里只负责
  * 排版和三个按钮。认不出的行照样列出来（红标 + 理由），不静默丢掉 —— 「粘了 40 行
  * 只成了 32 行」这时候最需要知道少的是哪 8 行。
  */
 import { computed, ref, watch } from 'vue'
 
-import { electricImport, type ImportResult } from '../../api/electric'
-import { DEFAULT_GROUP } from '../../ui/electricForm'
+import { connectorLibraryImport, type ImportResult } from '../../api/connectorLibrary'
+import { DEFAULT_GROUP } from '../../ui/connectorLibraryForm'
 import { toastError, toastOk } from '../../ui/feedback'
 
 const props = withDefaults(
@@ -83,7 +83,7 @@ async function preview(): Promise<void> {
   }
   busy.value = true
   try {
-    result.value = await electricImport(text.value, overwrite.value, true, group.value.trim())
+    result.value = await connectorLibraryImport(text.value, overwrite.value, true, group.value.trim())
     written.value = false
   } catch (err) {
     toastError(err, '预览导入')
@@ -102,7 +102,7 @@ async function commit(): Promise<void> {
   if (writable.value === 0) return
   busy.value = true
   try {
-    const done = await electricImport(text.value, overwrite.value, false, group.value.trim())
+    const done = await connectorLibraryImport(text.value, overwrite.value, false, group.value.trim())
     result.value = done
     written.value = true
     emit('imported')

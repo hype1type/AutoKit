@@ -119,7 +119,7 @@
 - 线束项目全量数据：项目、器件、逻辑导线、电源分配、保险丝、接地、线束、版本记录、图纸信息、版面、接插件、孔位、导线等。
 - `ui_extra` 中的业务状态（当前项目、条目/模板分组与排序、标题块、图纸布局与锁定、线束域颜色等，落在 `ui_kv`）。
 
-Schema 版本存放在 SQLite `PRAGMA user_version`（当前为 `2`），程序拒绝打开或写入高于本机版本的数据库。写事务统一使用 `BEGIN IMMEDIATE`，首次启动时会按迁移标记执行一次旧 JSON 数据的迁移。
+Schema 版本存放在 SQLite `PRAGMA user_version`（当前为 `3`），程序拒绝打开或写入高于本机版本的数据库。写事务统一使用 `BEGIN IMMEDIATE`，首次启动时会按迁移标记执行一次旧 JSON 数据的迁移。
 
 仍保留 JSON / 文件存储的数据：
 
@@ -129,7 +129,7 @@ Schema 版本存放在 SQLite `PRAGMA user_version`（当前为 `2`），程序�
 - 线束版本历史与回收站快照。
 - 旧 JSON 数据仅保留作首次迁移源或兼容兜底，不再作为运行期写入路径。
 
-> `data/standard_parts.json` 目前仍被用作 Windows 数据根探测标记和数据库异常时的回退数据，请勿直接删除；`page_groups.json`、`electric.json` 同样仍保留兜底读取。
+> `data/standard_parts.json` 目前仍被用作 Windows 数据根探测标记和数据库异常时的回退数据，请勿直接删除；`page_groups.json`、`connector_library.json` 同样仍保留兜底读取。
 
 ### 数据根目录
 

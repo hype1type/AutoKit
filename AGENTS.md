@@ -715,7 +715,7 @@ const next = { 读取时间: data.value.读取时间, 零件: list }
     `ui_extra.json`、`kb_python.json`、`trash_orphans.json`、`catalog_edits.json`、
     `history_trash.json`。
   - `data/library/`：基本不改的大数据 —— `standard_parts.json`、`page_groups.json`、
-    `electric.json`、`symbol_library.json`、`specs/`（规格分片与图片）、`part_specs.json`。
+    `connector_library.json`、`symbol_library.json`、`specs/`（规格分片与图片）、`part_specs.json`。
   - `data/.trash/` 仍在顶层。启动时 `paths::migrate_storage_layout()` 把旧摊平布局幂等迁入
     三类目录；冲突旧文件进 `data/.trash/storage-legacy-<时间>/`，未知条目进
     `data/json/_legacy/`，不直接删除。代码里一律用 `paths::db_file()` / `json_file(name)` /
@@ -734,7 +734,7 @@ const next = { 读取时间: data.value.读取时间, 零件: list }
   `catalog_edits_imported`、`ui_extra_split_imported`）由 `db::import::import_extended()`
   按标记各跑一次，兼容「旧库已迁移、升级后才有新表」；旧 JSON 文件保留作备份，不再回写。
 - SQLite 用 `rusqlite` 的 bundled 特性（Windows / Android 同一份 schema）；schema 版本放
-  `PRAGMA user_version`（当前 v2，v1 旧库在打开时补建代号册与 `ui_kv` 表），高于当前版本必须拒绝打开/写入。
+  `PRAGMA user_version`（当前 v3：v1 旧库在打开时补建代号册与 `ui_kv` 表；v2 旧库把旧接插件库表 `electric_part` 改名为 `connector_part` 并迁移元信息键），高于当前版本必须拒绝打开/写入。
 - 所有写事务用 `BEGIN IMMEDIATE`（`transaction_with_behavior(Immediate)`）+ `busy_timeout`，
   避免两个 DEFERRED 事务同时读后升级写锁直接报 `database is locked`。
 - 备份前先 `db::checkpoint_at()` 把 WAL 并回主库；恢复时把旧库 `-wal/-shm/-journal`

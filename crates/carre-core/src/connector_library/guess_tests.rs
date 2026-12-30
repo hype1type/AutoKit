@@ -118,8 +118,8 @@ fn guess_lines_takes_one_part_per_line() {
     assert!(!rows[2].is_known());
 }
 
-fn part(code: &str) -> ElectricPart {
-    ElectricPart::new(code, PartKind::Sheath)
+fn part(code: &str) -> ConnectorPart {
+    ConnectorPart::new(code, PartKind::Sheath)
 }
 
 /// 覆盖已有值：直读字段跟着件号重算。

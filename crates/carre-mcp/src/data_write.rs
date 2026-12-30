@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use carre_core::electric::{Electric, ElectricPart, PartKind};
+use carre_core::connector_library::{ConnectorLibrary, ConnectorPart, PartKind};
 use carre_core::harness::{
     self, Device, DeviceFunctional, DistributionBox, Fuse, GroundPoint, PowerSet,
 };
@@ -33,8 +33,8 @@ pub(crate) enum DataOp {
     SetCurrentCodeBook { kind: String, id: String },
     SaveSymbol { record: SymbolRecord, create: bool },
     DeleteSymbol { id: String },
-    SaveElectricPart { part: ElectricPart, create: bool },
-    DeleteElectricPart { code: String },
+    SaveConnectorPart { part: ConnectorPart, create: bool },
+    DeleteConnectorPart { code: String },
 }
 
 const TOOLS: &[&str] = &[
@@ -52,8 +52,8 @@ const TOOLS: &[&str] = &[
     "plan_set_current_code_book",
     "plan_save_symbol",
     "plan_delete_symbol",
-    "plan_save_electric_part",
-    "plan_delete_electric_part",
+    "plan_save_connector_part",
+    "plan_delete_connector_part",
 ];
 
 pub(crate) fn is_tool(name: &str) -> bool {
@@ -80,8 +80,8 @@ pub(crate) fn plan(
         "plan_set_current_code_book" => plan_set_current_code_book(args, state),
         "plan_save_symbol" => plan_save_symbol(args, state),
         "plan_delete_symbol" => plan_delete_symbol(args, state),
-        "plan_save_electric_part" => plan_save_electric_part(args, state),
-        "plan_delete_electric_part" => plan_delete_electric_part(args, state),
+        "plan_save_connector_part" => plan_save_connector_part(args, state),
+        "plan_delete_connector_part" => plan_delete_connector_part(args, state),
         other => Err(ServiceError::new(
             "TOOL_NOT_FOUND",
             format!("未知工具：{other}"),
@@ -1938,16 +1938,16 @@ fn plan_delete_symbol(args: &Value, state: &mut WriteState) -> Result<Value, Ser
 
 // ───────────────────────────── 接插件库 ─────────────────────────────
 
-fn electric_fp(value: Option<&Value>) -> String {
+fn connector_library_fp(value: Option<&Value>) -> String {
     json_hash(value.unwrap_or(&Value::Null))
 }
 
-fn plan_save_electric_part(args: &Value, state: &mut WriteState) -> Result<Value, ServiceError> {
+fn plan_save_connector_part(args: &Value, state: &mut WriteState) -> Result<Value, ServiceError> {
     let code = require(args, "code")?;
-    let library = Electric::load_default();
+    let library = ConnectorLibrary::load_default();
     let existing = library.get(&code).cloned();
     let create = existing.is_none();
-    let mut part = existing.clone().unwrap_or_else(|| ElectricPart::new(code.clone(), PartKind::Other));
+    let mut part = existing.clone().unwrap_or_else(|| ConnectorPart::new(code.clone(), PartKind::Other));
     let mut changed = Vec::new();
     if create {
         let kind_input = require(args, "kind")?;
@@ -2069,26 +2069,26 @@ fn plan_save_electric_part(args: &Value, state: &mut WriteState) -> Result<Value
         format!("修改接插件物料 {}「{}」的 {}", part.code, part.name, changed.join(" / "))
     };
     let prepared = prepared(
-        electric_fp(existing.as_ref().map(to_value).as_ref()),
-        electric_fp(Some(&after_val)),
+        connector_library_fp(existing.as_ref().map(to_value).as_ref()),
+        connector_library_fp(Some(&after_val)),
         summary,
-        json!({ "scope": "electric", "code": part.code, "before": before_val, "after": after_val, "changedFields": changed }),
+        json!({ "scope": "connector_library", "code": part.code, "before": before_val, "after": after_val, "changedFields": changed }),
         json!({ "part": after_val }),
         Vec::new(),
     );
     Ok(finish(
         state,
-        "plan_save_electric_part",
+        "plan_save_connector_part",
         "",
-        DataOp::SaveElectricPart { part, create },
+        DataOp::SaveConnectorPart { part, create },
         prepared,
         args,
     ))
 }
 
-fn plan_delete_electric_part(args: &Value, state: &mut WriteState) -> Result<Value, ServiceError> {
+fn plan_delete_connector_part(args: &Value, state: &mut WriteState) -> Result<Value, ServiceError> {
     let code = require(args, "code")?;
-    let existing = Electric::load_default()
+    let existing = ConnectorLibrary::load_default()
         .get(&code)
         .cloned()
         .ok_or_else(|| ServiceError::not_found(format!("接插件库中没有件号 {code}")))?;
@@ -2118,18 +2118,18 @@ fn plan_delete_electric_part(args: &Value, state: &mut WriteState) -> Result<Val
     }
     let before_val = to_value(&existing);
     let prepared = prepared(
-        electric_fp(Some(&before_val)),
-        electric_fp(None),
+        connector_library_fp(Some(&before_val)),
+        connector_library_fp(None),
         format!("删除接插件物料 {}「{}」", existing.code, existing.name),
-        json!({ "scope": "electric", "code": existing.code, "before": before_val, "after": null }),
+        json!({ "scope": "connector_library", "code": existing.code, "before": before_val, "after": null }),
         json!({ "code": existing.code, "deleted": true }),
         warnings,
     );
     Ok(finish(
         state,
-        "plan_delete_electric_part",
+        "plan_delete_connector_part",
         "",
-        DataOp::DeleteElectricPart { code },
+        DataOp::DeleteConnectorPart { code },
         prepared,
         args,
     ))
@@ -2607,13 +2607,13 @@ fn commit_symbol(plan: &PendingPlan, op: &DataOp) -> Result<Value, ServiceError>
     }
 }
 
-fn commit_electric(plan: &PendingPlan, op: &DataOp) -> Result<Value, ServiceError> {
-    let library = Electric::load_default();
+fn commit_connector_library(plan: &PendingPlan, op: &DataOp) -> Result<Value, ServiceError> {
+    let library = ConnectorLibrary::load_default();
     match op {
-        DataOp::SaveElectricPart { part, create } => {
+        DataOp::SaveConnectorPart { part, create } => {
             let existing = library.get(&part.code).cloned();
             let existing_val = existing.as_ref().map(to_value);
-            let fp = electric_fp(existing_val.as_ref());
+            let fp = connector_library_fp(existing_val.as_ref());
             if fp != plan.before_fingerprint {
                 return Err(stale(format!(
                     "接插件物料 {} 在预览后发生了变化，请重新生成计划",
@@ -2633,17 +2633,17 @@ fn commit_electric(plan: &PendingPlan, op: &DataOp) -> Result<Value, ServiceErro
             let after_val = to_value(part);
             apply_record(
                 plan,
-                "electric",
+                "connector_library",
                 json!({ "code": part.code }),
                 existing_val.unwrap_or(Value::Null),
                 after_val.clone(),
                 json!({ "part": after_val }),
             )
         }
-        DataOp::DeleteElectricPart { code } => {
+        DataOp::DeleteConnectorPart { code } => {
             let existing = library.get(code).cloned();
             let existing_val = existing.as_ref().map(to_value);
-            let fp = electric_fp(existing_val.as_ref());
+            let fp = connector_library_fp(existing_val.as_ref());
             if fp != plan.before_fingerprint {
                 return Err(stale(format!(
                     "接插件物料 {code} 在预览后发生了变化，请重新生成计划"
@@ -2659,7 +2659,7 @@ fn commit_electric(plan: &PendingPlan, op: &DataOp) -> Result<Value, ServiceErro
                 .map_err(|err| ServiceError::internal(format!("保存接插件库失败：{err}")))?;
             apply_record(
                 plan,
-                "electric",
+                "connector_library",
                 json!({ "code": code }),
                 before,
                 Value::Null,
@@ -2683,7 +2683,7 @@ pub(crate) fn commit(plan: &PendingPlan, op: &DataOp) -> Result<Value, ServiceEr
         | DataOp::DeleteCodeBook { .. }
         | DataOp::SetCurrentCodeBook { .. } => commit_codebook(plan, op),
         DataOp::SaveSymbol { .. } | DataOp::DeleteSymbol { .. } => commit_symbol(plan, op),
-        DataOp::SaveElectricPart { .. } | DataOp::DeleteElectricPart { .. } => commit_electric(plan, op),
+        DataOp::SaveConnectorPart { .. } | DataOp::DeleteConnectorPart { .. } => commit_connector_library(plan, op),
     }
 }
 
@@ -2850,14 +2850,14 @@ fn undo_symbol(record: &ChangeRecord) -> Result<(), ServiceError> {
     Ok(())
 }
 
-fn undo_electric(record: &ChangeRecord) -> Result<(), ServiceError> {
+fn undo_connector_library(record: &ChangeRecord) -> Result<(), ServiceError> {
     let code = record
         .target
         .get("code")
         .and_then(Value::as_str)
         .ok_or_else(|| ServiceError::internal("接插件库变更记录缺少 code"))?
         .to_string();
-    let library = Electric::load_default();
+    let library = ConnectorLibrary::load_default();
     let current = library.get(&code).map(to_value).unwrap_or(Value::Null);
     if current != record.after {
         return Err(conflict(
@@ -2868,7 +2868,7 @@ fn undo_electric(record: &ChangeRecord) -> Result<(), ServiceError> {
     if record.before.is_null() {
         next.remove(&code);
     } else {
-        let before: ElectricPart = serde_json::from_value(record.before.clone())
+        let before: ConnectorPart = serde_json::from_value(record.before.clone())
             .map_err(|err| conflict(format!("接插件物料写入前快照损坏：{err}")))?;
         next.upsert(before);
     }
@@ -2883,7 +2883,8 @@ pub(crate) fn undo(record: &ChangeRecord) -> Result<(), ServiceError> {
         "power" => undo_power(record),
         "codebook" => undo_codebook(record),
         "symbol" => undo_symbol(record),
-        "electric" => undo_electric(record),
+        // 兼容旧版写入记录：旧记录的 scope 是 electric，升级后仍能撤销。
+        "connector_library" | "electric" => undo_connector_library(record),
         other => Err(ServiceError::internal(format!("未知的写入范围：{other}"))),
     }
 }

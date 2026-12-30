@@ -58,7 +58,7 @@ describe('FontSizeGroup · 默认字号滑块', () => {
       '电气',
       '其他'
     ])
-    expect(groups.map((group) => group.findAll('[data-page-key]').length)).toEqual([6, 6, 7, 1])
+    expect(groups.map((group) => group.findAll('[data-page-key]').length)).toEqual([6, 6, 9, 1])
     expect(groups[0].find('[data-page-key="page-entry"]').exists()).toBe(true)
   })
 })

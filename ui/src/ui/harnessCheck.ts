@@ -39,7 +39,7 @@ import type {
   TreeDoc,
   WireRow
 } from '../api/harness'
-import type { PartRow } from '../api/electric'
+import type { PartRow } from '../api/connectorLibrary'
 import { matchSignal, normSignal } from './signalRules'
 import { ampacityOf, ampacityText } from './wireAmpacity'
 import { FUSE_PREFIX, GND_PREFIX, externalEndpointLabel, isExternalEndpoint, isGroundEndpoint } from './harnessWire'

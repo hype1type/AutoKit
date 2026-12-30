@@ -1,8 +1,8 @@
 /**
- * 接插件库接口（对应 carre-tauri 的 commands/electric.rs）。
+ * 接插件库接口（对应 carre-tauri 的 commands/connector_library.rs）。
  *
  * **适配判据不在这里**：系列匹配、覆盖优先、最窄线径区间优先，全在
- * `carre_core::electric` 里跑。前端只把后端算出来的候选画出来 —— 这段逻辑一旦
+ * `carre_core::connector_library` 里跑。前端只把后端算出来的候选画出来 —— 这段逻辑一旦
  * 在前端抄一份，就会和「以后批量导入走的那条路」算出不同结果。
  */
 
@@ -38,7 +38,7 @@ export interface PartRow {
 }
 
 /**
- * 按件号猜出来的字段（`electric_guess`）。规则在 `carre_core::electric::guess_part`。
+ * 按件号猜出来的字段（`connector_library_guess`）。规则在 `carre_core::connector_library::guess_part`。
  *
  * `kind` 为 `null` = 这条件号不归 DJ 规则管（扎带 / 熔断器盒 / 认不出的分类号），
  * 界面此时**一个字都不改**。猜出来的只是「件号里写着的那几项」：防水等级、适配覆盖
@@ -60,8 +60,8 @@ export interface GuessRow {
 }
 
 /** 列表 / 搜索。`kind` 空串或省略 = 不限类别。 */
-export const listElectric = (keyword?: string, kind?: string) =>
-  call<PartRow[]>('electric_list', { keyword: keyword ?? null, kind: kind ?? null })
+export const listConnectorParts = (keyword?: string, kind?: string) =>
+  call<PartRow[]>('connector_library_list', { keyword: keyword ?? null, kind: kind ?? null })
 
 /** 一个类别的条数。 */
 export interface KindCount {
@@ -72,32 +72,32 @@ export interface KindCount {
 /**
  * 各类别的条数（按关键字过滤之后，不含类别条件）。
  *
- * **必须单独取一次**：`electric_list` 已经按类别筛过了，拿它去数别的类别永远是 0
+ * **必须单独取一次**：`connector_library_list` 已经按类别筛过了，拿它去数别的类别永远是 0
  * —— 那就成了「当前筛选的条数」，人看不出切过去还有几条。后端返回的是固定全集，
  * 没命中的类别给 0（「盲堵 0」本身是信息），而不是从列表里消失。
  */
-export const electricCounts = (keyword?: string) =>
-  call<KindCount[]>('electric_counts', { keyword: keyword ?? null })
+export const connectorLibraryCounts = (keyword?: string) =>
+  call<KindCount[]>('connector_library_counts', { keyword: keyword ?? null })
 
 /** 库里出现过的分组（下拉 / 筛选候选）。 */
-export const electricGroups = () => call<string[]>('electric_groups')
+export const connectorLibraryGroups = () => call<string[]>('connector_library_groups')
 
 /** 库里出现过的系列（下拉候选）。 */
-export const electricSeries = () => call<string[]>('electric_series')
+export const connectorLibrarySeries = () => call<string[]>('connector_library_series')
 
 /** 给一个护套列能配的某一类件（候选，给人挑）。 */
-export const electricMates = (code: string, kind: string) =>
-  call<PartRow[]>('electric_mates', { code, kind })
+export const connectorLibraryMates = (code: string, kind: string) =>
+  call<PartRow[]>('connector_library_mates', { code, kind })
 
 /** 给一个孔（护套 + 线径）直接判用哪个型号；判不出来返回 null。 */
-export const electricPick = (code: string, kind: string, wire?: number | null) =>
-  call<PartRow | null>('electric_pick', { code, kind, wire: wire ?? null })
+export const connectorLibraryPick = (code: string, kind: string, wire?: number | null) =>
+  call<PartRow | null>('connector_library_pick', { code, kind, wire: wire ?? null })
 
 /** 反向：这个件能装进哪些护套。 */
-export const electricHosts = (code: string) => call<PartRow[]>('electric_hosts', { code })
+export const connectorLibraryHosts = (code: string) => call<PartRow[]>('connector_library_hosts', { code })
 
 /** 新增或覆盖一条（键是件号）。 */
-export const saveElectric = (part: PartRow) => call<PartRow>('electric_save', { part })
+export const saveConnectorPart = (part: PartRow) => call<PartRow>('connector_library_save', { part })
 
 /**
  * 批量导入 / 批量补齐的一行结果。
@@ -126,8 +126,8 @@ export interface ImportResult {
  * 合并规则在 core 的 `apply_guess` 里 —— 界面上的「解析」和批量导入走同一个函数，
  * 否则两边迟早算出不同结果。认不出时 `guess.kind` 为 `null`、`part` 原样返回。
  */
-export const electricGuessFill = (part: PartRow, code: string) =>
-  call<GuessFill>('electric_guess_fill', { part, code })
+export const connectorLibraryGuessFill = (part: PartRow, code: string) =>
+  call<GuessFill>('connector_library_guess_fill', { part, code })
 
 /** 一次「按件号补齐」的结果。 */
 export interface GuessFill {
@@ -143,15 +143,15 @@ export interface GuessFill {
  * `overwrite` 关着时库里已有的跳过；开着时按件号重算那几项。
  * `dryRun` 只算不写 —— 批量写入不该是「点了才知道」。
  */
-export const electricImport = (
+export const connectorLibraryImport = (
   text: string,
   overwrite: boolean,
   dryRun: boolean,
   group: string
-) => call<ImportResult>('electric_import', { text, overwrite, dryRun, group })
+) => call<ImportResult>('connector_library_import', { text, overwrite, dryRun, group })
 
 /** 批量补齐：库里每一条都按件号重算（覆盖已有值，人的判断不动）。 */
-export const electricFillAll = (dryRun = false) => call<ImportResult>('electric_fill_all', { dryRun })
+export const connectorLibraryFillAll = (dryRun = false) => call<ImportResult>('connector_library_fill_all', { dryRun })
 
 /** 删一条。返回「原来有没有」。 */
-export const removeElectric = (code: string) => call<boolean>('electric_remove', { code })
+export const removeConnectorPart = (code: string) => call<boolean>('connector_library_remove', { code })

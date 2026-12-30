@@ -3,10 +3,10 @@
  * 接插件库中间卡片墙（方案 B）。
  *
  * 纯展示 + emit select：卡片上的图形只认 `kind` 和 `cavities`，规格摘要复用
- * `electricForm` 的 `partSummary`，前端不另算适配关系（那在后端算）。
+ * `connectorLibraryForm` 的 `partSummary`，前端不另算适配关系（那在后端算）。
  */
-import type { PartRow } from '../../api/electric'
-import { kindChipClass, partSummary } from '../../ui/electricForm'
+import type { PartRow } from '../../api/connectorLibrary'
+import { kindChipClass, partSummary } from '../../ui/connectorLibraryForm'
 import PartGlyph from './PartGlyph.vue'
 
 defineProps<{

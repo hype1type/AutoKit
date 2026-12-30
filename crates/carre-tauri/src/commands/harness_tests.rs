@@ -688,36 +688,36 @@ fn restore_wires_goes_back_to_snapshot() {
 
 /// 一套够用的接插件库：防水护套 + 覆盖 1.5 mm² 的端子 / 防水栓 + 盲堵。
 ///
-/// BOM 要用的 `Electric` 是**传进去**的（不走 AppState），所以这里直接造一份，
-/// 不碰 `carre/data/electric.json` —— 用例不该改用户的库。
-fn test_library() -> Electric {
-    use carre_core::electric::{ElectricPart, PartKind};
+/// BOM 要用的 `ConnectorLibrary` 是**传进去**的（不走 AppState），所以这里直接造一份，
+/// 不碰 `carre/data/connector_library.json` —— 用例不该改用户的库。
+fn test_library() -> ConnectorLibrary {
+    use carre_core::connector_library::{ConnectorPart, PartKind};
 
-    let mut electric = Electric::empty();
+    let mut connector_library = ConnectorLibrary::empty();
 
-    let mut sheath = ElectricPart::new("DJ7021-6.3-21", PartKind::Sheath);
+    let mut sheath = ConnectorPart::new("DJ7021-6.3-21", PartKind::Sheath);
     sheath.series = "6.3".to_string();
     sheath.cavities = Some(2);
     sheath.sealing = "IP67".to_string();
-    electric.upsert(sheath);
+    connector_library.upsert(sheath);
 
-    let mut terminal = ElectricPart::new("DJ621-6.3B", PartKind::Terminal);
+    let mut terminal = ConnectorPart::new("DJ621-6.3B", PartKind::Terminal);
     terminal.series = "6.3".to_string();
     terminal.wire_lo = Some(100);
     terminal.wire_hi = Some(150);
-    electric.upsert(terminal);
+    connector_library.upsert(terminal);
 
-    let mut seal = ElectricPart::new("SEAL-L", PartKind::Seal);
+    let mut seal = ConnectorPart::new("SEAL-L", PartKind::Seal);
     seal.series = "6.3".to_string();
     seal.wire_lo = Some(100);
     seal.wire_hi = Some(150);
-    electric.upsert(seal);
+    connector_library.upsert(seal);
 
-    let mut plug = ElectricPart::new("PLUG-6.3", PartKind::Plug);
+    let mut plug = ConnectorPart::new("PLUG-6.3", PartKind::Plug);
     plug.series = "6.3".to_string();
-    electric.upsert(plug);
+    connector_library.upsert(plug);
 
-    electric
+    connector_library
 }
 
 fn count_kind(rows: &[MaterialRow], kind: &str) -> u32 {

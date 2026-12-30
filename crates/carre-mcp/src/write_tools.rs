@@ -252,7 +252,7 @@ pub(crate) struct ChangeRecord {
     /// 提交时的前后差异（旧记录没有这个字段，反序列化为 null）。
     #[serde(default)]
     pub(crate) diff: Value,
-    /// 非线束数据的写入范围：空 / harness = 原有整束快照；device / power / codebook / symbol / electric = 数据对象快照。
+    /// 非线束数据的写入范围：空 / harness = 原有整束快照；device / power / codebook / symbol / connector_library = 数据对象快照。
     #[serde(default)]
     pub(crate) scope: String,
     /// 范围内的定位信息（如 kind + id），撤销时用来找回对象。

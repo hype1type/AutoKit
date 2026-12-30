@@ -6,7 +6,7 @@
 use rusqlite::Connection;
 
 /// 当前程序能读写的最新 schema 版本。
-pub const SCHEMA_VERSION: i32 = 2;
+pub const SCHEMA_VERSION: i32 = 3;
 
 /// 建表 SQL。只在新库（`user_version = 0`）执行一次。
 const DDL: &str = r#"
@@ -78,7 +78,7 @@ CREATE TABLE ui_kv (
     updated_at TEXT NOT NULL DEFAULT ''
 );
 
-CREATE TABLE electric_part (
+CREATE TABLE connector_part (
     code TEXT PRIMARY KEY,
     name TEXT NOT NULL DEFAULT '',
     kind TEXT NOT NULL DEFAULT '',
@@ -453,10 +453,40 @@ pub fn ensure_schema(conn: &mut Connection) -> Result<(), String> {
             conn.execute_batch(V2_DDL)
                 .map_err(|e| format!("升级数据库 v2 表失败：{e}"))?;
         }
+        if version < 3 {
+            migrate_v3(conn).map_err(|e| format!("升级数据库 v3 失败：{e}"))?;
+        }
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)
             .map_err(|e| format!("更新数据库版本失败：{e}"))?;
     }
     Ok(())
+}
+
+/// v3：电器库更名为接插件库，旧表/旧元信息键原地改名为新名称，保留用户数据。
+fn migrate_v3(conn: &Connection) -> Result<(), String> {
+    if !table_exists(conn, "connector_part")? && table_exists(conn, "electric_part")? {
+        conn.execute_batch("ALTER TABLE electric_part RENAME TO connector_part;")
+            .map_err(|e| format!("重命名旧表失败：{e}"))?;
+    }
+    if table_exists(conn, "meta")? {
+        conn.execute_batch(
+            "UPDATE OR IGNORE meta SET key = 'connector_library_meta' WHERE key = 'electric_meta';
+             DELETE FROM meta WHERE key = 'electric_meta';",
+        )
+        .map_err(|e| format!("迁移旧元信息失败：{e}"))?;
+    }
+    Ok(())
+}
+
+fn table_exists(conn: &Connection, name: &str) -> Result<bool, String> {
+    let count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            [name],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("检查数据表失败：{e}"))?;
+    Ok(count > 0)
 }
 
 #[cfg(test)]

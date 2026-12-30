@@ -13,13 +13,13 @@
  * 的三十条规格」。
  */
 
-import type { PartRow } from '../api/electric'
+import type { PartRow } from '../api/connectorLibrary'
 import type { IndexEntryRow } from '../api/harness'
 import type { FindHit } from '../api/search'
 import { matchesQuery } from './query'
 
 /** 命中来自哪个库。 */
-export type CrossKind = 'catalog' | 'page' | 'electric' | 'harness'
+export type CrossKind = 'catalog' | 'page' | 'connector_library' | 'harness'
 
 /**
  * 一条跨库命中。
@@ -56,7 +56,7 @@ export function fromFind(hit: FindHit): CrossHit {
 }
 
 /** 接插件物料的搜索串：件号 / 名称 / 分组 / 类别 / 系列 / 备注 / 显式适配。 */
-export function electricText(part: PartRow): string {
+export function connectorLibraryText(part: PartRow): string {
   return [part.code, part.name, part.group, part.kind, part.series, part.remark, part.fits.join(' ')]
     .filter((piece) => piece && piece.trim())
     .join(' ')
@@ -81,12 +81,12 @@ export function partLine(part: PartRow): string {
 }
 
 /** 接插件库命中的行。 */
-export function electricHits(parts: PartRow[], groups: string[][]): CrossHit[] {
+export function connectorLibraryHits(parts: PartRow[], groups: string[][]): CrossHit[] {
   if (!groups.length) return []
   return parts
-    .filter((part) => matchesQuery(electricText(part), groups))
+    .filter((part) => matchesQuery(connectorLibraryText(part), groups))
     .map((part) => ({
-      kind: 'electric' as const,
+      kind: 'connector_library' as const,
       sub: '',
       page: '',
       entry: part.code,
@@ -115,7 +115,7 @@ export function harnessHits(entries: IndexEntryRow[], groups: string[][]): Cross
 }
 
 /** 类别顺序：越靠前越「像答案」（搜编号时目录/接插件比数据页正文更像）。 */
-const KIND_ORDER: Record<CrossKind, number> = { catalog: 0, electric: 1, harness: 2, page: 3 }
+const KIND_ORDER: Record<CrossKind, number> = { catalog: 0, connector_library: 1, harness: 2, page: 3 }
 
 /**
  * 命中与词的贴合度：0 = 整串相等，1 = 前缀，2 = 只是包含。
@@ -163,7 +163,7 @@ export function mergeHits(
 export function hitLabel(hit: CrossHit): string {
   if (hit.kind === 'catalog') return '目录'
   if (hit.kind === 'page') return '数据页'
-  if (hit.kind === 'electric') return '接插件'
+  if (hit.kind === 'connector_library') return '接插件'
   return hit.sub || '线束'
 }
 
@@ -191,7 +191,7 @@ export function hitTarget(hit: CrossHit): HitTarget | null {
   if (hit.kind === 'page') {
     return { tool: `page:${hit.page}`, pageName: hit.page, entryId: hit.entry }
   }
-  if (hit.kind === 'electric') return { tool: 'electric', code: hit.entry }
+  if (hit.kind === 'connector_library') return { tool: 'connector_library', code: hit.entry }
   if (hit.sub === '接插件' && hit.harnessId) {
     return { tool: 'harness', harnessId: hit.harnessId, connector: hit.connector }
   }
@@ -202,7 +202,7 @@ export function hitTarget(hit: CrossHit): HitTarget | null {
 export function hitStatus(hit: CrossHit): string {
   if (hit.kind === 'catalog') return `已跳到标准件目录：${hit.entry}`
   if (hit.kind === 'page') return `已跳到数据页「${hit.page}」：${hit.title}`
-  if (hit.kind === 'electric') return `已跳到接插件库：${hit.entry}`
+  if (hit.kind === 'connector_library') return `已跳到接插件库：${hit.entry}`
   if (hit.sub === '接插件') return `已打开线束并选中 ${hit.title}`
   return `已在反查页筛「${hit.title}」`
 }

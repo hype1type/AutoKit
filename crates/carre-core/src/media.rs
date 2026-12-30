@@ -78,9 +78,12 @@ fn map_legacy_data_rel(rest: &str) -> Option<PathBuf> {
     {
         return Some(paths::json_dir().join(rest));
     }
+    if rest == "electric.json" {
+        return Some(paths::library_dir().join("connector_library.json"));
+    }
     if rest.starts_with("standard_parts.json")
         || rest.starts_with("page_groups.json")
-        || rest.starts_with("electric.json")
+        || rest.starts_with("connector_library.json")
         || rest.starts_with("symbol_library.json")
     {
         return Some(paths::library_dir().join(rest));

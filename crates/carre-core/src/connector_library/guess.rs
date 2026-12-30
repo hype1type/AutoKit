@@ -26,7 +26,7 @@ use serde::Serialize;
 
 use crate::connector::{self, Parsed, Rule};
 
-use super::{ElectricPart, PartKind};
+use super::{ConnectorPart, PartKind};
 
 /// 一件「按件号猜出来的字段」。
 ///
@@ -207,7 +207,7 @@ fn fill_terminal(parsed: &Parsed, out: &mut Guess) {
 ///    改完件号再解析却留着上一个件号的系列，看着有值、适配全错，还没人会去核。
 ///
 /// 认不出（`guess.kind` 为空）时**一个字都不改**，返回空表 —— 空白会提醒人补。
-pub fn apply_guess(part: &mut ElectricPart, guess: &Guess) -> Vec<String> {
+pub fn apply_guess(part: &mut ConnectorPart, guess: &Guess) -> Vec<String> {
     let mut changed: Vec<String> = Vec::new();
     let Some(kind) = guess.kind else {
         return changed;

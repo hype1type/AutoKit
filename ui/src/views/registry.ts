@@ -161,11 +161,11 @@ const builtinTools: ToolDef[] = [
   {
     // 端子 / 护套 / 防水栓 / 盲堵。**独立于标准件目录**：边界是「厂家件」vs「国标件」，
     // 混在一起会出现两边都建同一条的情况。
-    id: 'electric',
+    id: 'connector_library',
     title: '接插件库',
     icon: '电',
     group: GROUP_ELEC,
-    component: defineAsyncComponent(() => import('./ElectricView.vue'))
+    component: defineAsyncComponent(() => import('./ConnectorLibraryView.vue'))
   },
   {
     // 原理图符号库：内置 GB/T 4728 摘编 + 用户绘制的自定义符号（存 data/symbol_library.json）。

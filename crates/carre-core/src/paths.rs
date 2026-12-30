@@ -20,7 +20,7 @@
 //! │   ├── json/     文件型内容：pages/、templates/、checks/、三类代号册、
 //! │   │             harness/、ui_extra.json 等小 JSON
 //! │   ├── library/  大体积 / 基本不改的领域资料：standard_parts.json、
-//! │   │             electric.json、symbol_library.json、specs/（分片+图片）、
+//! │   │             connector_library.json、symbol_library.json、specs/（分片+图片）、
 //! │   │             page_groups.json
 //! │   └── .trash/   回收站（保留在 data 顶层）
 //! ├── logs/      运行日志 app-YYYY-MM-DD.log + crash.log
@@ -278,8 +278,8 @@ pub fn page_groups_file() -> PathBuf {
 ///
 /// 刻意与 `standard_parts.json` 分开：标准件是国标/行标件、按编号前缀查，
 /// 接插件物料是厂家件、按「系列 + 线径」查适配关系，两种用法混一张表会互相拖累。
-pub fn electric_file() -> PathBuf {
-    library_dir().join("electric.json")
+pub fn connector_library_file() -> PathBuf {
+    library_dir().join("connector_library.json")
 }
 
 /// 原理图自定义符号库（可写，跨项目共用）：用户绘制的符号。
@@ -442,7 +442,7 @@ pub fn migrate_storage_layout_at(base: &Path) -> Vec<String> {
     const LIBRARY_NAMES: &[&str] = &[
         "standard_parts.json",
         "page_groups.json",
-        "electric.json",
+        "connector_library.json",
         "symbol_library.json",
         "specs",
         "part_specs.json",
@@ -527,6 +527,9 @@ pub fn migrate_storage_layout_at(base: &Path) -> Vec<String> {
         }
     }
 
+    // 已按旧布局归档过的机器：接插件库数据文件还是旧文件名，改名到新文件名。
+    migrate_legacy_connector_library_file(&data, &stamp, &mut moved);
+
     // 已经升级过 1.30.28/1.30.29 的机器：空库已经生效，旧的真库被前一轮冲突规则
     // 挪进了 .trash/storage-legacy-*/db/。如果当前库仍没有任何业务行，自动从回收站
     // 找回数据最多的一份副本；当前空库备份到单独的回收站目录，避免再次覆盖。
@@ -553,6 +556,38 @@ pub fn migrate_storage_layout_at(base: &Path) -> Vec<String> {
         }
     }
     moved
+}
+
+/// 接插件库数据文件的历史文件名：仅用于升级时迁移到 `connector_library.json`。
+const LEGACY_CONNECTOR_LIBRARY_FILE: &str = "electric.json";
+
+/// 把旧版 `electric.json`（无论已归档到 library/ 还是仍在 data/ 顶层）改名为
+/// `connector_library.json`；目标已存在时把旧文件挪进回收站，绝不覆盖新数据。
+fn migrate_legacy_connector_library_file(data: &Path, stamp: &str, moved: &mut Vec<String>) {
+    let library = data.join(LIBRARY_DIR_NAME);
+    let target = library.join("connector_library.json");
+    let sources = [data.join(LEGACY_CONNECTOR_LIBRARY_FILE), library.join(LEGACY_CONNECTOR_LIBRARY_FILE)];
+    for src in sources {
+        if !src.is_file() {
+            continue;
+        }
+        if !target.exists()
+            && std::fs::create_dir_all(&library).is_ok()
+            && std::fs::rename(&src, &target).is_ok()
+        {
+            moved.push(format!("{LIBRARY_DIR_NAME}/connector_library.json"));
+            continue;
+        }
+        let conflict = data
+            .join(".trash")
+            .join(format!("storage-legacy-{stamp}"))
+            .join(LIBRARY_DIR_NAME);
+        if std::fs::create_dir_all(&conflict).is_ok()
+            && std::fs::rename(&src, conflict.join(LEGACY_CONNECTOR_LIBRARY_FILE)).is_ok()
+        {
+            moved.push(format!("旧冲突项 {LIBRARY_DIR_NAME}/{LEGACY_CONNECTOR_LIBRARY_FILE}"));
+        }
+    }
 }
 
 /// 统计 SQLite 文件里业务表的行数；文件不存在、损坏或还没建表都算 0。
@@ -866,7 +901,7 @@ mod tests {
         std::fs::write(data.join("specs/parts/Q1.json"), "{}").unwrap();
         std::fs::write(data.join("harness/h-1/meta.json"), "{}").unwrap();
         std::fs::write(data.join("ui_extra.json"), r#"{"new":true}"#).unwrap();
-        std::fs::write(data.join("electric.json"), "{}").unwrap();
+        std::fs::write(data.join("connector_library.json"), "{}").unwrap();
         std::fs::write(data.join("history_trash.json"), "[]").unwrap();
         std::fs::write(data.join("mystery.bin"), b"unknown").unwrap();
         // 目标已存在：旧文件必须进回收站而不是覆盖
@@ -882,11 +917,11 @@ mod tests {
         assert!(data.join("json/harness/h-1/meta.json").is_file());
         assert!(data.join("json/history_trash.json").is_file());
         assert!(data.join("library/specs/parts/Q1.json").is_file());
-        assert!(data.join("library/electric.json").is_file());
+        assert!(data.join("library/connector_library.json").is_file());
         assert!(!data.join("autokit.db").exists(), "旧位置不能留一份");
         assert!(!data.join("pages").exists());
         assert!(!data.join("specs").exists());
-        assert!(!data.join("electric.json").exists());
+        assert!(!data.join("connector_library.json").exists());
 
         // 冲突：新文件保留，旧文件进回收站
         assert_eq!(
@@ -927,4 +962,40 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn renames_legacy_connector_library_file_in_library() {
+        let dir = temp_home("layout-legacy-connector-library");
+        let lib = dir.join("carre/data/library");
+        std::fs::create_dir_all(&lib).unwrap();
+        std::fs::write(lib.join("electric.json"), r#"{"parts":[]}"#).unwrap();
+
+        let moved = migrate_storage_layout_at(&dir);
+        assert!(moved.iter().any(|m| m.contains("connector_library.json")), "{moved:?}");
+        assert!(lib.join("connector_library.json").is_file());
+        assert!(!lib.join("electric.json").exists());
+
+        // 再次执行应幂等
+        assert!(migrate_storage_layout_at(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_connector_library_file_goes_to_trash_when_new_file_exists() {
+        let dir = temp_home("layout-legacy-connector-library-conflict");
+        let lib = dir.join("carre/data/library");
+        std::fs::create_dir_all(&lib).unwrap();
+        std::fs::write(lib.join("connector_library.json"), r#"{"parts":["new"]}"#).unwrap();
+        std::fs::write(lib.join("electric.json"), r#"{"parts":["old"]}"#).unwrap();
+
+        let moved = migrate_storage_layout_at(&dir);
+        assert!(moved.iter().any(|m| m.contains("旧冲突项")), "{moved:?}");
+        assert_eq!(
+            std::fs::read_to_string(lib.join("connector_library.json")).unwrap(),
+            r#"{"parts":["new"]}"#
+        );
+        assert!(!lib.join("electric.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
 }

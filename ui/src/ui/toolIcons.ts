@@ -48,7 +48,7 @@ const ICONS: Record<string, unknown> = {
   harness: Connection,
   nodes: Operation,
   devices: Monitor,
-  electric: Box,
+  connector_library: Box,
   index: ZoomIn,
   schematic: Share,
   power: Lightning

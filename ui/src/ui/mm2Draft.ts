@@ -15,7 +15,7 @@
  * 失焦 / 回车时才丢掉草稿、回到格式化显示。这三个函数就是这套状态的全部规则，
  * 抽出来是为了能脱离组件直接断言（`ui/tests/mm2Draft.test.ts`）。
  */
-import { mm2Text, parseMm2 } from './electricForm'
+import { mm2Text, parseMm2 } from './connectorLibraryForm'
 
 /** 输入框里当前该显示什么：有草稿就照用户打的字显示，没有就按数据格式化。 */
 export function showMm2(draft: string | null, value: number | null): string {

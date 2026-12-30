@@ -1,6 +1,6 @@
 //! 命令层只测两件事：**参数校验**和**落盘往返**。
 //!
-//! 适配判据（系列匹配、覆盖优先、最窄区间）在 `carre_core::electric` 里测过了，
+//! 适配判据（系列匹配、覆盖优先、最窄区间）在 `carre_core::connector_library` 里测过了，
 //! 这里再测一遍没有意义 —— 那种「同一套规则两个实现」正是 AGENTS §1.1 划的线。
 //!
 //! 用例共用 `test_support::state()` 的临时数据根，所以每条用例用**自己的件号**，
@@ -204,7 +204,7 @@ fn remove_reports_whether_it_was_there() {
 /// 件号解析：命令壳只负责转一手，规则在 core。这里钉住「能填的填、填不了的不填」。
 #[test]
 fn guess_fills_a_housing_and_leaves_unknown_codes_alone() {
-    use carre_core::electric::PartKind;
+    use carre_core::connector_library::PartKind;
 
     let housing = guess_fill(sheath_row("DJ7021-6.3-21"), "DJ7021-6.3-21");
     assert_eq!(housing.guess.kind, Some(PartKind::Sheath));

@@ -25,7 +25,7 @@ import { isAndroidClient } from '../../ui/platform'
 
 const props = withDefaults(
   defineProps<{
-    /** 主键：`harness` / `electric` / `index`。各页各记各的折叠状态。 */
+    /** 主键：`harness` / `connector_library` / `index`。各页各记各的折叠状态。 */
     toolId: string
     /** 标题（展开时在标题行，收起时竖排在窄条上）。 */
     title: string

@@ -8,6 +8,8 @@
  * 设置存 `ui_extra`（纯前端界面偏好，不进 core 的 UiState）：{ default, pages }。
  */
 
+import { normalizeToolId } from './legacyToolIds'
+
 export const FONT_SIZE_DEFAULT = 13
 export const FONT_SIZE_MIN = 10
 export const FONT_SIZE_MAX = 20
@@ -50,7 +52,7 @@ export const FONT_PAGES: FontPageDef[] = [
   { key: 'wires', label: '导线', group: '电气' },
   { key: 'schematic', label: '图纸', group: '电气' },
   { key: 'devices', label: '器件', group: '电气' },
-  { key: 'electric', label: '接插件库', group: '电气' },
+  { key: 'connector_library', label: '接插件库', group: '电气' },
   { key: 'symbols', label: '符号库', group: '电气' },
   { key: 'index', label: '反查', group: '电气' },
   { key: 'power', label: '电源接地', group: '电气' },
@@ -91,9 +93,11 @@ export function normalizeFontSettings(raw: unknown): FontSettings {
   const def = parseFontPx(source.default) ?? fallback.default
   const pages: Record<string, number> = {}
   if (source.pages && typeof source.pages === 'object') {
-    for (const [key, value] of Object.entries(source.pages as Record<string, unknown>)) {
+    for (const [rawKey, value] of Object.entries(source.pages as Record<string, unknown>)) {
       const px = parseFontPx(value)
-      if (px !== null) pages[key] = px
+      const key = normalizeToolId(rawKey)
+      // 旧键（electric）只在新键没设置时兜底；新键永远优先。
+      if (px !== null && !(rawKey !== key && key in pages)) pages[key] = px
     }
   }
   return { default: def, pages }

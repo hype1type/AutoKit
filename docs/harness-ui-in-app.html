@@ -313,7 +313,7 @@ const GROUPS = [
   ]},
   { title: '电气', items: [
     { id: 'harness',   t: '线束清单',   ic: '束', need: true, count: 'h' },
-    { id: 'electric',  t: '接插件库',     ic: '电' },
+    { id: 'connector_library',  t: '接插件库',     ic: '电' },
     { id: 'index',     t: '反查',       ic: '图', need: true },
     { id: 'schematic', t: '回路图',     ic: '路', need: true },
     { id: 'power',     t: '电源接地',   ic: '电', need: true, count: 'f' }
@@ -468,7 +468,7 @@ function renderMain() {
     return
   }
 
-  if (S.tool === 'electric') {
+  if (S.tool === 'connector_library') {
     const parts = [
       { model: 'DJ7021-6.3-21', series: 'DJ70', pins: 6,  used: 4 },
       { model: 'DJ7041-2.3-21', series: 'DJ70', pins: 4,  used: 2 },
@@ -506,7 +506,7 @@ function welcome() {
     '</div>' +
     '<div class="acts"><button class="btn primary" onclick="openProject(\'p-0001\')">打开 P01</button>' +
     '<button class="btn" onclick="newProject()">新建项目</button>' +
-    '<button class="btn" onclick="setTool(\'electric\')">先看接插件库</button></div>' +
+    '<button class="btn" onclick="setTool(\'connector_library\')">先看接插件库</button></div>' +
   '</div></div>'
 }
 

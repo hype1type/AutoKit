@@ -6,7 +6,7 @@ use rusqlite::{params, Connection};
 use serde_json::Value;
 
 use crate::catalog::Catalog;
-use crate::electric::Electric;
+use crate::connector_library::ConnectorLibrary;
 use crate::harness::*;
 use super::{
     insert_devices_conn, insert_logical_wires_conn, insert_power_conn, insert_project_conn,
@@ -210,9 +210,9 @@ pub(crate) fn import_legacy(conn: &mut Connection) -> Result<String, String> {
     let catalog_count = catalog.len();
     crate::catalog::db::replace_catalog(conn, &catalog)?;
 
-    let electric = Electric::load(crate::paths::electric_file());
-    let electric_count = electric.len();
-    crate::electric::db::replace_electric(conn, &electric)?;
+    let connector_library = ConnectorLibrary::load(crate::paths::connector_library_file());
+    let connector_library_count = connector_library.len();
+    crate::connector_library::db::replace_connector_library(conn, &connector_library)?;
 
     let mut projects = 0usize;
     let mut harnesses = 0usize;
@@ -234,6 +234,6 @@ pub(crate) fn import_legacy(conn: &mut Connection) -> Result<String, String> {
             .map_err(|e| crate::db::db_err("提交项目导入失败", e))?;
     }
     Ok(format!(
-        "标准件 {catalog_count} 条、接插件物料 {electric_count} 条、项目 {projects} 个、线束 {harnesses} 条"
+        "标准件 {catalog_count} 条、接插件物料 {connector_library_count} 条、项目 {projects} 个、线束 {harnesses} 条"
     ))
 }

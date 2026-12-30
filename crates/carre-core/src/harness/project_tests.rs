@@ -370,7 +370,7 @@ fn legacy_json_is_imported_once_and_round_trips_through_db() {
     .expect("写分组覆盖");
     // 接插件库
     std::fs::write(
-        crate::paths::electric_file(),
+        crate::paths::connector_library_file(),
         serde_json::json!({
             "_meta": {"说明": "legacy"},
             "条目": [{
@@ -487,19 +487,19 @@ fn legacy_json_is_imported_once_and_round_trips_through_db() {
     assert_eq!(catalog.get("Q320").expect("还在").name, "新名称");
     assert_eq!(catalog.group_key("Q320"), "P999");
 
-    let mut electric = crate::electric::Electric::load_default();
-    assert_eq!(electric.len(), 1);
-    assert!(electric.get("DJ7021-6.3-21").is_some());
-    let mut extra = crate::electric::ElectricPart::new(
+    let mut connector_library = crate::connector_library::ConnectorLibrary::load_default();
+    assert_eq!(connector_library.len(), 1);
+    assert!(connector_library.get("DJ7021-6.3-21").is_some());
+    let mut extra = crate::connector_library::ConnectorPart::new(
         "CAP-001",
-        crate::electric::PartKind::Terminal,
+        crate::connector_library::PartKind::Terminal,
     );
     extra.name = "端子".to_string();
-    electric.upsert(extra);
-    electric.save().expect("DB 模式存接插件库");
-    let electric = crate::electric::Electric::load_default();
-    assert_eq!(electric.len(), 2);
-    assert!(electric.get("CAP-001").is_some());
+    connector_library.upsert(extra);
+    connector_library.save().expect("DB 模式存接插件库");
+    let connector_library = crate::connector_library::ConnectorLibrary::load_default();
+    assert_eq!(connector_library.len(), 2);
+    assert!(connector_library.get("CAP-001").is_some());
 
     let projects = load_projects();
     assert_eq!(projects.len(), 1);

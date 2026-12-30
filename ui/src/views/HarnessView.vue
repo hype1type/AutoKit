@@ -14,7 +14,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { save as saveDialogFn } from '@tauri-apps/plugin-dialog'
 
-import { listElectric, type PartRow } from '../api/electric'
+import { listConnectorParts, type PartRow } from '../api/connectorLibrary'
 import {
   deleteHarness,
   harnessBom,
@@ -834,13 +834,13 @@ onMounted(async () => {
   await loadList()
   try {
     // 只要护套：接插件 = 护套 + 里面的端子
-    housings.value = await listElectric(undefined, '护套')
+    housings.value = await listConnectorParts(undefined, '护套')
   } catch (err) {
     toastError(err, '读接插件库')
   }
   try {
     // 端子系列只作孔位表的候选；读不到就当空，那一格仍可手写
-    const parts = await listElectric(undefined, '端子')
+    const parts = await listConnectorParts(undefined, '端子')
     terminalSeries.value = [...new Set(parts.map((part) => part.series.trim()).filter((series) => series !== ''))].sort(
       (a, b) => a.localeCompare(b, 'zh')
     )

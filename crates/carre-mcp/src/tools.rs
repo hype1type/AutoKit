@@ -577,7 +577,7 @@ pub fn all_tools() -> Vec<ToolDef> {
             ),
         },
         ToolDef {
-            name: "search_electric_parts",
+            name: "search_connector_parts",
             label: "搜索接插件物料",
             group: "libraries",
             description: "按关键词搜索接插件库（护套/端子/防水栓/盲堵），可按类型过滤，只读查询。",
@@ -1147,7 +1147,7 @@ pub fn all_tools() -> Vec<ToolDef> {
             ),
         },
         ToolDef {
-            name: "plan_save_electric_part",
+            name: "plan_save_connector_part",
             label: "预演新增或修改接插件物料",
             group: "write",
             description: "预演新增或修改接插件库条目（code 为件号，按大小写不敏感匹配：已存在则只改传入字段，不存在则新建）。新增必须传 kind 与 group；护套必须填 cavities > 0；线径范围下限不能大于上限。线径为 mm²×100 的整数（0.35mm² = 35）。",
@@ -1172,14 +1172,14 @@ pub fn all_tools() -> Vec<ToolDef> {
             ),
         },
         ToolDef {
-            name: "plan_delete_electric_part",
+            name: "plan_delete_connector_part",
             label: "预演删除接插件物料",
             group: "write",
             description: "预演删除接插件库中的指定件号。",
             schema: obj(
                 &["code"],
                 json!({
-                    "code": s("件号（先用 search_electric_parts 或 list_electric_parts 查）"),
+                    "code": s("件号（先用 search_connector_parts 查）"),
                     "note": change_note(),
                 })
             ),
@@ -1312,8 +1312,8 @@ mod tests {
             "plan_set_current_code_book",
             "plan_save_symbol",
             "plan_delete_symbol",
-            "plan_save_electric_part",
-            "plan_delete_electric_part",
+            "plan_save_connector_part",
+            "plan_delete_connector_part",
         ] {
             assert!(tool_allowed(&windows, true, name));
             assert!(tool_allowed(&android, true, name));

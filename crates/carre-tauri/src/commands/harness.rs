@@ -1,7 +1,7 @@
 //! 线束：清单 / 内容 / 接插件 / 孔位 / 器件。
 //!
 //! 每个 `#[tauri::command]` 都是「取 State → 调同名内部函数」的两行壳，内部函数
-//! 吃 `&AppState`，单测不用构造 Tauri 的 `State`（与 `commands/electric.rs` 一致）。
+//! 吃 `&AppState`，单测不用构造 Tauri 的 `State`（与 `commands/connector_library.rs` 一致）。
 //!
 //! **业务规则一条都不在这里**：孔号生成、id 分配、编号格式、三态语义、成环校验
 //! 全在 `carre_core::harness` 里。这一层只翻译参数、把结果序列化。
@@ -38,7 +38,7 @@ pub use wires::*;
 
 use tauri::State;
 
-use carre_core::electric::Electric;
+use carre_core::connector_library::ConnectorLibrary;
 use carre_core::harness::{self, DrawingProps, Harness, Node, PinSet, RevisionEntry, Segment};
 
 use crate::error::{invalid, CmdResult};
@@ -381,21 +381,21 @@ pub fn save_pins(project: &str, harness_id: &str, mut set: PinSetRow) -> CmdResu
 }
 
 /// 物料清单（从孔位表 + 导线 + 接插件库现算）。
-pub fn bom(project: &str, harness_id: &str, electric: &Electric) -> CmdResult<BomRow> {
+pub fn bom(project: &str, harness_id: &str, connector_library: &ConnectorLibrary) -> CmdResult<BomRow> {
     let harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
-    Ok(collect_bom(&harness, electric))
+    Ok(collect_bom(&harness, connector_library))
 }
 
 /// 物料清单导出成 CSV 文本（前端拿「另存为」的路径写盘）。
 ///
 /// 不在后端写文件：写哪个目录、叫什么名是用户的决定，界面已经有现成的对话框。
-pub fn bom_csv(project: &str, harness_id: &str, electric: &Electric) -> CmdResult<String> {
+pub fn bom_csv(project: &str, harness_id: &str, connector_library: &ConnectorLibrary) -> CmdResult<String> {
     let harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
     let output = harness::bom_of_with_extras(
         &harness.connectors,
         &load_sets(&harness),
         &harness.load_wires(),
-        electric,
+        connector_library,
         &harness.fixed_points,
         &harness.protections,
         &harness.attachments,
@@ -403,12 +403,12 @@ pub fn bom_csv(project: &str, harness_id: &str, electric: &Electric) -> CmdResul
     Ok(harness::to_csv(&output))
 }
 
-fn collect_bom(harness: &Harness, electric: &Electric) -> BomRow {
+fn collect_bom(harness: &Harness, connector_library: &ConnectorLibrary) -> BomRow {
     let output = harness::bom_of_with_extras(
         &harness.connectors,
         &load_sets(harness),
         &harness.load_wires(),
-        electric,
+        connector_library,
         &harness.fixed_points,
         &harness.protections,
         &harness.attachments,
@@ -840,7 +840,7 @@ pub fn harness_bom(
     project: String,
     harness_id: String,
 ) -> CmdResult<BomRow> {
-    bom(&project, &harness_id, &state.electric())
+    bom(&project, &harness_id, &state.connector_library())
 }
 
 #[tauri::command]
@@ -849,7 +849,7 @@ pub fn harness_bom_csv(
     project: String,
     harness_id: String,
 ) -> CmdResult<String> {
-    bom_csv(&project, &harness_id, &state.electric())
+    bom_csv(&project, &harness_id, &state.connector_library())
 }
 
 #[tauri::command]

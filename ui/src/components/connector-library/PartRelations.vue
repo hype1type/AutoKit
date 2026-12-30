@@ -7,8 +7,8 @@
  */
 import { computed, ref, watch } from 'vue'
 
-import type { PartRow } from '../../api/electric'
-import { partSummary } from '../../ui/electricForm'
+import type { PartRow } from '../../api/connectorLibrary'
+import { partSummary } from '../../ui/connectorLibraryForm'
 import PartGlyph from './PartGlyph.vue'
 
 const props = defineProps<{

@@ -5,10 +5,10 @@
  * 就是典型。所以换算全部放这里，组件只调用。
  *
  * 线径的内部存法是 `mm² × 100` 的整数（`35` = 0.35 mm²），与
- * `carre_core::electric` 一致；显示时除以 100，录进来时乘回去。
+ * `carre_core::connector_library` 一致；显示时除以 100，录进来时乘回去。
  */
 
-import type { PartKind, PartRow } from '../api/electric'
+import type { PartKind, PartRow } from '../api/connectorLibrary'
 
 /** 类别，顺序就是界面上按钮的顺序。与 core 的 `PartKind::as_str()` 一一对应。 */
 export const PART_KINDS: PartKind[] = ['护套', '端子', '防水栓', '盲堵', '其它']
@@ -83,7 +83,7 @@ export function parseFits(text: string): string[] {
 /**
  * 保存前的检查。返回给人看的错误文案，通过返回空串。
  *
- * 与后端 `commands/electric.rs` 的校验**故意重复**：后端那道是底线（任何入口
+ * 与后端 `commands/connector_library.rs` 的校验**故意重复**：后端那道是底线（任何入口
  * 都得守），这道是为了不用等一次 IPC 往返就能红在输入框旁边。
  */
 export function validatePart(part: PartRow): string {

@@ -12,7 +12,7 @@ import ElementPlus from 'element-plus'
 import HarnessConnectorStrip from '../src/components/harness/HarnessConnectorStrip.vue'
 import HarnessTabletSheets from '../src/components/harness/HarnessTabletSheets.vue'
 import type { ConnectorRow, HarnessRow } from '../src/api/harness'
-import type { PartRow } from '../src/api/electric'
+import type { PartRow } from '../src/api/connectorLibrary'
 
 vi.mock('../src/api/uiExtra', () => ({
   uiExtraGet: vi.fn(async () => null),

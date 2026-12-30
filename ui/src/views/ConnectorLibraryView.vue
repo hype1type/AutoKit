@@ -11,7 +11,7 @@
  * 页面布局是方案 B：左边类别/系列导览，中间卡片墙，右边固定检查器。
  * 视图只持有状态与业务动作（`draft` 唯一一份）；三块都只画 + emit。
  *
- * 适配判据全在后端（`carre_core::electric`）：系列匹配、`适配`显式覆盖优先、
+ * 适配判据全在后端（`carre_core::connector_library`）：系列匹配、`适配`显式覆盖优先、
  * 最窄线径区间优先。这一页只把候选画出来 —— 前端抄一份就会和「以后批量导入
  * 走的那条路」算出不同结果。
  */
@@ -19,29 +19,29 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { Delete, Plus, Search, Upload } from '@element-plus/icons-vue'
 
 import {
-  electricCounts,
-  electricFillAll,
-  electricGroups,
-  electricGuessFill,
-  electricHosts,
-  electricMates,
-  electricSeries,
-  listElectric,
-  removeElectric,
-  saveElectric,
+  connectorLibraryCounts,
+  connectorLibraryFillAll,
+  connectorLibraryGroups,
+  connectorLibraryGuessFill,
+  connectorLibraryHosts,
+  connectorLibraryMates,
+  connectorLibrarySeries,
+  listConnectorParts,
+  removeConnectorPart,
+  saveConnectorPart,
   type PartKind,
   type PartRow
-} from '../api/electric'
+} from '../api/connectorLibrary'
 import { harnessImpact } from '../api/harness'
 import ListPane from '../components/common/ListPane.vue'
-import BatchImportDialog from '../components/electric/BatchImportDialog.vue'
-import PartBoard from '../components/electric/PartBoard.vue'
-import PartInspector from '../components/electric/PartInspector.vue'
-import PartList from '../components/electric/PartList.vue'
+import BatchImportDialog from '../components/connector-library/BatchImportDialog.vue'
+import PartBoard from '../components/connector-library/PartBoard.vue'
+import PartInspector from '../components/connector-library/PartInspector.vue'
+import PartList from '../components/connector-library/PartList.vue'
 import { useAppStore } from '../stores/app'
 import { alertText, confirmAction, toastError, toastOk } from '../ui/feedback'
 import { impactMessage, needsImpactConfirm } from '../ui/harnessImpact'
-import { DEFAULT_GROUP, emptyPart, parseFits, validatePart, PART_KINDS } from '../ui/electricForm'
+import { DEFAULT_GROUP, emptyPart, parseFits, validatePart, PART_KINDS } from '../ui/connectorLibraryForm'
 
 /** 左栏类别筛子：`''` = 全部。 */
 const ALL = ''
@@ -97,7 +97,7 @@ const totalCount = computed(() =>
 )
 
 /**
- * 分组 / 系列筛选都是前端二次筛：`list_electric` 只有关键字 + 类别两个参数，
+ * 分组 / 系列筛选都是前端二次筛：`list_connector_library` 只有关键字 + 类别两个参数，
  * 分组和系列本来就已经在取回来的行里，再为它们多开后端路径不值当。
  * 两个条件同时生效（先分组后系列），并在标题里写明当前筛的是什么。
  */
@@ -135,7 +135,7 @@ const boardSubtitle = computed(() => {
 const emptyText = computed(() =>
   keyword.value.trim() || kindFilter.value || groupFilter.value || seriesFilter.value
     ? '这一档没有件：换个分组、类别或系列，或清掉搜索词'
-    : '库里还没有接插件物料：点「新增」录一条，或直接把件号填进 carre/data/electric.json'
+    : '库里还没有接插件物料：点「新增」录一条，或直接把件号填进 carre/data/connector_library.json'
 )
 
 async function load(): Promise<void> {
@@ -143,10 +143,10 @@ async function load(): Promise<void> {
   try {
     // 列表与计数一起取：分开取会让两边的关键字差一拍，徽标和列表对不上
     const [list, counts, groups, series] = await Promise.all([
-      listElectric(text, kindFilter.value || undefined),
-      electricCounts(text),
-      electricGroups(),
-      electricSeries()
+      listConnectorParts(text, kindFilter.value || undefined),
+      connectorLibraryCounts(text),
+      connectorLibraryGroups(),
+      connectorLibrarySeries()
     ])
     rows.value = list
     kindCounts.value = Object.fromEntries(counts.map((item) => [item.kind, item.count]))
@@ -171,7 +171,7 @@ async function select(code: string): Promise<void> {
   // 从适配关系点过来的候选可能被当前类别/系列筛掉了，按件号补取一次
   if (!found) {
     try {
-      const hits = await listElectric(code)
+      const hits = await listConnectorParts(code)
       found = hits.find((row) => row.code === code)
     } catch (err) {
       toastError(err, '读接插件物料')
@@ -224,7 +224,7 @@ async function parseCode(): Promise<void> {
   try {
     // 合并规则在后端（`apply_guess`）：批量导入走的是同一个函数，
     // 否则「界面上填的」和「批量灌进去的」迟早算出不同结果
-    const result = await electricGuessFill(draft.value, code)
+    const result = await connectorLibraryGuessFill(draft.value, code)
     if (!result.guess.kind) {
       guessInfo.value = {
         ok: false,
@@ -257,7 +257,7 @@ async function fillAll(): Promise<void> {
   )
   if (!ok) return
   try {
-    const result = await electricFillAll()
+    const result = await connectorLibraryFillAll()
     await load()
     const missed = result.rows.filter((row) => row.status === '未识别').map((row) => row.code)
     toastOk(`已补齐 ${result.updated} 条，跳过 ${result.skipped} 条`)
@@ -294,7 +294,7 @@ async function save(): Promise<void> {
   }
   busy.value = true
   try {
-    const saved = await saveElectric(part)
+    const saved = await saveConnectorPart(part)
     await load()
     apply(saved)
     toastOk(`已保存 ${saved.code}`)
@@ -329,7 +329,7 @@ async function remove(): Promise<void> {
     return
   }
   try {
-    await removeElectric(code)
+    await removeConnectorPart(code)
     active.value = ''
     isNew.value = false
     draft.value = emptyPart()
@@ -359,10 +359,10 @@ async function loadRelations(): Promise<void> {
   try {
     if (draft.value.kind === '护套') {
       const want: PartRow['kind'][] = ['端子', '防水栓', '盲堵']
-      const entries = await Promise.all(want.map((kind) => electricMates(code, kind)))
+      const entries = await Promise.all(want.map((kind) => connectorLibraryMates(code, kind)))
       mates.value = Object.fromEntries(want.map((kind, at) => [kind, entries[at]]))
     } else {
-      hosts.value = await electricHosts(code)
+      hosts.value = await connectorLibraryHosts(code)
     }
   } catch (err) {
     toastError(err, '读适配关系')
@@ -433,7 +433,7 @@ function pickSeriesFilter(series: string): void {
  * 跳过来没选中等于没跳 —— 人点的是 `DJ7021`，落到列表第一条会以为搜错了。
  */
 async function applyNav(): Promise<void> {
-  const intent = app.consumeNav('electric')
+  const intent = app.consumeNav('connector_library')
   if (intent?.code) await select(intent.code)
 }
 
@@ -446,7 +446,7 @@ onMounted(async () => {
 watch(
   () => app.pendingNav,
   (intent) => {
-    if (intent?.tool === 'electric') void applyNav()
+    if (intent?.tool === 'connector_library') void applyNav()
   }
 )
 </script>
@@ -473,7 +473,7 @@ watch(
     </div>
 
     <div class="body">
-      <ListPane tool-id="electric" title="接插件库" :count="visibleRows.length">
+      <ListPane tool-id="connector_library" title="接插件库" :count="visibleRows.length">
         <PartList
           :rows="rows"
           :kind-filter="kindFilter"

@@ -13,12 +13,12 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { Search } from '@element-plus/icons-vue'
 
-import { listElectric, type PartRow } from '../api/electric'
+import { listConnectorParts, type PartRow } from '../api/connectorLibrary'
 import { harnessIndex, type IndexEntryRow } from '../api/harness'
 import { find } from '../api/search'
 import { useAppStore } from '../stores/app'
 import {
-  electricHits,
+  connectorLibraryHits,
   fromFind,
   harnessHits,
   hitLabel,
@@ -56,7 +56,7 @@ let timer = 0
 function loadSnapshot(): Promise<void> {
   snapshot ??= (async () => {
     const [library, index] = await Promise.all([
-      listElectric().catch(() => [] as PartRow[]),
+      listConnectorParts().catch(() => [] as PartRow[]),
       harnessIndex()
         .then((doc) => doc.entries)
         .catch(() => [] as IndexEntryRow[])
@@ -103,7 +103,7 @@ async function run() {
     hits.value = mergeHits(
       [
         remote.map(fromFind),
-        electricHits(parts.value, groups),
+        connectorLibraryHits(parts.value, groups),
         harnessHits(entries.value, groups)
       ],
       groups,
@@ -258,7 +258,7 @@ function onKeydown(event: KeyboardEvent) {
   background: var(--muted);
 }
 
-.kind.electric {
+.kind.connector_library {
   background: var(--accent-deep);
 }
 

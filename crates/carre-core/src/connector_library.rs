@@ -1,6 +1,6 @@
 //! 接插件库：厂家件（护套 / 端子 / 防水栓 / 盲堵）。
 //!
-//! 数据文件：`carre/data/electric.json`（可写 —— 用户在界面上新增、修改）。
+//! 数据文件：`carre/data/connector_library.json`（可写 —— 用户在界面上新增、修改）。
 //! 读取容错与 `catalog` 一致：文件缺失 / 损坏 / 条目畸形一律退化为空库，绝不 panic。
 //!
 //! ## 为什么单独一个库，不并进 `standard_parts.json`
@@ -123,7 +123,7 @@ pub const LEGACY_GROUP: &str = "DG";
 /// 接插件库里的一条。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElectricPart {
+pub struct ConnectorPart {
     /// 件号（键）：厂家件号，界面上可改，改了就换一个键。
     pub code: String,
     pub name: String,
@@ -157,7 +157,7 @@ pub struct ElectricPart {
     pub remark: String,
 }
 
-impl ElectricPart {
+impl ConnectorPart {
     pub fn new(code: impl Into<String>, kind: PartKind) -> Self {
         Self {
             code: code.into(),
@@ -272,15 +272,15 @@ impl ElectricPart {
 
 /// 一个接插件物料的「适配关系」：库里所有条目 + 内存索引。
 #[derive(Debug, Clone, Default)]
-pub struct Electric {
+pub struct ConnectorLibrary {
     pub path: PathBuf,
-    parts: BTreeMap<String, ElectricPart>,
+    parts: BTreeMap<String, ConnectorPart>,
     /// 文件里的 `_meta`（写回时原样带上，别把用户的手写说明弄丢）。
     meta: serde_json::Value,
     pub(super) db_backed: bool,
 }
 
-impl Electric {
+impl ConnectorLibrary {
     pub fn empty() -> Self {
         Self {
             path: PathBuf::new(),
@@ -293,29 +293,29 @@ impl Electric {
     /// 从指定文件加载；任何问题都退化为空库（和 `Catalog::load` 同一套容错原则）。
     pub fn load(path: impl AsRef<Path>) -> Self {
         let path = path.as_ref().to_path_buf();
-        let mut electric = Self {
+        let mut connector_library = Self {
             path: path.clone(),
             parts: BTreeMap::new(),
             meta: serde_json::Value::Null,
             db_backed: false,
         };
         let Ok(text) = std::fs::read_to_string(&path) else {
-            return electric;
+            return connector_library;
         };
         let Ok(data) = serde_json::from_str::<serde_json::Value>(&text) else {
-            return electric;
+            return connector_library;
         };
         if let Some(meta) = data.get("_meta") {
-            electric.meta = meta.clone();
+            connector_library.meta = meta.clone();
         }
         if let Some(items) = data.get("条目").and_then(|v| v.as_array()) {
             for item in items {
-                if let Some(part) = ElectricPart::from_json(item) {
-                    electric.parts.insert(norm_key(&part.code), part);
+                if let Some(part) = ConnectorPart::from_json(item) {
+                    connector_library.parts.insert(norm_key(&part.code), part);
                 }
             }
         }
-        electric
+        connector_library
     }
 
     pub fn load_default() -> Self {
@@ -330,16 +330,16 @@ impl Electric {
         self.parts.is_empty()
     }
 
-    pub fn get(&self, code: &str) -> Option<&ElectricPart> {
+    pub fn get(&self, code: &str) -> Option<&ConnectorPart> {
         self.parts.get(&norm_key(code))
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &ElectricPart> {
+    pub fn iter(&self) -> impl Iterator<Item = &ConnectorPart> {
         self.parts.values()
     }
 
     /// 某一类的全部条目（按件号序，界面列表直接能用）。
-    pub fn of_kind(&self, kind: PartKind) -> Vec<&ElectricPart> {
+    pub fn of_kind(&self, kind: PartKind) -> Vec<&ConnectorPart> {
         self.parts
             .values()
             .filter(|part| part.kind == kind)
@@ -372,7 +372,7 @@ impl Electric {
 
     /// 搜索：空格分隔多个词，全部命中才算匹配（与 `Catalog::search` 同一套规则，
     /// 操作习惯要一致 —— 在标准件页怎么搜，在接插件库页还是怎么搜）。
-    pub fn search(&self, keyword: &str) -> Vec<&ElectricPart> {
+    pub fn search(&self, keyword: &str) -> Vec<&ConnectorPart> {
         let terms: Vec<String> = keyword
             .split_whitespace()
             .map(|term| term.to_uppercase())
@@ -404,9 +404,9 @@ impl Electric {
     /// 1. 该件的 `适配` 里点名了这个宿主 → 一定算（跨系列 / 跨分组借用就走这条）；
     /// 2. 否则看分组 + 系列是否都相同（系列都为空时不算 —— 空系列对空系列会把
     ///    整个库都配上；分组未填时按可兼容处理，留给老数据平滑过渡）。
-    pub fn mates(&self, host: &ElectricPart, kind: PartKind) -> Vec<&ElectricPart> {
+    pub fn mates(&self, host: &ConnectorPart, kind: PartKind) -> Vec<&ConnectorPart> {
         let host_series = host.series.trim().to_uppercase();
-        let mut out: Vec<&ElectricPart> = self
+        let mut out: Vec<&ConnectorPart> = self
             .iter()
             .filter(|part| part.kind == kind && !eq_code(&part.code, &host.code))
             .filter(|part| {
@@ -434,10 +434,10 @@ impl Electric {
     /// 所以除了 `mates`（列候选给人挑）之外还要有这一条（直接给结论）。
     pub fn pick(
         &self,
-        host: &ElectricPart,
+        host: &ConnectorPart,
         kind: PartKind,
         wire: Option<u32>,
-    ) -> Option<&ElectricPart> {
+    ) -> Option<&ConnectorPart> {
         self.pick_series(host, kind, wire, "")
     }
 
@@ -448,19 +448,19 @@ impl Electric {
     /// 宁可给一个结论并在界面标出来，也不要让人对着一行空白猜。
     pub fn pick_series(
         &self,
-        host: &ElectricPart,
+        host: &ConnectorPart,
         kind: PartKind,
         wire: Option<u32>,
         series: &str,
-    ) -> Option<&ElectricPart> {
+    ) -> Option<&ConnectorPart> {
         let hint = series.trim().to_uppercase();
-        let candidates: Vec<&ElectricPart> = self
+        let candidates: Vec<&ConnectorPart> = self
             .mates(host, kind)
             .into_iter()
             .filter(|part| part.covers_wire(wire))
             .collect();
         if !hint.is_empty() {
-            let narrowed: Vec<&ElectricPart> = candidates
+            let narrowed: Vec<&ConnectorPart> = candidates
                 .iter()
                 .copied()
                 .filter(|part| series_match(&part.series, &hint))
@@ -473,7 +473,7 @@ impl Electric {
     }
 
     /// 反向：这个件能装进哪些护套（「这个端子在哪些护套上用过」）。
-    pub fn hosts_of(&self, part: &ElectricPart) -> Vec<&ElectricPart> {
+    pub fn hosts_of(&self, part: &ConnectorPart) -> Vec<&ConnectorPart> {
         let series = part.series.trim().to_uppercase();
         self.iter()
             .filter(|host| host.kind == PartKind::Sheath && !eq_code(&host.code, &part.code))
@@ -489,7 +489,7 @@ impl Electric {
     }
 
     /// 新增或覆盖一条（键是件号）。
-    pub fn upsert(&mut self, part: ElectricPart) {
+    pub fn upsert(&mut self, part: ConnectorPart) {
         self.parts.insert(norm_key(&part.code), part);
     }
 
@@ -507,7 +507,7 @@ impl Electric {
             return db::save_default(self);
         }
         let target = if self.path.as_os_str().is_empty() {
-            paths::electric_file()
+            paths::connector_library_file()
         } else {
             self.path.clone()
         };
@@ -541,7 +541,7 @@ fn groups_compatible(a: &str, b: &str) -> bool {
 ///
 /// 挑窄的不挑宽的：一个 `1.0~1.5` 的防水栓比 `0.5~6.0` 的通用件更可能是图纸上
 /// 那一颗，宽区间的通用件应该由人选，不该被自动选上。
-fn narrowest(list: Vec<&ElectricPart>) -> Option<&ElectricPart> {
+fn narrowest(list: Vec<&ConnectorPart>) -> Option<&ConnectorPart> {
     list.into_iter().min_by(|a, b| {
         a.wire_span()
             .cmp(&b.wire_span())
@@ -601,5 +601,5 @@ fn list_of(value: Option<&serde_json::Value>) -> Vec<String> {
 }
 
 #[cfg(test)]
-#[path = "electric_tests.rs"]
+#[path = "connector_library_tests.rs"]
 mod tests;

@@ -497,7 +497,7 @@ scoped 的 `.row[data-v-x]` 只**加权自己声明过的属性**，没声明 `d
 | `harness/power.rs` | 515 | 保险丝 / 接地点 / 负载合计 |
 | `harness/schematic.rs` | 404 | 回路图网表 |
 | `harness/junction.rs` | 285 | 并接点 |
-| `electric.rs` + `electric/guess.rs` | — | 接插件库、按件号解析 |
+| `connector_library.rs` + `connector_library/guess.rs` | — | 接插件库、按件号解析 |
 | `connector.rs` + `connector/housing.rs` | — | DJ 件号文法 |
 
 ### 13.2 命令层（`crates/carre-tauri/src/commands/`）
@@ -509,7 +509,7 @@ scoped 的 `.row[data-v-x]` 只**加权自己声明过的属性**，没声明 `d
 | `harness/wires.rs` | 导线读写、发号、快照 |
 | `harness/power.rs`、`harness/schematic.rs` | 电源、回路图 |
 | `harness/*_rows.rs` | 传输结构（snake_case ↔ camelCase），不含校验 |
-| `electric.rs` | 接插件库命令 |
+| `connector_library.rs` | 接插件库命令 |
 
 ### 13.3 前端（`ui/src/`）
 
@@ -517,7 +517,7 @@ scoped 的 `.row[data-v-x]` 只**加权自己声明过的属性**，没声明 `d
 |---|---|
 | `views/HarnessView.vue` | 线束清单 + 详情六分区（草稿的唯一持有者） |
 | `views/IndexView.vue` | 反查页 |
-| `views/ElectricView.vue` | 接插件库 |
+| `views/ConnectorLibraryView.vue` | 接插件库 |
 | `views/PowerView.vue`、`SchematicView.vue` | 电源接地、回路图 |
 | `components/harness/HarnessNav.vue` | 左侧线束目录（两行 + 胶囊） |
 | `components/harness/ConnectorNav.vue` | 孔位页的接插件竖排目录 |

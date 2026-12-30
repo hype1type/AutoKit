@@ -28,6 +28,7 @@ import { setHarnessProject } from '../api/harness'
 import { capabilitiesOf, isAndroidClient, toolAllowed, waitForBackendReady } from '../ui/platform'
 import { findTool, setPageTools } from '../views/registry'
 import { askLeave } from '../ui/leaveGuard'
+import { migratePaneFolded, normalizeToolId } from '../ui/legacyToolIds'
 import { nextSidebarMode, restoreSidebarMode, type SidebarMode } from '../ui/sidebarLayout'
 import { normalizeColorScheme, type ColorSchemeId } from '../ui/colorSchemes'
 import { loadDomainColors } from '../ui/domainColors'
@@ -136,7 +137,7 @@ export const useAppStore = defineStore('app', {
      */
     boardFullscreen: false,
     /**
-     * 各工具页左侧「目录栏」收起来了（按工具 id 记：`harness` / `electric` / `index` …）。
+     * 各工具页左侧「目录栏」收起来了（按工具 id 记：`harness` / `connector_library` / `index` …）。
      *
      * 和 `entryListMini` 分开：那个是数据页的条目栏（一份），这里是每个工具自己的一块
      * 目录（线束清单 / 接插件物料 / 图纸）。三处共用同一个键、各自记各自的，
@@ -261,7 +262,7 @@ export const useAppStore = defineStore('app', {
             const androidDefault: Record<string, boolean> = isAndroidClient()
               ? { harness: true, 'harness.connector': true }
               : {}
-            this.paneFolded = { ...stored, ...androidDefault }
+            this.paneFolded = { ...migratePaneFolded(stored), ...androidDefault }
           })
           .catch(() => undefined)
         void uiExtraGet<string>('sidebarMode')
@@ -289,7 +290,8 @@ export const useAppStore = defineStore('app', {
         // 项目是电气模块的入口：读不到（后端还没就绪）时留空，之后由标题栏手动点一次
         await this.loadProjects()
         // 上次停在一个这一版还没实现的工具页上时，回到解析页而不是空白页
-        this.activeTool = resolveTool(ui.activeTool, this.capabilities) ? ui.activeTool : 'parser'
+        const lastTool = normalizeToolId(ui.activeTool)
+        this.activeTool = resolveTool(lastTool, this.capabilities) ? lastTool : 'parser'
         this.applyTheme(ui.themeDark)
         this.applyColorScheme(ui.colorScheme)
         this.catalogSplit = ui.catalogSplit
