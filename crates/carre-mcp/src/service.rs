@@ -9,7 +9,10 @@ use carre_core::platform::PlatformCapabilities;
 use serde_json::{json, Value};
 
 use crate::tools::{self, GROUPS};
-use crate::{harness_tools, library_tools, page_tools, settings, write_tools, SERVER_NAME, SERVER_VERSION};
+use crate::{
+    harness_tools, library_tools, page_tools, power_tools, settings, write_tools, SERVER_NAME,
+    SERVER_VERSION,
+};
 
 #[derive(Debug, Clone)]
 pub struct ServiceError {
@@ -190,7 +193,22 @@ impl Service {
                 .unwrap_or_else(|e| e.into_inner());
             return write_tools::call(name, args, &mut state);
         }
-        if name.starts_with("search_") || name.starts_with("list_code_books") || name.starts_with("get_code_book") {
+        if matches!(
+            name,
+            "get_power_allocation" | "get_ground_allocation"
+        ) {
+            return power_tools::call(name, args);
+        }
+        if name.starts_with("search_")
+            || matches!(
+                name,
+                "lookup_standard_part"
+                    | "list_symbols"
+                    | "get_symbol"
+                    | "list_code_books"
+                    | "get_code_book"
+            )
+        {
             return library_tools::call(name, args);
         }
         harness_tools::call(name, args)

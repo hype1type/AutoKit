@@ -22,6 +22,7 @@ pub fn call(name: &str, args: &Value) -> Result<Value, ServiceError> {
         "list_connectors" => list_connectors(args),
         "list_pins" => list_pins(args),
         "list_wires" => list_wires(args),
+        "get_wire_detail" => get_wire_detail(args),
         "get_wire_bom" => get_wire_bom(args),
         "list_devices" => list_devices(args),
         "get_device_detail" => get_device_detail(args),
@@ -281,11 +282,98 @@ fn wire_endpoint(connector: &str, pin: &str, node: &str) -> Value {
     })
 }
 
+fn endpoint_pin<'a>(tables: &'a HarnessTables, connector_id: &str, pin_no: &str) -> Option<&'a Pin> {
+    if connector_id.trim().is_empty() || pin_no.trim().is_empty() {
+        return None;
+    }
+    let set = tables.pins.get(connector_id)?;
+    let config = set.active_config();
+    set.pins(&config)
+        .iter()
+        .find(|pin| pin.no.trim() == pin_no.trim())
+}
+
+/// 导线检索文本：线号 / 线色 / 备注 + 起终点接插件（id / 编号 / 名称 / 型号）+ 端点孔
+/// （孔号 / 信号 / 代号 / 功能 / 绑定器件）+ 端点节点（并接点 / 外部端点 / 节点名称）。
+fn wire_search_text(
+    wire: &Wire,
+    tables: &HarnessTables,
+    connectors: &BTreeMap<&str, &Connector>,
+    nodes: &BTreeMap<&str, &Node>,
+) -> String {
+    let mut parts: Vec<String> = vec![
+        wire.no.clone(),
+        wire.color.clone(),
+        wire.color2.clone(),
+        wire.remark.clone(),
+        wire.from_pin.clone(),
+        wire.to_pin.clone(),
+        wire.from_connector.clone(),
+        wire.to_connector.clone(),
+        wire.from_node.clone(),
+        wire.to_node.clone(),
+    ];
+    for connector_id in [&wire.from_connector, &wire.to_connector] {
+        if let Some(connector) = connectors.get(connector_id.as_str()) {
+            parts.push(connector.code.clone());
+            parts.push(connector.name.clone());
+            parts.push(connector.model.clone());
+            parts.push(connector.role.clone());
+        }
+    }
+    for (connector_id, pin_no) in [
+        (&wire.from_connector, &wire.from_pin),
+        (&wire.to_connector, &wire.to_pin),
+    ] {
+        if let Some(pin) = endpoint_pin(tables, connector_id, pin_no) {
+            parts.push(pin.signal.clone());
+            parts.push(pin.code.clone());
+            parts.push(pin.desc.clone());
+            parts.push(pin.device_id.clone());
+            parts.push(pin.device_port.clone());
+        }
+    }
+    for node_id in [&wire.from_node, &wire.to_node] {
+        let trimmed = node_id.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some(node) = nodes.get(trimmed) {
+            parts.push(node.name.clone());
+            parts.push(node.kind.clone());
+        } else if let Some(label) = external_endpoint_label(trimmed) {
+            parts.push(label);
+        }
+    }
+    parts.join(" ").to_lowercase()
+}
+
 fn list_wires(args: &Value) -> Result<Value, ServiceError> {
     let (_, harness) = project_and_harness(args)?;
     let keyword = opt_str(args, "keyword").map(|text| text.to_lowercase());
-    let connector_filter = opt_str(args, "connectorId");
+    let signal = opt_str(args, "signal").map(|text| text.to_lowercase());
+    let color = opt_str(args, "color");
+    let length_source = opt_str(args, "lengthSource");
+    let node_filter = opt_str(args, "nodeId");
+    let connector_filter = opt_str(args, "connectorId").map(|raw| {
+        if harness.connectors.iter().any(|c| c.id == raw) {
+            raw
+        } else {
+            harness
+                .connectors
+                .iter()
+                .find(|c| c.code.trim().eq_ignore_ascii_case(&raw))
+                .map(|c| c.id.clone())
+                .unwrap_or(raw)
+        }
+    });
     let tables = harness.load_tables();
+    let connectors = connector_lookup(&harness);
+    let nodes: BTreeMap<&str, &Node> = harness
+        .nodes
+        .iter()
+        .map(|node| (node.id.as_str(), node))
+        .collect();
     let mut rows: Vec<&Wire> = Vec::new();
     for wire in &tables.wires {
         if let Some(connector) = connector_filter.as_deref() {
@@ -293,13 +381,47 @@ fn list_wires(args: &Value) -> Result<Value, ServiceError> {
                 continue;
             }
         }
+        if let Some(node_id) = node_filter.as_deref() {
+            if wire.from_node.trim() != node_id && wire.to_node.trim() != node_id {
+                continue;
+            }
+        }
+        if let Some(color) = color.as_deref() {
+            if !wire.color.trim().eq_ignore_ascii_case(color)
+                && !wire.color2.trim().eq_ignore_ascii_case(color)
+            {
+                continue;
+            }
+        }
+        if let Some(source) = length_source.as_deref() {
+            let wire_source = wire.length_src.trim();
+            let matched = if matches!(source, "未填" | "无" | "缺失") {
+                wire_source.is_empty() || wire.length_mm.is_none()
+            } else {
+                wire_source == source
+            };
+            if !matched {
+                continue;
+            }
+        }
+        if let Some(signal) = signal.as_deref() {
+            let mut hay = Vec::new();
+            for (connector_id, pin_no) in [
+                (&wire.from_connector, &wire.from_pin),
+                (&wire.to_connector, &wire.to_pin),
+            ] {
+                if let Some(pin) = endpoint_pin(&tables, connector_id, pin_no) {
+                    hay.push(pin.signal.clone());
+                    hay.push(pin.code.clone());
+                    hay.push(pin.desc.clone());
+                }
+            }
+            if !hay.join(" ").to_lowercase().contains(signal) {
+                continue;
+            }
+        }
         if let Some(keyword) = keyword.as_deref() {
-            let haystack = format!(
-                "{} {} {} {}",
-                wire.no, wire.color, wire.color2, wire.remark
-            )
-            .to_lowercase();
-            if !haystack.contains(keyword) {
+            if !wire_search_text(wire, &tables, &connectors, &nodes).contains(keyword) {
                 continue;
             }
         }
@@ -307,6 +429,223 @@ fn list_wires(args: &Value) -> Result<Value, ServiceError> {
     }
     let page = paginate(rows, offset(args)?, limit(args)?, |wire| wire_json(wire));
     Ok(page)
+}
+
+fn external_related(node: &str, power: &PowerSet, devices: &BTreeMap<&str, &Device>) -> Value {
+    if let Some(id) = node.trim().strip_prefix("gnd:") {
+        return find_ground(&power.grounds, id)
+            .map(|ground| {
+                json!({
+                    "kind": "ground",
+                    "ground": {
+                        "id": ground.id,
+                        "code": ground.code,
+                        "place": ground.place,
+                        "kind": ground.kind,
+                        "mount": ground.mount,
+                        "remark": ground.remark,
+                    }
+                })
+            })
+            .unwrap_or(Value::Null);
+    }
+    if let Some(rest) = node.trim().strip_prefix("fuse:") {
+        let (fuse_key, terminal) = rest.split_once(':').unwrap_or((rest, ""));
+        return find_fuse(&power.fuses, fuse_key)
+            .map(|fuse| {
+                json!({
+                    "kind": "fuse",
+                    "terminal": terminal,
+                    "fuse": {
+                        "id": fuse.id,
+                        "code": fuse.code,
+                        "ratingMa": fuse.rating_ma,
+                        "kind": fuse.kind,
+                        "upstream": fuse.upstream,
+                        "upstreamPort": fuse.upstream_port,
+                        "place": fuse.place,
+                        "boxId": fuse.box_id,
+                        "feed": fuse.feed,
+                        "slot": fuse.slot,
+                        "remark": fuse.remark,
+                    }
+                })
+            })
+            .unwrap_or(Value::Null);
+    }
+    if let Some(rest) = node.trim().strip_prefix("port:") {
+        let (device_id, port) = rest.split_once(':').unwrap_or((rest, ""));
+        return devices
+            .get(device_id.trim())
+            .map(|device| {
+                json!({
+                    "kind": "devicePort",
+                    "deviceId": device.id,
+                    "deviceTag": device.tag,
+                    "deviceName": device.name,
+                    "devicePort": port.trim(),
+                })
+            })
+            .unwrap_or(Value::Null);
+    }
+    Value::Null
+}
+
+fn wire_endpoint_detail(
+    wire: &Wire,
+    from: bool,
+    tables: &HarnessTables,
+    connectors: &BTreeMap<&str, &Connector>,
+    nodes: &BTreeMap<&str, &Node>,
+    power: &PowerSet,
+    devices: &BTreeMap<&str, &Device>,
+) -> Value {
+    let side = if from { "from" } else { "to" };
+    let (connector_id, pin_no, node_id) = if from {
+        (&wire.from_connector, &wire.from_pin, &wire.from_node)
+    } else {
+        (&wire.to_connector, &wire.to_pin, &wire.to_node)
+    };
+    if !connector_id.trim().is_empty() {
+        let connector = connectors.get(connector_id.as_str());
+        let code = connector
+            .map(|c| {
+                if c.code.trim().is_empty() {
+                    c.id.clone()
+                } else {
+                    c.code.trim().to_string()
+                }
+            })
+            .unwrap_or_else(|| connector_id.clone());
+        let label = if pin_no.trim().is_empty() {
+            code.clone()
+        } else {
+            format!("{code}-{}", pin_no.trim())
+        };
+        let pin_detail = connector
+            .and_then(|c| endpoint_pin(tables, &c.id, pin_no).map(|pin| pin_json(c, pin)))
+            .unwrap_or(Value::Null);
+        return json!({
+            "side": side,
+            "kind": "connector",
+            "label": label,
+            "connectorId": connector_id,
+            "connectorCode": connector.map(|c| c.code.clone()).unwrap_or_default(),
+            "connectorName": connector.map(|c| c.name.clone()).unwrap_or_default(),
+            "connectorModel": connector.map(|c| c.model.clone()).unwrap_or_default(),
+            "connectorRole": connector.map(|c| c.role.clone()).unwrap_or_default(),
+            "pin": pin_no,
+            "pinDetail": pin_detail,
+        });
+    }
+    let raw_node = node_id.trim();
+    if raw_node.is_empty() {
+        return json!({
+            "side": side,
+            "kind": "empty",
+            "label": "—",
+        });
+    }
+    if let Some(label) = external_endpoint_label(raw_node) {
+        return json!({
+            "side": side,
+            "kind": "external",
+            "label": label,
+            "node": raw_node,
+            "related": external_related(raw_node, power, devices),
+        });
+    }
+    match nodes.get(raw_node) {
+        Some(node) => json!({
+            "side": side,
+            "kind": "node",
+            "label": node_label(node, connectors),
+            "nodeId": node.id,
+            "nodeKind": node.kind,
+            "nodeName": node.name,
+            "connectorId": node.connector,
+        }),
+        None => json!({
+            "side": side,
+            "kind": "node",
+            "label": raw_node,
+            "nodeId": raw_node,
+            "nodeKind": "",
+            "nodeName": "",
+            "connectorId": "",
+            "missing": true,
+        }),
+    }
+}
+
+fn get_wire_detail(args: &Value) -> Result<Value, ServiceError> {
+    let (project_id, harness) = project_and_harness(args)?;
+    let wire_id = opt_str(args, "wireId");
+    let wire_no = opt_str(args, "wireNo");
+    if wire_id.is_none() && wire_no.is_none() {
+        return Err(ServiceError::invalid("wireId 和 wireNo 至少提供一个"));
+    }
+    let tables = harness.load_tables();
+    let wire = tables
+        .wires
+        .iter()
+        .find(|wire| {
+            wire_id
+                .as_deref()
+                .map(|id| wire.id == id)
+                .unwrap_or(false)
+                || wire_id.is_none()
+                    && wire_no
+                        .as_deref()
+                        .map(|no| wire.no.trim().eq_ignore_ascii_case(no))
+                        .unwrap_or(false)
+        })
+        .ok_or_else(|| {
+            let key = wire_id.or(wire_no).unwrap_or_default();
+            ServiceError::not_found(format!(
+                "线束 {} 里没有导线 {key}；先用 list_wires 查导线 id / 线号",
+                harness.id
+            ))
+        })?;
+    let connectors = connector_lookup(&harness);
+    let nodes: BTreeMap<&str, &Node> = harness
+        .nodes
+        .iter()
+        .map(|node| (node.id.as_str(), node))
+        .collect();
+    let power = load_power(&project_id);
+    let devices = load_devices(&project_id);
+    let device_map: BTreeMap<&str, &Device> = devices
+        .iter()
+        .map(|device| (device.id.as_str(), device))
+        .collect();
+    let segments: Vec<Value> = wire
+        .segments
+        .iter()
+        .filter_map(|segment_id| {
+            harness
+                .segments
+                .iter()
+                .find(|segment| segment.id == *segment_id)
+                .map(segment_json)
+        })
+        .collect();
+    Ok(json!({
+        "projectId": project_id,
+        "harnessId": harness.id,
+        "harnessCode": harness.code,
+        "harnessName": harness.name,
+        "wire": wire_json(wire),
+        "endpoints": {
+            "from": wire_endpoint_detail(
+                wire, true, &tables, &connectors, &nodes, &power, &device_map
+            ),
+            "to": wire_endpoint_detail(
+                wire, false, &tables, &connectors, &nodes, &power, &device_map
+            ),
+        },
+        "segments": segments,
+    }))
 }
 
 pub(crate) fn checks_json(harness: &Harness, tables: &HarnessTables, devices: &[Device], power: &PowerSet) -> Value {

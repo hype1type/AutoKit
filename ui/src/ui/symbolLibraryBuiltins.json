@@ -1,0 +1,3328 @@
+[
+  {
+    "id": "connector",
+    "name": "接插件",
+    "en": "Connector",
+    "category": "连接器件",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 214,
+    "version": "v2.0",
+    "description": "矩形外框内四孔位示意，两端引线；原理图里孔位展开仍用孔位表框。",
+    "keywords": [
+      "接插件",
+      "插头",
+      "插座",
+      "connector",
+      "插接器"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "孔位 1",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "孔位 2",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"2\" y1=\"9\" x2=\"5\" y2=\"9\"/><rect x=\"5\" y=\"5\" width=\"14\" height=\"14\" rx=\"1.5\"/><circle cx=\"9\" cy=\"9\" r=\"1.2\" fill=\"currentColor\"/><circle cx=\"15\" cy=\"9\" r=\"1.2\" fill=\"currentColor\"/><circle cx=\"9\" cy=\"15\" r=\"1.2\" fill=\"currentColor\"/><circle cx=\"15\" cy=\"15\" r=\"1.2\" fill=\"currentColor\"/><line x1=\"19\" y1=\"15\" x2=\"22\" y2=\"15\"/>"
+  },
+  {
+    "id": "fuse",
+    "name": "保险丝",
+    "en": "Fuse",
+    "category": "保护器件",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 126,
+    "version": "v1.4",
+    "description": "矩形框加贯穿线，两端为接线端；用于保护支路过流。",
+    "keywords": [
+      "保险丝",
+      "熔断器",
+      "fuse",
+      "过流保护"
+    ],
+    "pins": [
+      {
+        "code": "A",
+        "name": "进线端",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "B",
+        "name": "出线端",
+        "defaultTarget": "负载侧"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"2\" y1=\"12\" x2=\"6\" y2=\"12\"/><rect x=\"6\" y=\"7\" width=\"12\" height=\"10\" rx=\"1\"/><line x1=\"6\" y1=\"12\" x2=\"18\" y2=\"12\"/><line x1=\"18\" y1=\"12\" x2=\"22\" y2=\"12\"/>"
+  },
+  {
+    "id": "ground",
+    "name": "搭铁点",
+    "en": "Ground",
+    "category": "接地与电源",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 94,
+    "version": "v1.3",
+    "description": "一竖三横递减，横线长度自上而下缩短；对应车身搭铁点。",
+    "keywords": [
+      "搭铁",
+      "接地",
+      "负极",
+      "ground",
+      "gnd"
+    ],
+    "pins": [
+      {
+        "code": "—",
+        "name": "搭铁连接",
+        "defaultTarget": "车身地"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"12\" y1=\"3\" x2=\"12\" y2=\"12\"/><line x1=\"5\" y1=\"12\" x2=\"19\" y2=\"12\"/><line x1=\"8\" y1=\"16\" x2=\"16\" y2=\"16\"/><line x1=\"10.5\" y1=\"20\" x2=\"13.5\" y2=\"20\"/>"
+  },
+  {
+    "id": "junction",
+    "name": "并接点",
+    "en": "Junction",
+    "category": "连接器件",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 88,
+    "version": "v1.0",
+    "description": "紫色双圆 ◎，与 LG-03 约定一致；多条导线在此电气连通。",
+    "keywords": [
+      "并接点",
+      "节点",
+      "junction",
+      "分支"
+    ],
+    "pins": [
+      {
+        "code": "—",
+        "name": "并接中心",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<circle cx=\"12\" cy=\"12\" r=\"5\"/><circle cx=\"12\" cy=\"12\" r=\"1.8\" fill=\"currentColor\"/>"
+  },
+  {
+    "id": "relay",
+    "name": "继电器",
+    "en": "Relay",
+    "category": "控制与开关",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 72,
+    "version": "v1.5",
+    "description": "左侧为线圈矩形，右侧为常开触点与公共端，用于小电流控制大电流。",
+    "keywords": [
+      "继电器",
+      "relay",
+      "线圈",
+      "触点"
+    ],
+    "pins": [
+      {
+        "code": "86",
+        "name": "线圈 +",
+        "defaultTarget": "控制端"
+      },
+      {
+        "code": "85",
+        "name": "线圈 −",
+        "defaultTarget": "搭铁"
+      },
+      {
+        "code": "30",
+        "name": "公共端",
+        "defaultTarget": "电源"
+      },
+      {
+        "code": "87",
+        "name": "常开端",
+        "defaultTarget": "负载"
+      }
+    ],
+    "template": "relay",
+    "svg": "<line x1=\"6.5\" y1=\"3\" x2=\"6.5\" y2=\"8\"/><rect x=\"3\" y=\"8\" width=\"7\" height=\"9\" rx=\"1\"/><line x1=\"6.5\" y1=\"17\" x2=\"6.5\" y2=\"21\"/><line x1=\"14\" y1=\"5\" x2=\"14\" y2=\"11\"/><line x1=\"14\" y1=\"11\" x2=\"19.5\" y2=\"6.5\"/><circle cx=\"14\" cy=\"11\" r=\"1.1\" fill=\"currentColor\"/><circle cx=\"20\" cy=\"6\" r=\"1.1\" fill=\"currentColor\"/><line x1=\"14\" y1=\"15\" x2=\"14\" y2=\"21\"/>"
+  },
+  {
+    "id": "load",
+    "name": "通用负载",
+    "en": "Load",
+    "category": "负载执行",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 67,
+    "version": "v1.0",
+    "description": "未细分设备的默认矩形框，占位用；明确类型后应换为专用符号。",
+    "keywords": [
+      "负载",
+      "执行器",
+      "load",
+      "未分类"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "进线端",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "出线端",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"2\" y1=\"12\" x2=\"5\" y2=\"12\"/><rect x=\"5\" y=\"5\" width=\"14\" height=\"14\" rx=\"1\"/><line x1=\"19\" y1=\"12\" x2=\"22\" y2=\"12\"/>"
+  },
+  {
+    "id": "switch",
+    "name": "开关",
+    "en": "Switch",
+    "category": "控制与开关",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 58,
+    "version": "v1.2",
+    "description": "动触点斜臂处于断开状态，两个实心圆为固定触点。",
+    "keywords": [
+      "开关",
+      "switch",
+      "触点"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "进线端",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "出线端",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "switch",
+    "svg": "<line x1=\"2\" y1=\"13\" x2=\"5\" y2=\"13\"/><circle cx=\"6\" cy=\"13\" r=\"1.4\" fill=\"currentColor\"/><line x1=\"7\" y1=\"12\" x2=\"17\" y2=\"6\"/><circle cx=\"18\" cy=\"13\" r=\"1.4\" fill=\"currentColor\"/><line x1=\"19\" y1=\"13\" x2=\"22\" y2=\"13\"/>"
+  },
+  {
+    "id": "push",
+    "name": "按钮开关",
+    "en": "Push Button",
+    "category": "控制与开关",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 44,
+    "version": "v1.1",
+    "description": "在开关符号上增加顶部操作杆与按钮帽，常开型。",
+    "keywords": [
+      "按钮",
+      "按键",
+      "push",
+      "button"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "进线端",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "出线端",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"2\" y1=\"13\" x2=\"5\" y2=\"13\"/><circle cx=\"6\" cy=\"13\" r=\"1.4\" fill=\"currentColor\"/><line x1=\"7\" y1=\"12\" x2=\"17\" y2=\"6\"/><circle cx=\"18\" cy=\"13\" r=\"1.4\" fill=\"currentColor\"/><line x1=\"19\" y1=\"13\" x2=\"22\" y2=\"13\"/><line x1=\"12\" y1=\"2\" x2=\"12\" y2=\"7\"/><line x1=\"9\" y1=\"2\" x2=\"15\" y2=\"2\"/>"
+  },
+  {
+    "id": "lamp",
+    "name": "灯 / 照明",
+    "en": "Lamp",
+    "category": "负载执行",
+    "standard": "GB/T 4728.8",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 39,
+    "version": "v1.2",
+    "description": "圆圈内叉号，表示照明灯、指示灯等发光负载。",
+    "keywords": [
+      "灯",
+      "照明",
+      "大灯",
+      "lamp",
+      "light"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "进线端",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "出线端",
+        "defaultTarget": "搭铁"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"2\" y1=\"12\" x2=\"5\" y2=\"12\"/><circle cx=\"12\" cy=\"12\" r=\"7\"/><line x1=\"7.5\" y1=\"7.5\" x2=\"16.5\" y2=\"16.5\"/><line x1=\"16.5\" y1=\"7.5\" x2=\"7.5\" y2=\"16.5\"/><line x1=\"19\" y1=\"12\" x2=\"22\" y2=\"12\"/>"
+  },
+  {
+    "id": "battery",
+    "name": "蓄电池",
+    "en": "Battery",
+    "category": "接地与电源",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 31,
+    "version": "v1.1",
+    "description": "长短平行线交替表示直流电源，长线为正极、短线为负极。",
+    "keywords": [
+      "蓄电池",
+      "电瓶",
+      "battery",
+      "电源"
+    ],
+    "pins": [
+      {
+        "code": "+",
+        "name": "正极",
+        "defaultTarget": "KL30"
+      },
+      {
+        "code": "−",
+        "name": "负极",
+        "defaultTarget": "搭铁"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"2\" y1=\"12\" x2=\"6\" y2=\"12\"/><line x1=\"22\" y1=\"12\" x2=\"18\" y2=\"12\"/><line x1=\"6\" y1=\"7\" x2=\"6\" y2=\"17\" stroke-width=\"2.4\"/><line x1=\"10\" y1=\"9.5\" x2=\"10\" y2=\"14.5\" stroke-width=\"1.6\"/><line x1=\"14\" y1=\"7\" x2=\"14\" y2=\"17\" stroke-width=\"2.4\"/><line x1=\"18\" y1=\"9.5\" x2=\"18\" y2=\"14.5\" stroke-width=\"1.6\"/>"
+  },
+  {
+    "id": "sensor",
+    "name": "传感器",
+    "en": "Sensor",
+    "category": "控制单元",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 27,
+    "version": "v1.1",
+    "description": "矩形敏感元件，左侧单线引入，右侧箭头表示信号输出。",
+    "keywords": [
+      "传感器",
+      "sensor",
+      "信号",
+      "探头"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "电源",
+        "defaultTarget": "KL30"
+      },
+      {
+        "code": "2",
+        "name": "搭铁",
+        "defaultTarget": "GND"
+      },
+      {
+        "code": "3",
+        "name": "信号",
+        "defaultTarget": "信号线"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"2\" y1=\"12\" x2=\"4\" y2=\"12\"/><rect x=\"4\" y=\"8\" width=\"12\" height=\"8\" rx=\"1.5\"/><line x1=\"16\" y1=\"12\" x2=\"20\" y2=\"12\"/><path d=\"M20 12l2-1.8M20 12l2 1.8\"/><line x1=\"8\" y1=\"8\" x2=\"8\" y2=\"5\"/><line x1=\"12\" y1=\"8\" x2=\"12\" y2=\"5\"/>"
+  },
+  {
+    "id": "motor",
+    "name": "电机 / 泵",
+    "en": "Motor",
+    "category": "负载执行",
+    "standard": "GB/T 4728.6",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 22,
+    "version": "v1.0",
+    "description": "圆圈内字母 M，表示电动机、油泵、风扇电机等旋转负载。",
+    "keywords": [
+      "电机",
+      "马达",
+      "泵",
+      "风扇",
+      "motor",
+      "pump"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "进线端",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "出线端",
+        "defaultTarget": "搭铁"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"2\" y1=\"12\" x2=\"5\" y2=\"12\"/><circle cx=\"12\" cy=\"12\" r=\"7\"/><path d=\"M8.5 16V8l3.5 5 3.5-5v8\"/><line x1=\"19\" y1=\"12\" x2=\"22\" y2=\"12\"/>"
+  },
+  {
+    "id": "breaker",
+    "name": "断路器",
+    "en": "Circuit Breaker",
+    "category": "保护器件",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 18,
+    "version": "v1.2",
+    "description": "手动复位的过流保护器件，图形为矩形框内加斜向动触臂。",
+    "keywords": [
+      "断路器",
+      "空开",
+      "breaker"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "进线端",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "出线端",
+        "defaultTarget": "负载侧"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"2\" y1=\"12\" x2=\"6\" y2=\"12\"/><rect x=\"6\" y=\"7\" width=\"12\" height=\"10\" rx=\"1\"/><line x1=\"9\" y1=\"14\" x2=\"15\" y2=\"10\"/><line x1=\"18\" y1=\"12\" x2=\"22\" y2=\"12\"/>"
+  },
+  {
+    "id": "controller",
+    "name": "控制器 / ECU",
+    "en": "Controller",
+    "category": "控制单元",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 12,
+    "version": "v1.1",
+    "description": "矩形框加引脚，表示整车控制器、车身控制器或独立控制模块。",
+    "keywords": [
+      "控制器",
+      "ecu",
+      "控制单元",
+      "模块",
+      "电脑"
+    ],
+    "pins": [
+      {
+        "code": "A1",
+        "name": "电源",
+        "defaultTarget": "KL30"
+      },
+      {
+        "code": "A2",
+        "name": "搭铁",
+        "defaultTarget": "GND"
+      },
+      {
+        "code": "B1",
+        "name": "CAN_H",
+        "defaultTarget": "总线"
+      },
+      {
+        "code": "B2",
+        "name": "CAN_L",
+        "defaultTarget": "总线"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"2\" y1=\"8\" x2=\"5\" y2=\"8\"/><line x1=\"2\" y1=\"12\" x2=\"5\" y2=\"12\"/><line x1=\"2\" y1=\"16\" x2=\"5\" y2=\"16\"/><rect x=\"5\" y=\"4\" width=\"14\" height=\"16\" rx=\"1.5\"/><line x1=\"19\" y1=\"8\" x2=\"22\" y2=\"8\"/><line x1=\"19\" y1=\"16\" x2=\"22\" y2=\"16\"/><text x=\"12\" y=\"13.2\" text-anchor=\"middle\" font-size=\"4.4\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">ECU</text>"
+  },
+  {
+    "id": "horn",
+    "name": "喇叭 / 蜂鸣器",
+    "en": "Horn",
+    "category": "负载执行",
+    "standard": "GB/T 4728.8",
+    "clause": "",
+    "status": "待审核",
+    "source": "内置",
+    "usage": 5,
+    "version": "v0.6",
+    "description": "号筒形发声器件，右侧声波弧线表示音频输出。",
+    "keywords": [
+      "喇叭",
+      "蜂鸣器",
+      "horn",
+      "buzzer"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "正极",
+        "defaultTarget": "控制端"
+      },
+      {
+        "code": "2",
+        "name": "负极",
+        "defaultTarget": "搭铁"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"2\" y1=\"12\" x2=\"4\" y2=\"12\"/><path d=\"M4 9.5v5h4l7 4V5.5l-7 4H4z\"/><path d=\"M18 9c1.5 1 1.5 5 0 6M20.5 7c3 2 3 8 0 10\"/>"
+  },
+  {
+    "id": "solenoid",
+    "name": "电磁阀",
+    "en": "Solenoid Valve",
+    "category": "控制与开关",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "草稿",
+    "source": "内置",
+    "usage": 3,
+    "version": "v0.2",
+    "description": "矩形线圈加阀芯箭头，用于气路 / 液路执行元件的电气驱动端。",
+    "keywords": [
+      "电磁阀",
+      "solenoid",
+      "阀"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "线圈 +",
+        "defaultTarget": "控制端"
+      },
+      {
+        "code": "2",
+        "name": "线圈 −",
+        "defaultTarget": "搭铁"
+      }
+    ],
+    "template": "",
+    "svg": "<rect x=\"5\" y=\"8\" width=\"14\" height=\"8\" rx=\"1\"/><line x1=\"2\" y1=\"12\" x2=\"5\" y2=\"12\"/><line x1=\"19\" y1=\"12\" x2=\"22\" y2=\"12\"/><path d=\"M8 12h8M8 12l-2-1.8v3.6M16 12l2-1.8v3.6\"/>"
+  },
+  {
+    "id": "thermistor",
+    "name": "热敏电阻",
+    "en": "Thermistor",
+    "category": "保护器件",
+    "standard": "GB/T 4728.4",
+    "clause": "",
+    "status": "已停用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v0.9",
+    "description": "电阻矩形加斜线与温度脚标；已由温度传感器符号取代，停止在新图中使用。",
+    "keywords": [
+      "热敏",
+      "电阻",
+      "thermistor",
+      "温度"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "进线端",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "出线端",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"2\" y1=\"12\" x2=\"5\" y2=\"12\"/><rect x=\"5\" y=\"6\" width=\"14\" height=\"12\" rx=\"1\"/><line x1=\"19\" y1=\"12\" x2=\"22\" y2=\"12\"/><path d=\"M8 16l8-8\"/><line x1=\"16\" y1=\"13.5\" x2=\"16\" y2=\"16\" stroke-width=\"1.4\"/>"
+  },
+  {
+    "id": "diode",
+    "name": "二极管",
+    "en": "Diode",
+    "category": "保护器件",
+    "standard": "GB/T 4728.5",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 14,
+    "version": "v1.0",
+    "description": "三角箭头指向竖线（阴极），两端引线；用于续流、防反接与单向隔离。",
+    "keywords": [
+      "二极管",
+      "diode",
+      "单向",
+      "续流"
+    ],
+    "pins": [
+      {
+        "code": "A",
+        "name": "阳极",
+        "defaultTarget": "控制端"
+      },
+      {
+        "code": "K",
+        "name": "阴极",
+        "defaultTarget": "负载侧"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"2\" y1=\"12\" x2=\"7\" y2=\"12\"/><path d=\"M7 7l8 5-8 5z\"/><line x1=\"15\" y1=\"7\" x2=\"15\" y2=\"17\"/><line x1=\"15\" y1=\"12\" x2=\"22\" y2=\"12\"/>"
+  },
+  {
+    "id": "led",
+    "name": "发光二极管",
+    "en": "LED",
+    "category": "负载执行",
+    "standard": "GB/T 4728.8",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 9,
+    "version": "v1.0",
+    "description": "二极管符号加两条向外箭头表示发光；用于仪表 / 开关指示灯。",
+    "keywords": [
+      "LED",
+      "指示灯",
+      "发光二极管",
+      "led"
+    ],
+    "pins": [
+      {
+        "code": "A",
+        "name": "阳极",
+        "defaultTarget": "控制端"
+      },
+      {
+        "code": "K",
+        "name": "阴极",
+        "defaultTarget": "搭铁"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"2\" y1=\"12\" x2=\"7\" y2=\"12\"/><path d=\"M7 7l8 5-8 5z\"/><line x1=\"15\" y1=\"7\" x2=\"15\" y2=\"17\"/><line x1=\"15\" y1=\"12\" x2=\"22\" y2=\"12\"/><path d=\"M10 5l-2-2M14 5l-2-2\"/>"
+  },
+  {
+    "id": "fuse-box",
+    "name": "配电盒 / 保险丝盒",
+    "en": "Fuse Box",
+    "category": "保护器件",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 6,
+    "version": "v1.0",
+    "description": "虚线框内排列保险丝与继电器槽位，左侧进线；盒体内部结构在电源接地页维护。",
+    "keywords": [
+      "配电盒",
+      "保险丝盒",
+      "fuse box",
+      "PDM"
+    ],
+    "pins": [
+      {
+        "code": "IN",
+        "name": "上游进线",
+        "defaultTarget": "BAT"
+      },
+      {
+        "code": "OUT",
+        "name": "输出",
+        "defaultTarget": "负载"
+      }
+    ],
+    "template": "fuseBox",
+    "svg": "<line x1=\"1\" y1=\"12\" x2=\"4\" y2=\"12\"/><rect x=\"4\" y=\"4\" width=\"17\" height=\"16\" rx=\"1.5\" stroke-dasharray=\"2 1.5\"/><rect x=\"7\" y=\"7\" width=\"4\" height=\"3\" rx=\"0.6\"/><rect x=\"7\" y=\"13\" width=\"4\" height=\"3\" rx=\"0.6\"/><line x1=\"13\" y1=\"8.5\" x2=\"18\" y2=\"8.5\"/><line x1=\"15.5\" y1=\"6\" x2=\"15.5\" y2=\"11\"/><line x1=\"13\" y1=\"14.5\" x2=\"18\" y2=\"14.5\"/><line x1=\"21\" y1=\"12\" x2=\"23\" y2=\"12\"/>"
+  },
+  {
+    "id": "kl30",
+    "name": "常电 KL30 端子",
+    "en": "KL30 Terminal",
+    "category": "接地与电源",
+    "standard": "DIN 72552",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "DIN 72552 规定：30 为蓄电池正极常电，不受点火开关控制。",
+    "keywords": [
+      "KL30",
+      "30",
+      "常电",
+      "蓄电池正极",
+      "power"
+    ],
+    "pins": [
+      {
+        "code": "30",
+        "name": "常电",
+        "defaultTarget": "KL30"
+      }
+    ],
+    "template": "",
+    "svg": "<circle cx=\"12\" cy=\"10\" r=\"5.5\"/><text x=\"12\" y=\"11.9\" text-anchor=\"middle\" font-size=\"5\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">30</text><line x1=\"12\" y1=\"15.5\" x2=\"12\" y2=\"22\"/>"
+  },
+  {
+    "id": "kl15",
+    "name": "点火开关 KL15 端子",
+    "en": "KL15 Terminal",
+    "category": "接地与电源",
+    "standard": "DIN 72552",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "DIN 72552 规定：15 为点火开关 ON 档供电，发动机运行时带电。",
+    "keywords": [
+      "KL15",
+      "15",
+      "点火",
+      "ON 档",
+      "ignition"
+    ],
+    "pins": [
+      {
+        "code": "15",
+        "name": "点火供电",
+        "defaultTarget": "KL15"
+      }
+    ],
+    "template": "",
+    "svg": "<circle cx=\"12\" cy=\"10\" r=\"5.5\"/><text x=\"12\" y=\"11.9\" text-anchor=\"middle\" font-size=\"5\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">15</text><line x1=\"12\" y1=\"15.5\" x2=\"12\" y2=\"22\"/>"
+  },
+  {
+    "id": "kl31",
+    "name": "搭铁端子 KL31",
+    "en": "KL31 Terminal",
+    "category": "接地与电源",
+    "standard": "DIN 72552",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "DIN 72552 规定：31 为蓄电池负极 / 车身搭铁，图形在端子圆内加搭铁横线。",
+    "keywords": [
+      "KL31",
+      "31",
+      "搭铁",
+      "接地",
+      "ground"
+    ],
+    "pins": [
+      {
+        "code": "31",
+        "name": "搭铁",
+        "defaultTarget": "KL31"
+      }
+    ],
+    "template": "",
+    "svg": "<circle cx=\"12\" cy=\"7.5\" r=\"4.5\"/><text x=\"12\" y=\"9.3\" text-anchor=\"middle\" font-size=\"4.2\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">31</text><line x1=\"12\" y1=\"12\" x2=\"12\" y2=\"16\"/><line x1=\"5\" y1=\"16\" x2=\"19\" y2=\"16\"/><line x1=\"8\" y1=\"19\" x2=\"16\" y2=\"19\"/><line x1=\"10.5\" y1=\"22\" x2=\"13.5\" y2=\"22\"/>"
+  },
+  {
+    "id": "dcdc",
+    "name": "车载电源 / DC-DC 转换器",
+    "en": "DC-DC Converter",
+    "category": "接地与电源",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "将一路直流电压转换为另一路直流电压，用于 24V/12V 转换或 ECU 供电模块。",
+    "keywords": [
+      "DC-DC",
+      "转换器",
+      "车载电源",
+      "降压",
+      "升压"
+    ],
+    "pins": [
+      {
+        "code": "IN",
+        "name": "直流输入",
+        "defaultTarget": "KL30"
+      },
+      {
+        "code": "OUT",
+        "name": "直流输出",
+        "defaultTarget": "负载"
+      },
+      {
+        "code": "GND",
+        "name": "搭铁",
+        "defaultTarget": "GND"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"1\" y1=\"12\" x2=\"4\" y2=\"12\"/><line x1=\"20\" y1=\"12\" x2=\"23\" y2=\"12\"/><rect x=\"4\" y=\"4.5\" width=\"16\" height=\"15\" rx=\"1.5\"/><text x=\"12\" y=\"9\" text-anchor=\"middle\" font-size=\"3.4\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">DC</text><path d=\"M8.5 12.5h7M13 10.5l2.5 2-2.5 2\"/><text x=\"12\" y=\"18\" text-anchor=\"middle\" font-size=\"3.4\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">DC</text>"
+  },
+  {
+    "id": "alternator",
+    "name": "发电机 / 充电机",
+    "en": "Alternator",
+    "category": "接地与电源",
+    "standard": "GB/T 4728.6",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "圆圈内 G 表示发电机，B+ 接蓄电池正极，D+ 接充电指示灯。",
+    "keywords": [
+      "发电机",
+      "充电机",
+      "alternator",
+      "充电"
+    ],
+    "pins": [
+      {
+        "code": "B+",
+        "name": "蓄电池正极",
+        "defaultTarget": "KL30"
+      },
+      {
+        "code": "D+",
+        "name": "充电指示",
+        "defaultTarget": "仪表"
+      },
+      {
+        "code": "B-",
+        "name": "搭铁",
+        "defaultTarget": "GND"
+      }
+    ],
+    "template": "",
+    "svg": "<circle cx=\"12\" cy=\"12\" r=\"7\"/><text x=\"12\" y=\"14\" text-anchor=\"middle\" font-size=\"6\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">G</text><line x1=\"12\" y1=\"5\" x2=\"12\" y2=\"1.5\"/><line x1=\"19\" y1=\"12\" x2=\"22.5\" y2=\"12\"/><line x1=\"12\" y1=\"19\" x2=\"12\" y2=\"22\"/>"
+  },
+  {
+    "id": "fusible-link",
+    "name": "易熔线",
+    "en": "Fusible Link",
+    "category": "保护器件",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "主电源线束上的大电流保护元件，用比普通保险丝更粗的 S 形熔体区分。",
+    "keywords": [
+      "易熔线",
+      "fusible link",
+      "大电流保护",
+      "主电源"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "进线",
+        "defaultTarget": "电源"
+      },
+      {
+        "code": "2",
+        "name": "出线",
+        "defaultTarget": "负载"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"1.5\" y1=\"12\" x2=\"6\" y2=\"12\"/><path d=\"M6 12c1.5-5 3-5 4.5 0s3 5 4.5 0\"/><line x1=\"15\" y1=\"12\" x2=\"22.5\" y2=\"12\"/>"
+  },
+  {
+    "id": "tvs",
+    "name": "TVS / 压敏电阻",
+    "en": "TVS / Varistor",
+    "category": "保护器件",
+    "standard": "GB/T 4728.5",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "双向瞬态电压抑制器件，用于吸收电源线上的浪涌和抛负载尖峰。",
+    "keywords": [
+      "TVS",
+      "压敏电阻",
+      "瞬态抑制",
+      "过压保护",
+      "varistor"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "输入",
+        "defaultTarget": "电源"
+      },
+      {
+        "code": "2",
+        "name": "搭铁",
+        "defaultTarget": "GND"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"1.5\" y1=\"12\" x2=\"6\" y2=\"12\"/><path d=\"M6 7l7 5-7 5z\"/><path d=\"M18 7l-7 5 7 5z\"/><path d=\"M12 5v14\"/><line x1=\"18\" y1=\"12\" x2=\"22.5\" y2=\"12\"/><text x=\"12\" y=\"23\" text-anchor=\"middle\" font-size=\"2.6\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">TVS</text>"
+  },
+  {
+    "id": "ptc-fuse",
+    "name": "可恢复保险丝 PTC",
+    "en": "Resettable PTC Fuse",
+    "category": "保护器件",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "正温度系数热敏保护元件，过流时自动限流，冷却后恢复导通。",
+    "keywords": [
+      "PTC",
+      "自恢复保险丝",
+      "可恢复保险丝",
+      "过流保护"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "进线",
+        "defaultTarget": "电源"
+      },
+      {
+        "code": "2",
+        "name": "出线",
+        "defaultTarget": "负载"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"1.5\" y1=\"12\" x2=\"5\" y2=\"12\"/><rect x=\"5\" y=\"7\" width=\"14\" height=\"10\" rx=\"1\"/><line x1=\"19\" y1=\"12\" x2=\"22.5\" y2=\"12\"/><path d=\"M8 16l7-8\"/><line x1=\"13\" y1=\"8\" x2=\"15\" y2=\"8\"/><text x=\"12\" y=\"22.7\" text-anchor=\"middle\" font-size=\"2.8\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">PTC</text>"
+  },
+  {
+    "id": "fuse-slow",
+    "name": "慢熔保险丝",
+    "en": "Slow-Blow Fuse",
+    "category": "保护器件",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "带延时特性的保险丝，允许短时浪涌电流，用于电机、加热等冲击负载。",
+    "keywords": [
+      "慢熔",
+      "延时保险丝",
+      "T",
+      "slow blow"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "进线",
+        "defaultTarget": "电源"
+      },
+      {
+        "code": "2",
+        "name": "出线",
+        "defaultTarget": "负载"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"1.5\" y1=\"12\" x2=\"5\" y2=\"12\"/><rect x=\"5\" y=\"7\" width=\"14\" height=\"10\" rx=\"1\"/><line x1=\"5\" y1=\"12\" x2=\"19\" y2=\"12\"/><line x1=\"19\" y1=\"12\" x2=\"22.5\" y2=\"12\"/><text x=\"12\" y=\"5.3\" text-anchor=\"middle\" font-size=\"3.2\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">T</text>"
+  },
+  {
+    "id": "fuse-main",
+    "name": "主保险丝",
+    "en": "Main Fuse",
+    "category": "保护器件",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "电池正极出口的总保护熔断器，端子用两个圆点表示螺栓连接。",
+    "keywords": [
+      "主保险丝",
+      "主熔断器",
+      "main fuse",
+      "总保护"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "进线",
+        "defaultTarget": "KL30"
+      },
+      {
+        "code": "2",
+        "name": "出线",
+        "defaultTarget": "主配电"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"1.5\" y1=\"12\" x2=\"4\" y2=\"12\"/><rect x=\"4\" y=\"4.5\" width=\"16\" height=\"15\" rx=\"2\"/><circle cx=\"7\" cy=\"12\" r=\"1.3\"/><circle cx=\"17\" cy=\"12\" r=\"1.3\"/><line x1=\"8.3\" y1=\"12\" x2=\"15.7\" y2=\"12\"/><text x=\"12\" y=\"8.7\" text-anchor=\"middle\" font-size=\"3\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">MAIN</text><line x1=\"20\" y1=\"12\" x2=\"22.5\" y2=\"12\"/>"
+  },
+  {
+    "id": "thermal-fuse",
+    "name": "热熔断器",
+    "en": "Thermal Fuse",
+    "category": "保护器件",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "温度超过阈值时熔断的一次性保护元件，用于加热器等过热保护。",
+    "keywords": [
+      "热熔断器",
+      "温度保险丝",
+      "thermal fuse",
+      "过热保护"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "进线",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "出线",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"1.5\" y1=\"12\" x2=\"5\" y2=\"12\"/><rect x=\"5\" y=\"7\" width=\"14\" height=\"10\" rx=\"1\"/><line x1=\"5\" y1=\"12\" x2=\"19\" y2=\"12\"/><line x1=\"19\" y1=\"12\" x2=\"22.5\" y2=\"12\"/><text x=\"12\" y=\"5.5\" text-anchor=\"middle\" font-size=\"3\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">t°</text>"
+  },
+  {
+    "id": "spark-gap",
+    "name": "放电间隙",
+    "en": "Spark Gap",
+    "category": "保护器件",
+    "standard": "GB/T 4728.5",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "两个尖电极之间留空气间隙，电压超过击穿阈值时放电泄流。",
+    "keywords": [
+      "放电间隙",
+      "火花间隙",
+      "spark gap",
+      "防雷"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "电极 1",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "电极 2",
+        "defaultTarget": "GND"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"1.5\" y1=\"12\" x2=\"9\" y2=\"12\"/><path d=\"M9 8l2.5 4L9 16\"/><path d=\"M15 8l-2.5 4L15 16\"/><line x1=\"15\" y1=\"12\" x2=\"22.5\" y2=\"12\"/><path d=\"M10.5 5l1 2M13.5 5l-1 2\"/>"
+  },
+  {
+    "id": "switch-spdt",
+    "name": "转换触点开关 SPDT",
+    "en": "SPDT Switch",
+    "category": "控制与开关",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "公共端可在常闭与常开两个触点之间切换，用于高低速、左右选择等回路。",
+    "keywords": [
+      "转换触点",
+      "SPDT",
+      "单刀双掷",
+      "切换开关"
+    ],
+    "pins": [
+      {
+        "code": "30",
+        "name": "公共端",
+        "defaultTarget": "电源"
+      },
+      {
+        "code": "87a",
+        "name": "常闭端",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "87",
+        "name": "常开端",
+        "defaultTarget": "负载"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"1.5\" y1=\"12\" x2=\"5\" y2=\"12\"/><circle cx=\"6\" cy=\"12\" r=\"1.3\" fill=\"currentColor\"/><line x1=\"7\" y1=\"11.5\" x2=\"16.5\" y2=\"8.5\"/><circle cx=\"18\" cy=\"8\" r=\"1.3\" fill=\"currentColor\"/><circle cx=\"18\" cy=\"16\" r=\"1.3\" fill=\"currentColor\"/><line x1=\"18.5\" y1=\"8\" x2=\"22.5\" y2=\"8\"/><line x1=\"18.5\" y1=\"16\" x2=\"22.5\" y2=\"16\"/>"
+  },
+  {
+    "id": "switch-nc",
+    "name": "常闭开关",
+    "en": "Normally Closed Switch",
+    "category": "控制与开关",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "未动作时触点闭合，动作后断开；用于制动、门控、压力等失效安全回路。",
+    "keywords": [
+      "常闭",
+      "NC",
+      "常闭开关",
+      "normally closed"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "进线",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "出线",
+        "defaultTarget": "负载"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"1.5\" y1=\"12\" x2=\"5.5\" y2=\"12\"/><circle cx=\"6\" cy=\"12\" r=\"1.3\" fill=\"currentColor\"/><line x1=\"7\" y1=\"12\" x2=\"17\" y2=\"12\"/><circle cx=\"18\" cy=\"12\" r=\"1.3\" fill=\"currentColor\"/><line x1=\"18.5\" y1=\"12\" x2=\"22.5\" y2=\"12\"/><line x1=\"12\" y1=\"5\" x2=\"12\" y2=\"8.8\"/><line x1=\"9.5\" y1=\"5\" x2=\"14.5\" y2=\"5\"/>"
+  },
+  {
+    "id": "push-nc",
+    "name": "常闭按钮",
+    "en": "Normally Closed Push Button",
+    "category": "控制与开关",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "常闭型按钮开关，按下时断开、松手后复位闭合。",
+    "keywords": [
+      "常闭按钮",
+      "NC 按钮",
+      "push nc",
+      "复位按钮"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "进线",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "出线",
+        "defaultTarget": "负载"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"1.5\" y1=\"13\" x2=\"5.5\" y2=\"13\"/><circle cx=\"6\" cy=\"13\" r=\"1.3\" fill=\"currentColor\"/><line x1=\"7\" y1=\"13\" x2=\"17\" y2=\"13\"/><circle cx=\"18\" cy=\"13\" r=\"1.3\" fill=\"currentColor\"/><line x1=\"18.5\" y1=\"13\" x2=\"22.5\" y2=\"13\"/><line x1=\"12\" y1=\"5\" x2=\"12\" y2=\"9.8\"/><line x1=\"8.5\" y1=\"5\" x2=\"15.5\" y2=\"5\"/>"
+  },
+  {
+    "id": "ignition-switch",
+    "name": "点火开关（多档位）",
+    "en": "Ignition Switch",
+    "category": "控制与开关",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "四档点火开关：OFF / ACC / ON / START，公共端接 KL30，ON 档输出 KL15。",
+    "keywords": [
+      "点火开关",
+      "多档位",
+      "OFF",
+      "ACC",
+      "ON",
+      "START"
+    ],
+    "pins": [
+      {
+        "code": "30",
+        "name": "常电输入",
+        "defaultTarget": "KL30"
+      },
+      {
+        "code": "0",
+        "name": "OFF",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "ACC",
+        "name": "附件",
+        "defaultTarget": "ACC"
+      },
+      {
+        "code": "ON",
+        "name": "点火",
+        "defaultTarget": "KL15"
+      },
+      {
+        "code": "START",
+        "name": "起动",
+        "defaultTarget": "50"
+      }
+    ],
+    "template": "",
+    "svg": "<rect x=\"2.5\" y=\"3\" width=\"19\" height=\"12.5\" rx=\"1.5\"/><text x=\"12\" y=\"8.2\" text-anchor=\"middle\" font-size=\"3.6\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">IGN</text><path d=\"M9 12.5a3 3 0 1 1 6 0\"/><line x1=\"12\" y1=\"12.5\" x2=\"14.5\" y2=\"10\"/><line x1=\"6\" y1=\"15.5\" x2=\"6\" y2=\"21\"/><line x1=\"10\" y1=\"15.5\" x2=\"10\" y2=\"21\"/><line x1=\"14\" y1=\"15.5\" x2=\"14\" y2=\"21\"/><line x1=\"18\" y1=\"15.5\" x2=\"18\" y2=\"21\"/>"
+  },
+  {
+    "id": "combination-switch",
+    "name": "组合开关",
+    "en": "Combination Switch",
+    "category": "控制与开关",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "转向柱组合开关，一根操作手柄联动灯光、雨刮、转向等多组触点。",
+    "keywords": [
+      "组合开关",
+      "灯光开关",
+      "雨刮开关",
+      "转向开关"
+    ],
+    "pins": [
+      {
+        "code": "COM",
+        "name": "公共端",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "1",
+        "name": "灯光档",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "雨刮档",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "3",
+        "name": "转向档",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<rect x=\"2.5\" y=\"5\" width=\"19\" height=\"14\" rx=\"1.5\"/><text x=\"12\" y=\"10.2\" text-anchor=\"middle\" font-size=\"3.2\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">COMBI</text><path d=\"M7 14h10M7 14l2-1.5M7 14l2 1.5M17 14l-2-1.5M17 14l-2 1.5\"/><line x1=\"12\" y1=\"5\" x2=\"12\" y2=\"2\"/><circle cx=\"12\" cy=\"2\" r=\"1\"/>"
+  },
+  {
+    "id": "brake-switch",
+    "name": "制动灯开关",
+    "en": "Brake Light Switch",
+    "category": "控制与开关",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "制动踏板动作时闭合，向制动灯和后制动相关模块输出信号。",
+    "keywords": [
+      "制动灯开关",
+      "刹车开关",
+      "brake switch"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "进线",
+        "defaultTarget": "KL15"
+      },
+      {
+        "code": "2",
+        "name": "出线",
+        "defaultTarget": "制动灯"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"2\" y1=\"8\" x2=\"5\" y2=\"8\"/><circle cx=\"6\" cy=\"8\" r=\"1.2\" fill=\"currentColor\"/><line x1=\"7\" y1=\"7.5\" x2=\"16.5\" y2=\"5\"/><circle cx=\"18\" cy=\"8\" r=\"1.2\" fill=\"currentColor\"/><line x1=\"18.5\" y1=\"8\" x2=\"22\" y2=\"8\"/><line x1=\"12\" y1=\"7\" x2=\"12\" y2=\"13\"/><path d=\"M7 19l10-4\"/><circle cx=\"6\" cy=\"19.5\" r=\"1.4\"/><text x=\"12\" y=\"22.5\" text-anchor=\"middle\" font-size=\"2.8\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">BRK</text>"
+  },
+  {
+    "id": "reverse-switch",
+    "name": "倒车开关",
+    "en": "Reverse Lamp Switch",
+    "category": "控制与开关",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "变速器挂入倒挡时闭合，接通倒车灯与倒车辅助系统。",
+    "keywords": [
+      "倒车开关",
+      "倒车灯开关",
+      "reverse switch"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "进线",
+        "defaultTarget": "KL15"
+      },
+      {
+        "code": "2",
+        "name": "出线",
+        "defaultTarget": "倒车灯"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"2\" y1=\"9\" x2=\"5\" y2=\"9\"/><circle cx=\"6\" cy=\"9\" r=\"1.2\" fill=\"currentColor\"/><line x1=\"7\" y1=\"8.5\" x2=\"16.5\" y2=\"6\"/><circle cx=\"18\" cy=\"9\" r=\"1.2\" fill=\"currentColor\"/><line x1=\"18.5\" y1=\"9\" x2=\"22\" y2=\"9\"/><line x1=\"12\" y1=\"8\" x2=\"12\" y2=\"14\"/><circle cx=\"12\" cy=\"18.5\" r=\"4\"/><text x=\"12\" y=\"20.2\" text-anchor=\"middle\" font-size=\"4.4\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">R</text>"
+  },
+  {
+    "id": "door-switch",
+    "name": "门控开关",
+    "en": "Door Switch",
+    "category": "控制与开关",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "车门打开时接通门灯或车身控制器唤醒信号，关门后断开。",
+    "keywords": [
+      "门控开关",
+      "车门开关",
+      "door switch",
+      "门灯"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "门控线",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "搭铁",
+        "defaultTarget": "GND"
+      }
+    ],
+    "template": "",
+    "svg": "<path d=\"M4 21V5h8v16\"/><circle cx=\"10.4\" cy=\"13\" r=\"0.9\" fill=\"currentColor\"/><line x1=\"13\" y1=\"10\" x2=\"16\" y2=\"10\"/><circle cx=\"16.5\" cy=\"10\" r=\"1.2\" fill=\"currentColor\"/><line x1=\"17\" y1=\"9.5\" x2=\"21\" y2=\"7\"/><circle cx=\"21.5\" cy=\"10\" r=\"1.2\" fill=\"currentColor\"/><line x1=\"22\" y1=\"10\" x2=\"23\" y2=\"10\"/>"
+  },
+  {
+    "id": "hazard-switch",
+    "name": "危险报警开关",
+    "en": "Hazard Switch",
+    "category": "控制与开关",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "按下后同时接通左右转向灯，图形用三角警示标志区分。",
+    "keywords": [
+      "危险报警开关",
+      "双闪",
+      " hazard",
+      "应急灯"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "供电",
+        "defaultTarget": "KL30"
+      },
+      {
+        "code": "2",
+        "name": "转向灯输出",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "3",
+        "name": "搭铁",
+        "defaultTarget": "GND"
+      }
+    ],
+    "template": "",
+    "svg": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"12\" rx=\"1.5\"/><path d=\"M12 6l4.5 7h-9z\"/><line x1=\"12\" y1=\"9\" x2=\"12\" y2=\"11\"/><circle cx=\"12\" cy=\"12.6\" r=\"0.5\" fill=\"currentColor\"/><line x1=\"6\" y1=\"16\" x2=\"6\" y2=\"22\"/><line x1=\"12\" y1=\"16\" x2=\"12\" y2=\"22\"/><line x1=\"18\" y1=\"16\" x2=\"18\" y2=\"22\"/>"
+  },
+  {
+    "id": "rotary-switch",
+    "name": "旋转开关",
+    "en": "Rotary Switch",
+    "category": "控制与开关",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "带多个固定档位的旋转选择开关，箭头指向当前档位。",
+    "keywords": [
+      "旋转开关",
+      "档位开关",
+      "rotary switch"
+    ],
+    "pins": [
+      {
+        "code": "COM",
+        "name": "公共端",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "1",
+        "name": "档位 1",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "档位 2",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "3",
+        "name": "档位 3",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<circle cx=\"12\" cy=\"12\" r=\"7\"/><circle cx=\"12\" cy=\"12\" r=\"1.5\" fill=\"currentColor\"/><line x1=\"12\" y1=\"12\" x2=\"16.5\" y2=\"7\"/><circle cx=\"12\" cy=\"5\" r=\"1\"/><circle cx=\"19\" cy=\"12\" r=\"1\"/><circle cx=\"5\" cy=\"12\" r=\"1\"/><line x1=\"12\" y1=\"5\" x2=\"12\" y2=\"2\"/><line x1=\"19\" y1=\"12\" x2=\"22\" y2=\"12\"/><line x1=\"5\" y1=\"12\" x2=\"2\" y2=\"12\"/>"
+  },
+  {
+    "id": "micro-switch",
+    "name": "微动开关",
+    "en": "Micro Switch",
+    "category": "控制与开关",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "带操作按钮的微小行程开关，具有公共、常开、常闭三个端子。",
+    "keywords": [
+      "微动开关",
+      "限位微动",
+      "micro switch"
+    ],
+    "pins": [
+      {
+        "code": "C",
+        "name": "公共端",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "NO",
+        "name": "常开",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "NC",
+        "name": "常闭",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"2\" y1=\"12\" x2=\"5\" y2=\"12\"/><circle cx=\"6\" cy=\"12\" r=\"1.2\" fill=\"currentColor\"/><line x1=\"7\" y1=\"11.5\" x2=\"16\" y2=\"8\"/><circle cx=\"17.5\" cy=\"7.5\" r=\"1.2\" fill=\"currentColor\"/><circle cx=\"17.5\" cy=\"16.5\" r=\"1.2\" fill=\"currentColor\"/><line x1=\"18\" y1=\"7.5\" x2=\"22\" y2=\"7.5\"/><line x1=\"18\" y1=\"16.5\" x2=\"22\" y2=\"16.5\"/><line x1=\"12\" y1=\"5\" x2=\"12\" y2=\"9.3\"/><line x1=\"10\" y1=\"5\" x2=\"14\" y2=\"5\"/>"
+  },
+  {
+    "id": "limit-switch",
+    "name": "限位开关",
+    "en": "Limit Switch",
+    "category": "控制与开关",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "带滚轮摆杆的机械限位开关，运动部件到位时压下滚轮切换触点。",
+    "keywords": [
+      "限位开关",
+      "行程开关",
+      "滚轮开关",
+      "limit switch"
+    ],
+    "pins": [
+      {
+        "code": "C",
+        "name": "公共端",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "NO",
+        "name": "常开",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "NC",
+        "name": "常闭",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"2\" y1=\"15\" x2=\"5\" y2=\"15\"/><circle cx=\"6\" cy=\"15\" r=\"1.2\" fill=\"currentColor\"/><line x1=\"7\" y1=\"14.5\" x2=\"16\" y2=\"11\"/><circle cx=\"17.5\" cy=\"10.5\" r=\"1.2\" fill=\"currentColor\"/><circle cx=\"17.5\" cy=\"18\" r=\"1.2\" fill=\"currentColor\"/><line x1=\"18\" y1=\"10.5\" x2=\"22\" y2=\"10.5\"/><line x1=\"18\" y1=\"18\" x2=\"22\" y2=\"18\"/><path d=\"M9 13l5-6\"/><circle cx=\"15\" cy=\"5.5\" r=\"2\"/>"
+  },
+  {
+    "id": "heater",
+    "name": "加热器 / PTC 加热",
+    "en": "Heater",
+    "category": "负载执行",
+    "standard": "GB/T 4728.8",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "矩形内加发热电阻，上方三条热浪表示电加热负载。",
+    "keywords": [
+      "加热器",
+      "PTC 加热",
+      "除霜",
+      "座椅加热",
+      "heater"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "供电",
+        "defaultTarget": "控制端"
+      },
+      {
+        "code": "2",
+        "name": "搭铁",
+        "defaultTarget": "GND"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"1.5\" y1=\"12\" x2=\"5\" y2=\"12\"/><rect x=\"5\" y=\"8\" width=\"14\" height=\"8\" rx=\"1\"/><line x1=\"19\" y1=\"12\" x2=\"22.5\" y2=\"12\"/><path d=\"M8 12h2l1-2.2 2 4.4 2-4.4 1 2.2h2\"/><path d=\"M9 6c-1-1 1-1.6 0-2.6M12 6c-1-1 1-1.6 0-2.6M15 6c-1-1 1-1.6 0-2.6\"/>"
+  },
+  {
+    "id": "clutch",
+    "name": "电磁离合器",
+    "en": "Electromagnetic Clutch",
+    "category": "负载执行",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "线圈通电吸合摩擦片，用于空调压缩机等需要通断动力的负载。",
+    "keywords": [
+      "电磁离合器",
+      "空调离合器",
+      "clutch"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "线圈 +",
+        "defaultTarget": "控制端"
+      },
+      {
+        "code": "2",
+        "name": "线圈 −",
+        "defaultTarget": "搭铁"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"1.5\" y1=\"12\" x2=\"4\" y2=\"12\"/><rect x=\"4\" y=\"7\" width=\"7\" height=\"10\" rx=\"1\"/><line x1=\"7.5\" y1=\"4\" x2=\"7.5\" y2=\"7\"/><line x1=\"7.5\" y1=\"17\" x2=\"7.5\" y2=\"20\"/><line x1=\"11\" y1=\"12\" x2=\"15\" y2=\"12\"/><line x1=\"15.5\" y1=\"5\" x2=\"15.5\" y2=\"19\"/><line x1=\"19\" y1=\"5\" x2=\"19\" y2=\"19\"/><line x1=\"19.5\" y1=\"12\" x2=\"22.5\" y2=\"12\"/><path d=\"M11 9l2 3-2 3\"/>"
+  },
+  {
+    "id": "injector",
+    "name": "喷油器",
+    "en": "Fuel Injector",
+    "category": "负载执行",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "电磁线圈驱动针阀，底部锥形喷嘴和雾化线表示燃油喷射。",
+    "keywords": [
+      "喷油器",
+      "喷油嘴",
+      "injector"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "线圈 +",
+        "defaultTarget": "KL30"
+      },
+      {
+        "code": "2",
+        "name": "线圈 −",
+        "defaultTarget": "控制端"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"1.5\" y1=\"8\" x2=\"5\" y2=\"8\"/><line x1=\"1.5\" y1=\"12\" x2=\"5\" y2=\"12\"/><rect x=\"5\" y=\"4.5\" width=\"11\" height=\"10\" rx=\"1.5\"/><path d=\"M10.5 14.5l1 3 1-3\"/><path d=\"M6 20l2-1.5M18 20l-2-1.5M12 21.5V19\"/>"
+  },
+  {
+    "id": "ignition-coil",
+    "name": "点火线圈",
+    "en": "Ignition Coil",
+    "category": "负载执行",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "初级线圈由 KL15 供电、ECU 控制通断，次级线圈感应出高压送往火花塞。",
+    "keywords": [
+      "点火线圈",
+      "高压线圈",
+      "ignition coil",
+      "变压器"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "低压 +",
+        "defaultTarget": "KL15"
+      },
+      {
+        "code": "2",
+        "name": "低压 −",
+        "defaultTarget": "控制端"
+      },
+      {
+        "code": "3",
+        "name": "高压输出",
+        "defaultTarget": "火花塞"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"1.5\" y1=\"4\" x2=\"7\" y2=\"4\"/><line x1=\"1.5\" y1=\"19\" x2=\"7\" y2=\"19\"/><path d=\"M7 4c-4 1.7-4 3.3 0 5\"/><path d=\"M7 9c-4 1.7-4 3.3 0 5\"/><path d=\"M7 14c-4 1.7-4 3.3 0 5\"/><line x1=\"10\" y1=\"3\" x2=\"10\" y2=\"21\"/><line x1=\"12\" y1=\"3\" x2=\"12\" y2=\"21\"/><path d=\"M17 4c4 1.7 4 3.3 0 5\"/><path d=\"M17 9c4 1.7 4 3.3 0 5\"/><path d=\"M17 14c4 1.7 4 3.3 0 5\"/><line x1=\"17\" y1=\"4\" x2=\"22.5\" y2=\"4\"/><line x1=\"17\" y1=\"19\" x2=\"22.5\" y2=\"19\"/>"
+  },
+  {
+    "id": "starter",
+    "name": "起动机",
+    "en": "Starter Motor",
+    "category": "负载执行",
+    "standard": "GB/T 4728.6",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "起动电机，端子 30 接常电、50 接点火开关起动档、31 搭铁。",
+    "keywords": [
+      "起动机",
+      "起动马达",
+      "starter"
+    ],
+    "pins": [
+      {
+        "code": "30",
+        "name": "常电",
+        "defaultTarget": "KL30"
+      },
+      {
+        "code": "50",
+        "name": "起动控制",
+        "defaultTarget": "KL50"
+      },
+      {
+        "code": "31",
+        "name": "搭铁",
+        "defaultTarget": "GND"
+      }
+    ],
+    "template": "",
+    "svg": "<circle cx=\"11\" cy=\"12\" r=\"7\"/><text x=\"11\" y=\"14\" text-anchor=\"middle\" font-size=\"4.6\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">ST</text><line x1=\"11\" y1=\"5\" x2=\"11\" y2=\"1.5\"/><line x1=\"18\" y1=\"12\" x2=\"22.5\" y2=\"12\"/><line x1=\"11\" y1=\"19\" x2=\"11\" y2=\"22.5\"/>"
+  },
+  {
+    "id": "fuel-pump",
+    "name": "燃油泵",
+    "en": "Fuel Pump",
+    "category": "负载执行",
+    "standard": "GB/T 4728.6",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "圆圈内三叶泵轮表示电动燃油泵，通电后持续向油轨供油。",
+    "keywords": [
+      "燃油泵",
+      "汽油泵",
+      "fuel pump",
+      "油泵"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "进线",
+        "defaultTarget": "控制端"
+      },
+      {
+        "code": "2",
+        "name": "搭铁",
+        "defaultTarget": "GND"
+      }
+    ],
+    "template": "",
+    "svg": "<circle cx=\"12\" cy=\"12\" r=\"7\"/><path d=\"M12 12l4-4M12 12l4 4M12 12H7\"/><circle cx=\"12\" cy=\"12\" r=\"1.3\" fill=\"currentColor\"/><line x1=\"12\" y1=\"5\" x2=\"12\" y2=\"2\"/><line x1=\"12\" y1=\"19\" x2=\"12\" y2=\"22\"/>"
+  },
+  {
+    "id": "wiper-motor",
+    "name": "雨刮电机",
+    "en": "Wiper Motor",
+    "category": "负载执行",
+    "standard": "GB/T 4728.6",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "带复位开关的雨刮电机，圆弧虚线表示刮片扫掠范围。",
+    "keywords": [
+      "雨刮电机",
+      "刮水器电机",
+      "wiper motor"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "低速",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "高速",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "3",
+        "name": "回位/搭铁",
+        "defaultTarget": "GND"
+      }
+    ],
+    "template": "",
+    "svg": "<circle cx=\"8\" cy=\"15\" r=\"5\"/><text x=\"8\" y=\"16.8\" text-anchor=\"middle\" font-size=\"4\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">M</text><line x1=\"8\" y1=\"10\" x2=\"17\" y2=\"4\"/><path d=\"M13 4c4-1 7 0 8 3\"/><path d=\"M6 3c4-2 9-2 13 0\" stroke-dasharray=\"1.5 1.5\"/>"
+  },
+  {
+    "id": "window-motor",
+    "name": "车窗电机",
+    "en": "Window Motor",
+    "category": "负载执行",
+    "standard": "GB/T 4728.6",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "双向直流电机驱动玻璃升降器，箭头表示上升与下降两个方向。",
+    "keywords": [
+      "车窗电机",
+      "玻璃升降电机",
+      "window motor"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "上升",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "下降",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<rect x=\"5\" y=\"2\" width=\"14\" height=\"9\" rx=\"1\"/><path d=\"M12 2v9\"/><path d=\"M9 11v3M15 11v3\"/><circle cx=\"12\" cy=\"18\" r=\"4\"/><text x=\"12\" y=\"19.5\" text-anchor=\"middle\" font-size=\"4\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">M</text><path d=\"M4 7l-1.5-2M20 7l1.5-2\"/>"
+  },
+  {
+    "id": "seat-motor",
+    "name": "座椅电机",
+    "en": "Seat Motor",
+    "category": "负载执行",
+    "standard": "GB/T 4728.6",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "座椅调节双向电机，用于靠背或坐垫前后、上下位置调整。",
+    "keywords": [
+      "座椅电机",
+      "座椅调节",
+      "seat motor"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "前/上",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "后/下",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<path d=\"M5 4v8h6l3 7h5\"/><path d=\"M5 8h5\"/><circle cx=\"15\" cy=\"11\" r=\"3.5\"/><text x=\"15\" y=\"12.3\" text-anchor=\"middle\" font-size=\"3.4\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">M</text><path d=\"M19 7l2-2M19 9h3\"/>"
+  },
+  {
+    "id": "fan-motor",
+    "name": "风扇电机",
+    "en": "Fan Motor",
+    "category": "负载执行",
+    "standard": "GB/T 4728.6",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "四叶风扇图形，表示冷却风扇或空调鼓风机电机。",
+    "keywords": [
+      "风扇电机",
+      "冷却风扇",
+      "鼓风机",
+      "fan motor"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "进线",
+        "defaultTarget": "控制端"
+      },
+      {
+        "code": "2",
+        "name": "搭铁",
+        "defaultTarget": "GND"
+      }
+    ],
+    "template": "",
+    "svg": "<circle cx=\"12\" cy=\"12\" r=\"7\"/><path d=\"M12 12c-2-3-1-6 1-6s3 3-1 6zM12 12c3-2 6-1 6 1s-3 3-6-1zM12 12c2 3 1 6-1 6s-3-3 1-6zM12 12c-3 2-6 1-6-1s3-3 6 1z\"/><circle cx=\"12\" cy=\"12\" r=\"1.2\" fill=\"currentColor\"/><line x1=\"12\" y1=\"5\" x2=\"12\" y2=\"2\"/><line x1=\"12\" y1=\"19\" x2=\"12\" y2=\"22\"/>"
+  },
+  {
+    "id": "speaker",
+    "name": "扬声器",
+    "en": "Speaker",
+    "category": "负载执行",
+    "standard": "GB/T 4728.8",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "矩形音圈加锥盆和声波弧线，用于音响、提示音扬声器。",
+    "keywords": [
+      "扬声器",
+      "音响喇叭",
+      "speaker"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "正极",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "负极",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<rect x=\"2.5\" y=\"8\" width=\"6\" height=\"8\" rx=\"1\"/><path d=\"M9 8l6-4v16l-6-4z\"/><path d=\"M17 9c1.5 1.8 1.5 4.2 0 6M19.5 7c3 3 3 7 0 10\"/>"
+  },
+  {
+    "id": "buzzer",
+    "name": "蜂鸣器",
+    "en": "Buzzer",
+    "category": "负载执行",
+    "standard": "GB/T 4728.8",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "圆圈内 BZ 加声波弧线，表示仪表或报警用蜂鸣器。",
+    "keywords": [
+      "蜂鸣器",
+      "buzzer",
+      "提示音"
+    ],
+    "pins": [
+      {
+        "code": "+",
+        "name": "正极",
+        "defaultTarget": "控制端"
+      },
+      {
+        "code": "−",
+        "name": "负极",
+        "defaultTarget": "搭铁"
+      }
+    ],
+    "template": "",
+    "svg": "<circle cx=\"10\" cy=\"12\" r=\"6\"/><text x=\"10\" y=\"13.8\" text-anchor=\"middle\" font-size=\"4\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">BZ</text><path d=\"M17.5 9c1.5 1.8 1.5 4.2 0 6M20 7c2.5 3 2.5 7 0 10\"/>"
+  },
+  {
+    "id": "electric-horn",
+    "name": "电喇叭",
+    "en": "Electric Horn",
+    "category": "负载执行",
+    "standard": "GB/T 4728.8",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "双音电喇叭，壳体加右侧声波，用于车辆鸣笛回路。",
+    "keywords": [
+      "电喇叭",
+      "horn",
+      "鸣笛"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "正极",
+        "defaultTarget": "控制端"
+      },
+      {
+        "code": "2",
+        "name": "负极",
+        "defaultTarget": "搭铁"
+      }
+    ],
+    "template": "",
+    "svg": "<path d=\"M5 9c3-4 8-4 11 0v6c-3 4-8 4-11 0z\"/><path d=\"M8 9.5v5M11 9v6\"/><path d=\"M18 8c2 2.5 2 5.5 0 8M20.5 6c3 3.5 3 8.5 0 12\"/>"
+  },
+  {
+    "id": "glow-plug",
+    "name": "加热塞",
+    "en": "Glow Plug",
+    "category": "负载执行",
+    "standard": "GB/T 4728.7",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "柴油机预热塞，胶囊内发热丝加顶部热浪表示加热状态。",
+    "keywords": [
+      "加热塞",
+      "预热塞",
+      "glow plug",
+      "柴油预热"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "预热供电",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "搭铁",
+        "defaultTarget": "GND"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"2\" y1=\"12\" x2=\"7\" y2=\"12\"/><rect x=\"7\" y=\"8.5\" width=\"13\" height=\"7\" rx=\"3.5\"/><path d=\"M10 12h2l1-2 2 4 1-2h3\"/><path d=\"M9 5c-1-1 1-1.5 0-2.5M13 5c-1-1 1-1.5 0-2.5M17 5c-1-1 1-1.5 0-2.5\"/>"
+  },
+  {
+    "id": "hall-sensor",
+    "name": "霍尔传感器",
+    "en": "Hall Sensor",
+    "category": "传感器",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "矩形敏感元件内标 H，左侧供电与搭铁、右侧输出开关或位置信号。",
+    "keywords": [
+      "霍尔传感器",
+      "霍尔",
+      "hall sensor",
+      "位置"
+    ],
+    "pins": [
+      {
+        "code": "VCC",
+        "name": "电源",
+        "defaultTarget": "5V"
+      },
+      {
+        "code": "GND",
+        "name": "搭铁",
+        "defaultTarget": "GND"
+      },
+      {
+        "code": "OUT",
+        "name": "信号输出",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<rect x=\"6\" y=\"6.5\" width=\"12\" height=\"10\" rx=\"1.5\"/><text x=\"12\" y=\"13.3\" text-anchor=\"middle\" font-size=\"5\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">H</text><line x1=\"1.5\" y1=\"9\" x2=\"6\" y2=\"9\"/><line x1=\"1.5\" y1=\"14.5\" x2=\"6\" y2=\"14.5\"/><line x1=\"18\" y1=\"11.5\" x2=\"22.5\" y2=\"11.5\"/><path d=\"M20 9.7l2.5 1.8-2.5 1.8\"/>"
+  },
+  {
+    "id": "magnetic-speed-sensor",
+    "name": "磁电式转速传感器",
+    "en": "Magnetic Speed Sensor",
+    "category": "传感器",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "线圈加磁钢，导磁齿轮转过时在两端产生交流感应信号。",
+    "keywords": [
+      "磁电式",
+      "转速传感器",
+      "inductive sensor",
+      "曲轴传感器"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "线圈 +",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "线圈 −",
+        "defaultTarget": "搭铁"
+      }
+    ],
+    "template": "",
+    "svg": "<rect x=\"4\" y=\"7\" width=\"8\" height=\"10\" rx=\"2\"/><path d=\"M6.5 9v6M8.5 9v6\"/><line x1=\"12\" y1=\"12\" x2=\"17\" y2=\"12\"/><rect x=\"17\" y=\"7\" width=\"4\" height=\"10\" rx=\"1\"/><line x1=\"8\" y1=\"7\" x2=\"8\" y2=\"3\"/><line x1=\"8\" y1=\"17\" x2=\"8\" y2=\"21\"/>"
+  },
+  {
+    "id": "temp-sensor",
+    "name": "温度传感器（NTC/PTC）",
+    "en": "Temperature Sensor",
+    "category": "传感器",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "矩形内标 t° 并加斜线，表示 NTC / PTC 热敏电阻式温度传感器。",
+    "keywords": [
+      "温度传感器",
+      "NTC",
+      "PTC",
+      "水温",
+      "temperature"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "信号",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "搭铁",
+        "defaultTarget": "GND"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"1.5\" y1=\"12\" x2=\"5\" y2=\"12\"/><rect x=\"5\" y=\"6\" width=\"14\" height=\"12\" rx=\"1\"/><line x1=\"19\" y1=\"12\" x2=\"22.5\" y2=\"12\"/><path d=\"M8 15l8-6\"/><line x1=\"14\" y1=\"9\" x2=\"16\" y2=\"9\"/><text x=\"11.5\" y=\"12\" text-anchor=\"middle\" font-size=\"3.4\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">t°</text>"
+  },
+  {
+    "id": "pressure-sensor",
+    "name": "压力传感器",
+    "en": "Pressure Sensor",
+    "category": "传感器",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "矩形内标 P，三线制：电源、搭铁与压力信号输出。",
+    "keywords": [
+      "压力传感器",
+      "压力",
+      "pressure sensor",
+      "油压"
+    ],
+    "pins": [
+      {
+        "code": "VCC",
+        "name": "电源",
+        "defaultTarget": "5V"
+      },
+      {
+        "code": "GND",
+        "name": "搭铁",
+        "defaultTarget": "GND"
+      },
+      {
+        "code": "OUT",
+        "name": "压力信号",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<rect x=\"5\" y=\"5.5\" width=\"14\" height=\"13\" rx=\"1.5\"/><text x=\"12\" y=\"12.8\" text-anchor=\"middle\" font-size=\"5.4\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">P</text><line x1=\"1.5\" y1=\"9\" x2=\"5\" y2=\"9\"/><line x1=\"1.5\" y1=\"15\" x2=\"5\" y2=\"15\"/><line x1=\"19\" y1=\"12\" x2=\"22.5\" y2=\"12\"/><path d=\"M20 10l2.5 2-2.5 2\"/>"
+  },
+  {
+    "id": "oxygen-sensor",
+    "name": "氧传感器",
+    "en": "Oxygen Sensor",
+    "category": "传感器",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "四线氧传感器：两根加热线、两根信号线，用于闭环空燃比控制。",
+    "keywords": [
+      "氧传感器",
+      "O2",
+      "oxygen sensor",
+      "空燃比"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "加热 +",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "加热 −",
+        "defaultTarget": "搭铁"
+      },
+      {
+        "code": "3",
+        "name": "信号 +",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "4",
+        "name": "信号 −",
+        "defaultTarget": "搭铁"
+      }
+    ],
+    "template": "",
+    "svg": "<circle cx=\"12\" cy=\"12\" r=\"7\"/><text x=\"12\" y=\"13.8\" text-anchor=\"middle\" font-size=\"4.4\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">O2</text><line x1=\"6\" y1=\"5.8\" x2=\"2\" y2=\"3.5\"/><line x1=\"6\" y1=\"18.2\" x2=\"2\" y2=\"20.5\"/><line x1=\"18\" y1=\"5.8\" x2=\"22\" y2=\"3.5\"/><line x1=\"18\" y1=\"18.2\" x2=\"22\" y2=\"20.5\"/>"
+  },
+  {
+    "id": "knock-sensor",
+    "name": "爆震传感器",
+    "en": "Knock Sensor",
+    "category": "传感器",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "压电式爆震传感器，右侧弧线表示缸体振动信号。",
+    "keywords": [
+      "爆震传感器",
+      "knock sensor",
+      "压电"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "信号 +",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "信号 −",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<circle cx=\"12\" cy=\"13\" r=\"5\"/><text x=\"12\" y=\"15\" text-anchor=\"middle\" font-size=\"4.4\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">K</text><line x1=\"12\" y1=\"8\" x2=\"12\" y2=\"3\"/><line x1=\"12\" y1=\"18\" x2=\"12\" y2=\"22\"/><path d=\"M18 8c1.5 1.2 1.5 3.8 0 5M20.5 6c2.5 2 2.5 6 0 8\"/>"
+  },
+  {
+    "id": "speed-sensor",
+    "name": "车速传感器",
+    "en": "Vehicle Speed Sensor",
+    "category": "传感器",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "感应齿轮加三线霍尔探头，输出车速脉冲信号。",
+    "keywords": [
+      "车速传感器",
+      "速度传感器",
+      "speed sensor",
+      "VSS"
+    ],
+    "pins": [
+      {
+        "code": "VCC",
+        "name": "电源",
+        "defaultTarget": "5V"
+      },
+      {
+        "code": "GND",
+        "name": "搭铁",
+        "defaultTarget": "GND"
+      },
+      {
+        "code": "OUT",
+        "name": "车速信号",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<circle cx=\"9\" cy=\"12\" r=\"5\"/><path d=\"M9 7v-2M9 17v2M4 12H2M14 12h2M5.5 8.5L4 7M12.5 15.5l1.5 1.5M12.5 8.5L14 7M5.5 15.5L4 17\"/><circle cx=\"9\" cy=\"12\" r=\"1.8\"/><rect x=\"17\" y=\"9\" width=\"4.5\" height=\"6\" rx=\"1\"/><line x1=\"19.2\" y1=\"15\" x2=\"19.2\" y2=\"21\"/><line x1=\"12\" y1=\"12\" x2=\"17\" y2=\"12\"/>"
+  },
+  {
+    "id": "position-sensor",
+    "name": "位置传感器",
+    "en": "Position Sensor",
+    "category": "传感器",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "电位器式位置传感器，滑动端随机械位置移动并输出分压信号。",
+    "keywords": [
+      "位置传感器",
+      "角度传感器",
+      "position sensor"
+    ],
+    "pins": [
+      {
+        "code": "VCC",
+        "name": "电源",
+        "defaultTarget": "5V"
+      },
+      {
+        "code": "GND",
+        "name": "搭铁",
+        "defaultTarget": "GND"
+      },
+      {
+        "code": "OUT",
+        "name": "位置信号",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"1.5\" y1=\"12\" x2=\"5\" y2=\"12\"/><rect x=\"5\" y=\"7\" width=\"14\" height=\"10\" rx=\"1\"/><line x1=\"19\" y1=\"12\" x2=\"22.5\" y2=\"12\"/><path d=\"M12 4v8M12 4l-2 2M12 4l2 2\"/><circle cx=\"12\" cy=\"12\" r=\"1.2\" fill=\"currentColor\"/>"
+  },
+  {
+    "id": "level-sensor",
+    "name": "液位传感器",
+    "en": "Level Sensor",
+    "category": "传感器",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "容器内浮子随液面升降，经摆杆带动滑线电阻输出液位信号。",
+    "keywords": [
+      "液位传感器",
+      "油位",
+      "水位",
+      "level sensor"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "信号",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "搭铁",
+        "defaultTarget": "GND"
+      }
+    ],
+    "template": "",
+    "svg": "<path d=\"M4 5v15h16V5\"/><path d=\"M6 14c2-2 4 2 6 0s4 2 6 0\"/><circle cx=\"12\" cy=\"11\" r=\"2\"/><line x1=\"12\" y1=\"9\" x2=\"12\" y2=\"3\"/><line x1=\"4\" y1=\"3\" x2=\"20\" y2=\"3\"/>"
+  },
+  {
+    "id": "oil-pressure-switch",
+    "name": "油压开关",
+    "en": "Oil Pressure Switch",
+    "category": "传感器",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "膜片受油压推动触点动作，用于机油压力报警灯或仪表指示。",
+    "keywords": [
+      "油压开关",
+      "机油压力开关",
+      "oil pressure"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "信号",
+        "defaultTarget": "仪表"
+      },
+      {
+        "code": "2",
+        "name": "搭铁",
+        "defaultTarget": "GND"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"2\" y1=\"9\" x2=\"5\" y2=\"9\"/><circle cx=\"6\" cy=\"9\" r=\"1.2\" fill=\"currentColor\"/><line x1=\"7\" y1=\"8.5\" x2=\"16\" y2=\"5.5\"/><circle cx=\"17.5\" cy=\"9\" r=\"1.2\" fill=\"currentColor\"/><line x1=\"18\" y1=\"9\" x2=\"22\" y2=\"9\"/><path d=\"M6 17c3 3 9 3 12 0\"/><line x1=\"12\" y1=\"14\" x2=\"12\" y2=\"11\"/><text x=\"12\" y=\"22.5\" text-anchor=\"middle\" font-size=\"2.8\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">OIL</text>"
+  },
+  {
+    "id": "resistor",
+    "name": "普通电阻",
+    "en": "Resistor",
+    "category": "电子元件",
+    "standard": "GB/T 4728.4",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "IEC 矩形电阻符号，两端引线；用于限流、分压与上拉/下拉。",
+    "keywords": [
+      "电阻",
+      "resistor",
+      "限流",
+      "分压"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "进线",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "出线",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"1.5\" y1=\"12\" x2=\"5\" y2=\"12\"/><rect x=\"5\" y=\"8\" width=\"14\" height=\"8\" rx=\"1\"/><line x1=\"19\" y1=\"12\" x2=\"22.5\" y2=\"12\"/>"
+  },
+  {
+    "id": "potentiometer",
+    "name": "电位器",
+    "en": "Potentiometer",
+    "category": "电子元件",
+    "standard": "GB/T 4728.4",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "电阻矩形加滑动箭头，三端分别为两端与滑动抽头。",
+    "keywords": [
+      "电位器",
+      "可调电阻",
+      "potentiometer",
+      "滑线电阻"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "低端",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "滑动端",
+        "defaultTarget": "信号"
+      },
+      {
+        "code": "3",
+        "name": "高端",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"1.5\" y1=\"12\" x2=\"5\" y2=\"12\"/><rect x=\"5\" y=\"8\" width=\"14\" height=\"8\" rx=\"1\"/><line x1=\"19\" y1=\"12\" x2=\"22.5\" y2=\"12\"/><path d=\"M12 3v9M12 3l-2 2M12 3l2 2\"/><circle cx=\"12\" cy=\"12\" r=\"1.2\" fill=\"currentColor\"/>"
+  },
+  {
+    "id": "capacitor",
+    "name": "电容",
+    "en": "Capacitor",
+    "category": "电子元件",
+    "standard": "GB/T 4728.4",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "两块平行极板加两端引线，用于滤波、去耦与耦合。",
+    "keywords": [
+      "电容",
+      "capacitor",
+      "滤波",
+      "去耦"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "极板 1",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "极板 2",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"1.5\" y1=\"12\" x2=\"9.5\" y2=\"12\"/><line x1=\"9.5\" y1=\"5\" x2=\"9.5\" y2=\"19\" stroke-width=\"2\"/><line x1=\"14.5\" y1=\"5\" x2=\"14.5\" y2=\"19\" stroke-width=\"2\"/><line x1=\"14.5\" y1=\"12\" x2=\"22.5\" y2=\"12\"/>"
+  },
+  {
+    "id": "inductor",
+    "name": "电感",
+    "en": "Inductor",
+    "category": "电子元件",
+    "standard": "GB/T 4728.4",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "连续半圆弧表示绕组，用于滤波、储能与扼流。",
+    "keywords": [
+      "电感",
+      "线圈",
+      "inductor",
+      "扼流圈"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "进线",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "出线",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"1.5\" y1=\"12\" x2=\"4\" y2=\"12\"/><path d=\"M4 12a2.5 2.5 0 0 1 5 0 2.5 2.5 0 0 1 5 0 2.5 2.5 0 0 1 5 0\"/><line x1=\"19\" y1=\"12\" x2=\"22.5\" y2=\"12\"/>"
+  },
+  {
+    "id": "transistor-npn",
+    "name": "NPN 三极管",
+    "en": "NPN Transistor",
+    "category": "电子元件",
+    "standard": "GB/T 4728.5",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "圆圈内 NPN 双极型晶体管，发射极箭头向外。",
+    "keywords": [
+      "NPN",
+      "三极管",
+      "transistor",
+      "开关管"
+    ],
+    "pins": [
+      {
+        "code": "B",
+        "name": "基极",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "C",
+        "name": "集电极",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "E",
+        "name": "发射极",
+        "defaultTarget": "GND"
+      }
+    ],
+    "template": "",
+    "svg": "<circle cx=\"12\" cy=\"12\" r=\"7\"/><line x1=\"7\" y1=\"8\" x2=\"7\" y2=\"16\"/><line x1=\"7\" y1=\"10\" x2=\"12\" y2=\"7\"/><line x1=\"12\" y1=\"7\" x2=\"12\" y2=\"3\"/><line x1=\"12\" y1=\"17\" x2=\"12\" y2=\"21\"/><line x1=\"7\" y1=\"14\" x2=\"12\" y2=\"17\"/><path d=\"M12 17l-2.3-.3M12 17l-.6-2.3\"/><text x=\"16.8\" y=\"9\" text-anchor=\"middle\" font-size=\"3\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">N</text>"
+  },
+  {
+    "id": "transistor-pnp",
+    "name": "PNP 三极管",
+    "en": "PNP Transistor",
+    "category": "电子元件",
+    "standard": "GB/T 4728.5",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "圆圈内 PNP 双极型晶体管，发射极箭头指向基极。",
+    "keywords": [
+      "PNP",
+      "三极管",
+      "transistor",
+      "高边开关"
+    ],
+    "pins": [
+      {
+        "code": "B",
+        "name": "基极",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "C",
+        "name": "集电极",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "E",
+        "name": "发射极",
+        "defaultTarget": "电源"
+      }
+    ],
+    "template": "",
+    "svg": "<circle cx=\"12\" cy=\"12\" r=\"7\"/><line x1=\"7\" y1=\"8\" x2=\"7\" y2=\"16\"/><line x1=\"7\" y1=\"10\" x2=\"12\" y2=\"7\"/><line x1=\"12\" y1=\"7\" x2=\"12\" y2=\"3\"/><line x1=\"12\" y1=\"17\" x2=\"12\" y2=\"21\"/><line x1=\"7\" y1=\"14\" x2=\"12\" y2=\"17\"/><path d=\"M7 14l2.3.3M7 14l.6 2.3\"/><text x=\"16.8\" y=\"9\" text-anchor=\"middle\" font-size=\"3\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">P</text>"
+  },
+  {
+    "id": "mosfet",
+    "name": "MOSFET",
+    "en": "MOSFET",
+    "category": "电子元件",
+    "standard": "GB/T 4728.5",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "栅极、漏极、源极三端场效应管，用于大电流开关与 PWM 驱动。",
+    "keywords": [
+      "MOSFET",
+      "场效应管",
+      "MOS",
+      "开关管"
+    ],
+    "pins": [
+      {
+        "code": "G",
+        "name": "栅极",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "D",
+        "name": "漏极",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "S",
+        "name": "源极",
+        "defaultTarget": "GND"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"1.5\" y1=\"8\" x2=\"5\" y2=\"8\"/><line x1=\"5\" y1=\"5\" x2=\"5\" y2=\"19\"/><line x1=\"8\" y1=\"6\" x2=\"8\" y2=\"10\"/><line x1=\"8\" y1=\"11\" x2=\"8\" y2=\"13\"/><line x1=\"8\" y1=\"14\" x2=\"8\" y2=\"18\"/><line x1=\"8\" y1=\"8\" x2=\"15\" y2=\"8\"/><line x1=\"8\" y1=\"16\" x2=\"15\" y2=\"16\"/><line x1=\"8\" y1=\"12\" x2=\"15\" y2=\"12\"/><line x1=\"15\" y1=\"8\" x2=\"15\" y2=\"3\"/><line x1=\"15\" y1=\"16\" x2=\"15\" y2=\"21\"/><path d=\"M15 12l3-2v4z\"/>"
+  },
+  {
+    "id": "regulator",
+    "name": "稳压器",
+    "en": "Voltage Regulator",
+    "category": "电子元件",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "三端稳压模块：输入、输出、搭铁，用于 ECU 或传感器供电。",
+    "keywords": [
+      "稳压器",
+      "三端稳压",
+      "LDO",
+      "regulator"
+    ],
+    "pins": [
+      {
+        "code": "IN",
+        "name": "输入",
+        "defaultTarget": "电源"
+      },
+      {
+        "code": "OUT",
+        "name": "输出",
+        "defaultTarget": "负载"
+      },
+      {
+        "code": "GND",
+        "name": "搭铁",
+        "defaultTarget": "GND"
+      }
+    ],
+    "template": "",
+    "svg": "<rect x=\"4\" y=\"5\" width=\"16\" height=\"14\" rx=\"1.5\"/><text x=\"12\" y=\"10.8\" text-anchor=\"middle\" font-size=\"3.2\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">REG</text><line x1=\"1.5\" y1=\"9\" x2=\"4\" y2=\"9\"/><line x1=\"20\" y1=\"9\" x2=\"22.5\" y2=\"9\"/><line x1=\"12\" y1=\"19\" x2=\"12\" y2=\"22.5\"/><path d=\"M12 13v4M10 15l2 2 2-2\"/>"
+  },
+  {
+    "id": "opamp",
+    "name": "运放 / 比较器",
+    "en": "Op-Amp / Comparator",
+    "category": "电子元件",
+    "standard": "GB/T 4728.5",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "三角形放大器符号，同相与反相输入、单端输出；也用于比较器。",
+    "keywords": [
+      "运放",
+      "比较器",
+      "opamp",
+      "comparator"
+    ],
+    "pins": [
+      {
+        "code": "IN+",
+        "name": "同相输入",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "IN−",
+        "name": "反相输入",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "OUT",
+        "name": "输出",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<path d=\"M5 4l14 8-14 8z\"/><line x1=\"1.5\" y1=\"8\" x2=\"5\" y2=\"8\"/><line x1=\"1.5\" y1=\"16\" x2=\"5\" y2=\"16\"/><line x1=\"19\" y1=\"12\" x2=\"22.5\" y2=\"12\"/><text x=\"8\" y=\"9.2\" text-anchor=\"middle\" font-size=\"3.4\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">+</text><text x=\"8\" y=\"17.2\" text-anchor=\"middle\" font-size=\"3.4\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">−</text>"
+  },
+  {
+    "id": "optocoupler",
+    "name": "光耦",
+    "en": "Optocoupler",
+    "category": "电子元件",
+    "standard": "GB/T 4728.5",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "虚线框内发光管与光敏管之间用双箭头表示光耦合，实现电气隔离。",
+    "keywords": [
+      "光耦",
+      "光电耦合器",
+      "optocoupler",
+      "隔离"
+    ],
+    "pins": [
+      {
+        "code": "A",
+        "name": "发光管阳极",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "K",
+        "name": "发光管阴极",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "C",
+        "name": "光敏管集电极",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "E",
+        "name": "光敏管发射极",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"1.5\" stroke-dasharray=\"2 1.2\"/><path d=\"M7 8l4 2-4 2z\"/><line x1=\"11\" y1=\"8\" x2=\"11\" y2=\"12\"/><line x1=\"4\" y1=\"8\" x2=\"7\" y2=\"8\"/><line x1=\"4\" y1=\"12\" x2=\"7\" y2=\"12\"/><path d=\"M15 6v12\"/><line x1=\"15\" y1=\"9\" x2=\"19\" y2=\"6\"/><line x1=\"15\" y1=\"15\" x2=\"19\" y2=\"18\"/><line x1=\"19\" y1=\"6\" x2=\"19\" y2=\"4\"/><line x1=\"19\" y1=\"18\" x2=\"19\" y2=\"20\"/><path d=\"M12 9l2-1M12 13l2 1\"/>"
+  },
+  {
+    "id": "connector-male",
+    "name": "公头接插件",
+    "en": "Male Connector",
+    "category": "连接器件",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "插针向外伸出的公头接插件，圆形端点为插针。",
+    "keywords": [
+      "公头",
+      "插针",
+      "male connector",
+      "公接插件"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "插针 1",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "插针 2",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<rect x=\"4\" y=\"6\" width=\"11\" height=\"12\" rx=\"1.5\"/><line x1=\"15\" y1=\"9\" x2=\"22\" y2=\"9\"/><line x1=\"15\" y1=\"12\" x2=\"22\" y2=\"12\"/><line x1=\"15\" y1=\"15\" x2=\"22\" y2=\"15\"/><circle cx=\"20\" cy=\"9\" r=\"0.9\" fill=\"currentColor\"/><circle cx=\"20\" cy=\"12\" r=\"0.9\" fill=\"currentColor\"/><circle cx=\"20\" cy=\"15\" r=\"0.9\" fill=\"currentColor\"/>"
+  },
+  {
+    "id": "connector-female",
+    "name": "母头接插件",
+    "en": "Female Connector",
+    "category": "连接器件",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "带插孔的母头接插件，圆孔表示插套端子。",
+    "keywords": [
+      "母头",
+      "插孔",
+      "female connector",
+      "母接插件"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "插孔 1",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "插孔 2",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<rect x=\"5\" y=\"6\" width=\"15\" height=\"12\" rx=\"1.5\"/><circle cx=\"9.5\" cy=\"9.5\" r=\"1.5\"/><circle cx=\"9.5\" cy=\"14.5\" r=\"1.5\"/><line x1=\"2\" y1=\"9.5\" x2=\"8\" y2=\"9.5\"/><line x1=\"2\" y1=\"14.5\" x2=\"8\" y2=\"14.5\"/>"
+  },
+  {
+    "id": "connector-multipin",
+    "name": "多孔位接插件",
+    "en": "Multi-Pin Connector",
+    "category": "连接器件",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "矩形框内两排六孔位示意，用于多线束对接的接插件。",
+    "keywords": [
+      "多孔位",
+      "多针",
+      "multipin",
+      "接插件"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "孔位 1",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "孔位 2",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "3",
+        "name": "孔位 3",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "4",
+        "name": "孔位 4",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "5",
+        "name": "孔位 5",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "6",
+        "name": "孔位 6",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<rect x=\"4\" y=\"5\" width=\"16\" height=\"14\" rx=\"1.5\"/><circle cx=\"8\" cy=\"9\" r=\"1.3\"/><circle cx=\"12\" cy=\"9\" r=\"1.3\"/><circle cx=\"16\" cy=\"9\" r=\"1.3\"/><circle cx=\"8\" cy=\"15\" r=\"1.3\"/><circle cx=\"12\" cy=\"15\" r=\"1.3\"/><circle cx=\"16\" cy=\"15\" r=\"1.3\"/><line x1=\"1.5\" y1=\"9\" x2=\"4\" y2=\"9\"/><line x1=\"20\" y1=\"15\" x2=\"22.5\" y2=\"15\"/>"
+  },
+  {
+    "id": "shielded-wire",
+    "name": "屏蔽线",
+    "en": "Shielded Wire",
+    "category": "连接器件",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "芯线外套虚线屏蔽层，屏蔽层单端引出后接屏蔽地。",
+    "keywords": [
+      "屏蔽线",
+      "屏蔽层",
+      "shielded wire",
+      "同轴"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "芯线进",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "芯线出",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "S",
+        "name": "屏蔽层",
+        "defaultTarget": "屏蔽接地"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"1.5\" y1=\"12\" x2=\"22.5\" y2=\"12\"/><path d=\"M4 6c4-3 12-3 16 0v12c-4 3-12 3-16 0z\" stroke-dasharray=\"2 1.3\"/><line x1=\"12\" y1=\"20\" x2=\"12\" y2=\"22.5\"/><line x1=\"9\" y1=\"22.5\" x2=\"15\" y2=\"22.5\"/>"
+  },
+  {
+    "id": "shield-ground",
+    "name": "屏蔽接地",
+    "en": "Shield Ground",
+    "category": "连接器件",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "屏蔽层弧线接至搭铁符号，用于抑制电磁干扰的屏蔽层接地。",
+    "keywords": [
+      "屏蔽接地",
+      "屏蔽地",
+      "shield ground",
+      "排流"
+    ],
+    "pins": [
+      {
+        "code": "S",
+        "name": "屏蔽层",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<path d=\"M4 6c5-3 11-3 16 0v4\"/><line x1=\"12\" y1=\"10\" x2=\"12\" y2=\"15\"/><line x1=\"5\" y1=\"15\" x2=\"19\" y2=\"15\"/><line x1=\"8\" y1=\"18.5\" x2=\"16\" y2=\"18.5\"/><line x1=\"10.5\" y1=\"22\" x2=\"13.5\" y2=\"22\"/>"
+  },
+  {
+    "id": "can-node",
+    "name": "CAN_H/CAN_L 节点",
+    "en": "CAN Node",
+    "category": "通信与总线",
+    "standard": "项目约定",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "CAN 总线节点，模块底部引出差分线 CAN_H 与 CAN_L。",
+    "keywords": [
+      "CAN",
+      "CAN 节点",
+      "CAN_H",
+      "CAN_L",
+      "总线"
+    ],
+    "pins": [
+      {
+        "code": "CAN_H",
+        "name": "CAN 高",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "CAN_L",
+        "name": "CAN 低",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"12\" rx=\"1.5\"/><text x=\"12\" y=\"10.2\" text-anchor=\"middle\" font-size=\"3.8\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">CAN</text><line x1=\"7\" y1=\"16\" x2=\"7\" y2=\"22\"/><line x1=\"17\" y1=\"16\" x2=\"17\" y2=\"22\"/><line x1=\"10\" y1=\"19\" x2=\"14\" y2=\"19\"/><line x1=\"10\" y1=\"22\" x2=\"14\" y2=\"22\"/>"
+  },
+  {
+    "id": "can-terminator",
+    "name": "CAN 终端电阻",
+    "en": "CAN Terminator",
+    "category": "通信与总线",
+    "standard": "项目约定",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "跨接在 CAN_H 与 CAN_L 之间的 120Ω 终端电阻，用于阻抗匹配。",
+    "keywords": [
+      "CAN 终端电阻",
+      "终端电阻",
+      "120Ω",
+      "terminator"
+    ],
+    "pins": [
+      {
+        "code": "CAN_H",
+        "name": "CAN 高",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "CAN_L",
+        "name": "CAN 低",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"4\" y1=\"2\" x2=\"4\" y2=\"22\"/><line x1=\"20\" y1=\"2\" x2=\"20\" y2=\"22\"/><line x1=\"4\" y1=\"8\" x2=\"9\" y2=\"8\"/><line x1=\"9\" y1=\"8\" x2=\"12\" y2=\"12\"/><line x1=\"12\" y1=\"12\" x2=\"15\" y2=\"8\"/><line x1=\"15\" y1=\"8\" x2=\"20\" y2=\"8\"/><line x1=\"4\" y1=\"16\" x2=\"9\" y2=\"16\"/><line x1=\"9\" y1=\"16\" x2=\"12\" y2=\"12\"/><line x1=\"12\" y1=\"12\" x2=\"15\" y2=\"16\"/><line x1=\"15\" y1=\"16\" x2=\"20\" y2=\"16\"/>"
+  },
+  {
+    "id": "lin-bus",
+    "name": "LIN 总线",
+    "en": "LIN Bus",
+    "category": "通信与总线",
+    "standard": "项目约定",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "LIN 单线总线节点，数据线加搭铁构成单线通信回路。",
+    "keywords": [
+      "LIN",
+      "LIN 总线",
+      "lin bus",
+      "单线总线"
+    ],
+    "pins": [
+      {
+        "code": "LIN",
+        "name": "LIN 信号",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "GND",
+        "name": "搭铁",
+        "defaultTarget": "GND"
+      }
+    ],
+    "template": "",
+    "svg": "<rect x=\"4\" y=\"4\" width=\"16\" height=\"10\" rx=\"1.5\"/><text x=\"12\" y=\"10.7\" text-anchor=\"middle\" font-size=\"4\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">LIN</text><line x1=\"12\" y1=\"14\" x2=\"12\" y2=\"18\"/><line x1=\"6\" y1=\"18\" x2=\"18\" y2=\"18\"/><line x1=\"8.5\" y1=\"21\" x2=\"15.5\" y2=\"21\"/>"
+  },
+  {
+    "id": "twisted-pair",
+    "name": "双绞线",
+    "en": "Twisted Pair",
+    "category": "通信与总线",
+    "standard": "项目约定",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "两根导线相互绞合，用于 CAN、以太网等差分信号抗共模干扰。",
+    "keywords": [
+      "双绞线",
+      "twisted pair",
+      "CAN 线",
+      "差分线"
+    ],
+    "pins": [
+      {
+        "code": "A",
+        "name": "线对 A",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "B",
+        "name": "线对 B",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<path d=\"M2 9c2-4 4 4 6 0s4 4 6 0 4 4 6 0\"/><path d=\"M2 15c2 4 4-4 6 0s4-4 6 0 4-4 6 0\"/>"
+  },
+  {
+    "id": "test-point",
+    "name": "测试点",
+    "en": "Test Point",
+    "category": "连接器件",
+    "standard": "项目约定",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "圆圈加实心测量点，用于标出波形测量或诊断接线的测试位置。",
+    "keywords": [
+      "测试点",
+      "TP",
+      "test point",
+      "测量"
+    ],
+    "pins": [
+      {
+        "code": "TP",
+        "name": "测试点",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<circle cx=\"10\" cy=\"12\" r=\"4\"/><circle cx=\"10\" cy=\"12\" r=\"1.2\" fill=\"currentColor\"/><line x1=\"14\" y1=\"12\" x2=\"22.5\" y2=\"12\"/><text x=\"17.3\" y=\"9.5\" text-anchor=\"middle\" font-size=\"3\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">TP</text>"
+  },
+  {
+    "id": "crimp-splice",
+    "name": "线束接点 / 压接点",
+    "en": "Crimp Splice",
+    "category": "连接器件",
+    "standard": "项目约定",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "压接套筒将两根导线与一根分支线压接在一起，用于线束内并线。",
+    "keywords": [
+      "压接点",
+      "接点",
+      "crimp",
+      "splice",
+      "并线"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "进线",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "出线",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "3",
+        "name": "分支",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"2\" y1=\"12\" x2=\"7.5\" y2=\"12\"/><line x1=\"16.5\" y1=\"12\" x2=\"22\" y2=\"12\"/><rect x=\"7.5\" y=\"9.5\" width=\"9\" height=\"5\" rx=\"1.2\"/><line x1=\"10\" y1=\"9.5\" x2=\"10\" y2=\"14.5\"/><line x1=\"14\" y1=\"9.5\" x2=\"14\" y2=\"14.5\"/><line x1=\"12\" y1=\"14.5\" x2=\"12\" y2=\"19\"/><circle cx=\"12\" cy=\"21\" r=\"1.2\"/>"
+  },
+  {
+    "id": "ring-terminal",
+    "name": "环形端子",
+    "en": "Ring Terminal",
+    "category": "连接器件",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "带圆孔的环形接线端子，用于螺栓压接到搭铁点或电源柱。",
+    "keywords": [
+      "环形端子",
+      "圆环端子",
+      "ring terminal",
+      "接线鼻"
+    ],
+    "pins": [
+      {
+        "code": "R",
+        "name": "环形端子",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<circle cx=\"9\" cy=\"12\" r=\"5\"/><circle cx=\"9\" cy=\"12\" r=\"2\"/><line x1=\"14\" y1=\"12\" x2=\"22.5\" y2=\"12\"/>"
+  },
+  {
+    "id": "blade-terminal",
+    "name": "片形端子",
+    "en": "Blade Terminal",
+    "category": "连接器件",
+    "standard": "GB/T 4728.2",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "带插孔的片形快插端子，用于继电器、保险丝座等插接点。",
+    "keywords": [
+      "片形端子",
+      "插片端子",
+      "blade terminal",
+      "快插"
+    ],
+    "pins": [
+      {
+        "code": "T",
+        "name": "片形端子",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<rect x=\"10\" y=\"9\" width=\"10\" height=\"6\" rx=\"1\"/><circle cx=\"17\" cy=\"12\" r=\"1.3\"/><line x1=\"2\" y1=\"12\" x2=\"10\" y2=\"12\"/><path d=\"M2 12l2-2M2 12l2 2\"/>"
+  },
+  {
+    "id": "offpage-connector",
+    "name": "跨页连接符",
+    "en": "Off-Page Connector",
+    "category": "图纸辅助",
+    "standard": "项目约定",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "箭头框内写目标页码，表示信号延续到另一页的原理图。",
+    "keywords": [
+      "跨页连接符",
+      "跨页",
+      "off-page",
+      "分页"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "连接",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<path d=\"M3 5h15l4 7-4 7H3z\"/><text x=\"10.5\" y=\"13.3\" text-anchor=\"middle\" font-size=\"3.4\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">P.2</text><line x1=\"1.2\" y1=\"12\" x2=\"3\" y2=\"12\"/>"
+  },
+  {
+    "id": "harness-boundary",
+    "name": "线束边界框",
+    "en": "Harness Boundary",
+    "category": "图纸辅助",
+    "standard": "项目约定",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "虚线圆角框圈出一束线束的图纸范围，框角标注线束代号。",
+    "keywords": [
+      "线束边界",
+      "边界框",
+      "harness boundary",
+      "线束范围"
+    ],
+    "pins": [],
+    "template": "",
+    "svg": "<rect x=\"2\" y=\"3.5\" width=\"20\" height=\"17\" rx=\"2\" stroke-dasharray=\"3 1.5\"/><text x=\"12\" y=\"13\" text-anchor=\"middle\" font-size=\"3.2\" fill=\"currentColor\" stroke=\"none\" font-weight=\"700\">HARNESS</text>"
+  },
+  {
+    "id": "mechanical-link",
+    "name": "机械联动虚线",
+    "en": "Mechanical Link",
+    "category": "图纸辅助",
+    "standard": "项目约定",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "虚线连接两个机械动作元件，表示触点之间存在机械联动而非电气连接。",
+    "keywords": [
+      "机械联动",
+      "机械连接",
+      "mechanical link",
+      "虚线"
+    ],
+    "pins": [],
+    "template": "",
+    "svg": "<line x1=\"4\" y1=\"12\" x2=\"20\" y2=\"12\" stroke-dasharray=\"2 1.5\"/><circle cx=\"4\" cy=\"12\" r=\"1.5\"/><circle cx=\"20\" cy=\"12\" r=\"1.5\"/><path d=\"M4 8V6M20 8V6\"/>"
+  },
+  {
+    "id": "direction-arrow",
+    "name": "方向箭头",
+    "en": "Direction Arrow",
+    "category": "图纸辅助",
+    "standard": "项目约定",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "标明信号、电流或机械运动方向的辅助箭头。",
+    "keywords": [
+      "方向箭头",
+      "信号方向",
+      "direction arrow",
+      "箭头"
+    ],
+    "pins": [],
+    "template": "",
+    "svg": "<line x1=\"2\" y1=\"12\" x2=\"20\" y2=\"12\"/><path d=\"M15 6l7 6-7 6\"/>"
+  },
+  {
+    "id": "harness-branch",
+    "name": "线束分支点",
+    "en": "Harness Branch",
+    "category": "图纸辅助",
+    "standard": "项目约定",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "Y 形干线分叉并加粗交点，表示线束主干分出支线的物理分支位置。",
+    "keywords": [
+      "线束分支",
+      "分支点",
+      "harness branch",
+      "分叉"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "分支端 1",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "分支端 2",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "3",
+        "name": "分支端 3",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<line x1=\"2\" y1=\"12\" x2=\"12\" y2=\"12\"/><line x1=\"12\" y1=\"12\" x2=\"21\" y2=\"5\"/><line x1=\"12\" y1=\"12\" x2=\"21\" y2=\"19\"/><circle cx=\"12\" cy=\"12\" r=\"2.2\" fill=\"currentColor\"/><circle cx=\"21\" cy=\"5\" r=\"1\"/><circle cx=\"21\" cy=\"19\" r=\"1\"/>"
+  },
+  {
+    "id": "harness-grommet",
+    "name": "线束过孔标记",
+    "en": "Harness Grommet",
+    "category": "图纸辅助",
+    "standard": "项目约定",
+    "clause": "",
+    "status": "启用",
+    "source": "内置",
+    "usage": 0,
+    "version": "v1.0",
+    "description": "双圆环表示线束穿过钣金孔或护套的位置，防止磨损与漏水。",
+    "keywords": [
+      "过孔",
+      "护套",
+      "grommet",
+      "穿墙"
+    ],
+    "pins": [
+      {
+        "code": "1",
+        "name": "外侧",
+        "defaultTarget": "—"
+      },
+      {
+        "code": "2",
+        "name": "内侧",
+        "defaultTarget": "—"
+      }
+    ],
+    "template": "",
+    "svg": "<circle cx=\"12\" cy=\"12\" r=\"8\"/><circle cx=\"12\" cy=\"12\" r=\"4.8\"/><line x1=\"2\" y1=\"12\" x2=\"7.2\" y2=\"12\"/><line x1=\"16.8\" y1=\"12\" x2=\"22\" y2=\"12\"/>"
+  }
+]

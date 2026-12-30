@@ -41,7 +41,7 @@ pub const GROUPS: &[ToolGroup] = &[
     },
     ToolGroup {
         id: "libraries",
-        label: "标准件、电器库与代号册",
+        label: "标准件、电器库、符号库与代号册",
         requires_data_tools: false,
         requires_write: false,
     },
@@ -215,18 +215,37 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_wires",
-            label: "导线列表",
+            label: "导线查询",
             group: "harness",
-            description: "列出线束的物理导线（线号、两端接插件孔/并接点、线径、颜色、长度与来源），支持分页和按线号或接插件筛选。",
+            description: "查询线束的物理导线（线号、两端接插件孔/并接点、线径、颜色、长度与来源），支持分页、关键词（线号/线色/备注/接插件编号名称/端点信号/节点/外部端点）以及接插件、节点、信号、线色、长度来源筛选。查单根完整详情用 get_wire_detail。",
             schema: obj(
                 &["projectId", "harnessId"],
                 json!({
                     "projectId": project_id(),
                     "harnessId": harness_id(),
-                    "keyword": s("可选：按线号 / 颜色 / 备注关键词筛选"),
-                    "connectorId": s("可选：只看起点或终点接到这个接插件的导线"),
+                    "keyword": s("可选：关键词模糊筛选（线号 / 颜色 / 备注 / 起终点接插件编号名称 / 端点信号 / 节点 / 外部端点）"),
+                    "connectorId": s("可选：只看起点或终点接到这个接插件的导线（支持接插件 id 或编号）"),
+                    "nodeId": s("可选：只看起点或终点落在这个节点（并接点 / 走向节点）上的导线"),
+                    "signal": s("可选：按端点孔的信号名 / 代号 / 功能描述模糊筛选"),
+                    "color": s("可选：按线色筛选（主色或条色，如 红 / 红白）"),
+                    "lengthSource": s("可选：长度来源筛选（实测 / 计算 / 估算 / 未填）"),
                     "limit": opt_limit(),
                     "offset": opt_offset(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "get_wire_detail",
+            label: "导线详情",
+            group: "harness",
+            description: "读取单根物理导线的完整信息：导线属性、起终点解析（接插件与孔位/信号/器件绑定、并接点或走向节点、搭铁/保险丝/器件端口外部端点）、经过的分支段。wireId 与 wireNo 至少提供一个。",
+            schema: obj(
+                &["projectId", "harnessId"],
+                json!({
+                    "projectId": project_id(),
+                    "harnessId": harness_id(),
+                    "wireId": s("可选：导线 id（如 w-0001）；与 wireNo 至少提供一个"),
+                    "wireNo": s("可选：线号（如 W0001）；与 wireId 至少提供一个"),
                 })
             ),
         },
@@ -268,8 +287,34 @@ pub fn all_tools() -> Vec<ToolDef> {
             name: "get_power_summary",
             label: "电源概览",
             group: "electrical",
-            description: "读取项目电源分配与接地：保险丝、配电盒/馈电、接地点以及电源引用问题列表。",
+            description: "读取项目电源与接地原始清单（保险丝、配电盒/馈电、接地点以及电源引用问题列表）；需要每条保险丝下挂了哪些孔、负载与上游链路用 get_power_allocation，需要每个搭铁点压了哪些孔用 get_ground_allocation。",
             schema: obj(&["projectId"], json!({ "projectId": project_id() })),
+        },
+        ToolDef {
+            name: "get_power_allocation",
+            label: "电源分配",
+            group: "electrical",
+            description: "跨线束汇总电源分配：每条保险丝下游挂载孔位成员、负载合计（mA）、额定、是否过载、上游链路、所属配电盒/馈电，配电盒馈电列表、未指定保险丝的电源孔以及问题/提示。可按 fuse（id 或编号）只看一条保险丝。",
+            schema: obj(
+                &["projectId"],
+                json!({
+                    "projectId": project_id(),
+                    "fuse": s("可选：只看某条保险丝（id 或编号，如 f-0001 / F02）"),
+                })
+            ),
+        },
+        ToolDef {
+            name: "get_ground_allocation",
+            label: "接地分配",
+            group: "electrical",
+            description: "跨线束汇总接地：每个搭铁点压接的孔位成员、成员数、按固定形式（螺栓/螺纹孔/穿孔螺栓/快插/接地夹/编织带）算出的容量与是否超限、电流合计，以及未指定搭铁点的接地孔。可按 ground（id 或编号）只看一个搭铁点。",
+            schema: obj(
+                &["projectId"],
+                json!({
+                    "projectId": project_id(),
+                    "ground": s("可选：只看某个搭铁点（id 或编号，如 gp-0001 / G1）"),
+                })
+            ),
         },
         ToolDef {
             name: "list_nodes",
@@ -299,13 +344,53 @@ pub fn all_tools() -> Vec<ToolDef> {
             name: "search_standard_parts",
             label: "搜索标准件",
             group: "libraries",
-            description: "按关键词搜索标准件目录（编号、名称、标准、备注、页次），只读查询。",
+            description: "搜索标准件目录（编号、名称、标准、备注、页次）。query 是单段编号/型号时按标准件编号规则解析：取目录最长前缀、拆企业/特征/品种/规格/性能/表面处理等字段、挂规格明细并解析公称直径，结果附带 lookup（同 lookup_standard_part）。",
             schema: obj(
                 &["query"],
                 json!({
-                    "query": s("搜索关键词（编号或名称）"),
+                    "query": s("搜索关键词（编号 / 完整型号 / 名称 / 标准号），如 Q2580825F61、Q32012 或 螺栓"),
                     "limit": opt_limit(),
+                    "offset": opt_offset(),
                 })
+            ),
+        },
+        ToolDef {
+            name: "lookup_standard_part",
+            label: "标准件编号查询",
+            group: "libraries",
+            description: "按标准件编号规则解析一条编号或完整型号：解析出的目录编号与目录条目（是否命中）、自动公称直径、逐字段解析结果（企业代号/特征代号/品种/尺寸规格/机械性能/表面处理/分型等）、规格视图与核对结果。",
+            schema: obj(
+                &["code"],
+                json!({
+                    "code": s("标准件编号或完整型号，如 Q2580825F61、HGQ32012T13F61"),
+                })
+            ),
+        },
+        ToolDef {
+            name: "list_symbols",
+            label: "符号库列表",
+            group: "libraries",
+            description: "查询标准符号库（GB/T 4728 / IEC 60617 / DIN 72552 内置摘编 + 项目自定义符号，自定义同 id 覆盖内置）。支持关键词（名称/英文名/id/分类/标准/说明/关键词）、分类、状态、来源筛选；返回符号摘要，查端子与图形用 get_symbol。",
+            schema: obj(
+                &[],
+                json!({
+                    "query": s("可选：搜索名称 / 英文名 / id / 关键词 / 标准号 / 说明"),
+                    "category": s("可选：按分类筛选，如 保护器件 / 接地与电源 / 控制与开关 / 负载执行 / 控制单元 / 传感器 / 电子元件 / 连接器件 / 通信与总线 / 图纸辅助 / 自定义"),
+                    "status": s("可选：按状态筛选（启用 / 待审核 / 草稿 / 已停用）"),
+                    "source": { "type": "string", "enum": ["内置", "自定义"], "description": "可选：按来源筛选" },
+                    "limit": opt_limit(),
+                    "offset": opt_offset(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "get_symbol",
+            label: "符号详情",
+            group: "libraries",
+            description: "读取单个符号的完整定义：属性、关键词、端子列表（代号/功能名/默认去向）与图形数据（内置为 24×24 SVG 片段，自定义为 template 与 elements 图元）。id 先用 list_symbols 查。",
+            schema: obj(
+                &["id"],
+                json!({ "id": s("符号 id（如 connector、fuse、relay、custom-...）") })
             ),
         },
         ToolDef {
@@ -602,15 +687,15 @@ mod tests {
     fn write_tools_hidden_until_writes_enabled() {
         let windows = PlatformCapabilities::for_platform(PlatformKind::Windows);
         let off = visible_tools(&windows, false);
-        assert_eq!(off.len(), 26);
+        assert_eq!(off.len(), 32);
         assert!(!tool_allowed(&windows, false, "apply_change_plan"));
         let on = visible_tools(&windows, true);
-        assert_eq!(on.len(), 34);
+        assert_eq!(on.len(), 40);
         assert!(tool_allowed(&windows, true, "apply_change_plan"));
         assert!(tool_allowed(&windows, true, "plan_update_tree_segment"));
-        assert_eq!(all_tools().len(), 34);
+        assert_eq!(all_tools().len(), 40);
         let android = PlatformCapabilities::for_platform(PlatformKind::Android);
-        assert_eq!(visible_tools(&android, false).len(), 20);
-        assert_eq!(visible_tools(&android, true).len(), 28);
+        assert_eq!(visible_tools(&android, false).len(), 26);
+        assert_eq!(visible_tools(&android, true).len(), 34);
     }
 }

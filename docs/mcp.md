@@ -1,7 +1,7 @@
 # MCP 接入
 
-AutoKit 作为 **MCP Server**：默认只读，外部 AI 客户端可以查询线束、器件、电源、节点、
-标准件/电器库/代号册与 Windows 专属数据模板/数据页。用户可以在「设置 → MCP 接入」
+AutoKit 作为 **MCP Server**：默认只读，外部 AI 客户端可以查询线束、导线、器件、电源分配与接地、
+节点、标准件编号解析/标准件与电器库/标准符号库/代号册与 Windows 专属数据模板/数据页。用户可以在「设置 → MCP 接入」
 手动开启**受控写入（第一批）**：先预览变更计划、再提交，并支持变更集撤销；不提供 SQL 或脚本执行。
 
 ## 架构
@@ -37,8 +37,9 @@ core 类型多数没有 `Serialize`，由 `carre-mcp` 手工映射成稳定的 c
 
 ## 平台差异
 
-- 双端通用：线束项目、接插件与孔位、导线、BOM、器件与电源、逻辑导线、节点与走向、
-  线束校验、标准件目录、电器件库、三类代号册。
+- 双端通用：线束项目、接插件与孔位、导线查询与单线详情、BOM、器件、电源分配与接地分配、
+  逻辑导线、节点与走向、线束校验、标准件目录与编号解析、电器件库、标准符号库（内置 + 自定义只读）、
+  三类代号册。
 - Windows 专属：数据模板与数据页只读工具（`list_templates`、`get_template`、`list_pages`、
   `get_page`、`list_page_entries`、`get_page_entry`）。
 - Android 的 `tools/list` 不返回上述工具；直接调用返回 `CAPABILITY_UNAVAILABLE`。
@@ -108,14 +109,26 @@ Windows 独立进程直接通过 `carre-core` 的 SQLite 事务写入；若 Auto
 | 分组 | 工具 |
 |---|---|
 | 线束项目 | `get_server_info`、`list_projects`、`get_project_summary`、`list_harnesses`、`get_harness_overview`、`check_harness` |
-| 接插件与导线 | `list_connectors`、`list_pins`、`list_wires`、`get_wire_bom` |
-| 器件与电源 | `list_devices`、`get_device_detail`、`list_logical_wires`、`get_power_summary` |
+| 接插件与导线 | `list_connectors`、`list_pins`、`list_wires`（导线查询）、`get_wire_detail`、`get_wire_bom` |
+| 器件与电源 | `list_devices`、`get_device_detail`、`list_logical_wires`、`get_power_summary`、`get_power_allocation`（电源分配）、`get_ground_allocation`（接地分配） |
 | 节点与走向 | `list_nodes`、`get_node_detail` |
-| 标准件、电器库与代号册 | `search_standard_parts`、`search_electric_parts`、`list_code_books`、`get_code_book` |
+| 标准件、电器库、符号库与代号册 | `search_standard_parts`、`lookup_standard_part`（标准件编号查询）、`search_electric_parts`、`list_symbols`、`get_symbol`、`list_code_books`、`get_code_book` |
 | 工具模板与数据页（Windows） | `list_templates`、`get_template`、`list_pages`、`get_page`、`list_page_entries`、`get_page_entry` |
 | 受控写入（默认关闭） | `plan_create_harness`、`plan_update_harness`、`plan_add_tree_node`、`plan_update_tree_node`、`plan_update_tree_segment`、`apply_change_plan`、`list_change_sets`、`undo_change_set` |
 
 列表类工具支持 `limit`（默认 100，最大 500）与 `offset`，返回 `{ total, offset, limit, hasMore, nextOffset, items }`。
+
+补充查询口径：
+
+- **标准件编号解析**：`lookup_standard_part`（以及 `search_standard_parts` 在 query 是单段编号/型号时附带的 `lookup`）
+  复用 `carre-core` 的标准件规则：`catalog_code_of` 取目录最长前缀、`parse_code` 拆企业/特征/品种/规格/机械性能/表面处理/分型字段、
+  `specs::attach_to` 挂规格明细与核对结果、`auto_diameter` 解析公称直径，并返回是否命中目录与命中的目录条目。
+- **标准符号库**：`list_symbols` / `get_symbol` 合并内置符号（`ui/src/ui/symbolLibraryBuiltins.json`，GB/T 4728 / IEC 60617 / DIN 72552 摘编，前端与 core 共用同一份数据）
+  和项目自定义符号（`symbol_library.json`），自定义同 id 覆盖内置；`get_symbol` 返回端子列表与 24×24 图形数据（内置为 SVG 片段，自定义为 template + elements）。符号库写入暂不开放。
+- **电源分配 / 接地**：`get_power_allocation` 按保险丝汇总下游孔位成员、负载合计（mA）、是否过载、上游链路与所属馈电/配电盒；
+  `get_ground_allocation` 按搭铁点汇总压接孔位、按固定形式计算的容量与是否超限。两者均跨全部线束汇总，结果带 `barePower` / `bareGround`、`problems`、`notes`、`unreadable`。
+- **导线查询**：`list_wires` 支持 `keyword`（线号/线色/备注/接插件编号名称/端点信号/节点/外部端点）、`connectorId`（id 或编号）、`nodeId`、`signal`、`color`、`lengthSource`；
+  `get_wire_detail` 按 `wireId` 或 `wireNo` 返回单根导线、起终点解析（接插件与孔位信号/器件绑定、并接点/走向节点、搭铁/保险丝/器件端口外部端点）与经过分支段。
 业务错误通过 MCP 工具结果 `isError: true` + `structuredContent.error: { code, message }` 返回；
 错误码包括 `INVALID_ARGS`、`NOT_FOUND`、`CAPABILITY_UNAVAILABLE`、`DATA_NOT_READY`、`TOOL_NOT_FOUND`、`INTERNAL_ERROR`。
 
