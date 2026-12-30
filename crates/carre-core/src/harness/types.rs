@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::functional::{DeviceFunctional, DistributionBox};
@@ -443,7 +444,8 @@ impl PinSet {
 }
 
 /// 器件（全局，跨线束）。
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Device {
     pub id: String,
     /// 位号（`A1` / `K3` / `M12`），显示用，可改。
@@ -513,7 +515,8 @@ pub const LENGTH_SOURCES: [&str; 3] = ["实测", "计算", "估算"];
 /// 为什么是全局而不是属线束：保险丝盒是整车的一个零件，一条保险丝下面挂的孔
 /// 通常跨好几条线束。挂在线束里，同一条 `F02` 会被各束各写一份，额定电流改一次
 /// 要改五处，而且「这条保险丝上到底挂了谁」永远答不出来（§21）。
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Fuse {
     /// 内部 id（`f-0001`），**永不改** —— 孔引用的是它。
     pub id: String,
@@ -586,7 +589,8 @@ impl Fuse {
 ///
 /// 和保险丝同理：一个搭铁螺柱被好几条线束共用，接地线凑在一个螺柱上是常态。
 /// 挂在线束里就答不出「这个螺柱上压了几根线」—— 而这正是接地点要算的东西。
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct GroundPoint {
     /// 内部 id（`gp-0001`），**永不改** —— 孔引用的是它。
     pub id: String,
@@ -640,7 +644,8 @@ impl GroundPoint {
 ///
 /// 两者放一个文件里是因为它们总是一起用：孔位表上一格指保险丝、一格指接地点，
 /// 打开「电源分配 / 接地」页两样都要。分成两个文件只会多一次读写。
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct PowerSet {
     pub fuses: Vec<Fuse>,
     pub grounds: Vec<GroundPoint>,

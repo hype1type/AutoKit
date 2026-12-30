@@ -2,7 +2,7 @@
 
 AutoKit 作为 **MCP Server**：默认只读，外部 AI 客户端可以查询线束、导线、器件、电源分配与接地、
 节点、标准件编号解析/标准件与电器库/标准符号库/代号册与 Windows 专属数据模板/数据页。用户可以在「设置 → MCP 接入」
-手动开启**受控写入（第一、二批）**：先预览变更计划、再提交，并支持变更集撤销；不提供 SQL 或脚本执行。
+手动开启**受控写入（第一、二、三批）**：先预览变更计划、再提交，并支持变更集撤销；不提供 SQL 或脚本执行。
 
 ## 架构
 
@@ -82,9 +82,9 @@ core 类型多数没有 `Serialize`，由 `carre-mcp` 手工映射成稳定的 c
 - 服务只在本应用进程内有效，退出应用后停止，下次启动默认关闭。桌面端仍默认推荐 stdio 方式，
   局域网 HTTP 为可选能力；Android 设置页同时展示本机地址、局域网地址和可复制的 HTTP 客户端配置。
 
-## 受控写入（第一批 + 第二批）
+## 受控写入（第一批 + 第二批 + 第三批）
 
-开启写入后新增 14 个工具（`write` 分组）：
+开启写入后共有 30 个工具（`write` 分组）：
 
 | 工具 | 作用 |
 |---|---|
@@ -99,6 +99,22 @@ core 类型多数没有 `Serialize`，由 `carre-mcp` 手工映射成稳定的 c
 | `plan_update_pin` | 修改孔位字段（状态仅限 已用 / 空置 / 预留）；线径按 mm² 转内部百分之一存储，描述改动记为「手动」，校验保险丝 / 接地 / 器件端口引用 |
 | `plan_create_wire` | 新增导线（线号留空自动生成 `W0001`）；端点支持接插件孔或节点 / 外部端点（并接点、`gnd:` 搭铁、`port:` 器件端口、`fuse:` 保险丝端子）；自动补 `w-xxxx` id |
 | `plan_update_wire` | 修改导线字段；端点仍遵循单落点约束（接插件孔切到节点时需把接插件字段传 `null` 清空）；线径、长度、长度来源、经过分支段、线号、颜色、线组、备注均可改 |
+| `plan_create_device` | 新增器件（id / 位号可自动生成）；校验功能定义、位号重复、symbolId 存在性，以及器件绑定 / 上游端口 / 逻辑导线不引入新问题 |
+| `plan_update_device` | 修改器件字段（只改传入字段，functional 整体覆盖）；同样校验位号、符号引用，且改 / 删功能端口时检查物理导线 `port:` 端点不会悬空 |
+| `plan_delete_device` | 删除器件；仍被接插件、孔位、导线端点、逻辑导线或电源上游端口引用时拒绝 |
+| `plan_save_fuse` | 新增或修改保险丝（`fuseId` 留空新增、传已有 id 修改）；校验电源问题、绑定、上游端口与删除阻断 |
+| `plan_delete_fuse` | 删除保险丝；仍被器件绑定、孔位或物理导线 `fuse:` 端点引用时拒绝 |
+| `plan_save_ground` | 新增或修改接地点（`groundId` 留空新增、传已有 id 修改） |
+| `plan_delete_ground` | 删除接地点；仍被器件绑定、孔位或物理导线 `gnd:` 端点引用时拒绝 |
+| `plan_save_box` | 新增或修改配电盒（`boxId` 留空新增、传已有 id 修改）；`feeds` 整体替换，校验槽位与上游端口 |
+| `plan_delete_box` | 删除配电盒；仍被器件绑定、保险丝引用或产生电源问题时拒绝 |
+| `plan_save_code_book` | 新增或修改代号册（`terminal` / `harness` / `connector`）；不传 id 新建，传已有 id 整体替换条目并更新名称 / 备注；按核心规则去重；缺代号的条目跳过并在 warnings 提示，整册没有有效条目时拒绝 |
+| `plan_delete_code_book` | 删除代号册；当前正在使用的册不能删 |
+| `plan_set_current_code_book` | 切换当前代号册（按三类分别切换） |
+| `plan_save_symbol` | 新增或修改自定义符号（不传 id 自动生成；传内置 id 创建 / 更新覆盖记录）；内存中完成规范化、校验与图元检查，至少 1 个图元 |
+| `plan_delete_symbol` | 删除自定义符号 / 覆盖记录（内置符号本身不可删）；仍有器件引用该符号时在 warnings 提示会回退为按功能 / 类别自动匹配 |
+| `plan_save_electric_part` | 新增或修改电器库条目（件号大小写不敏感匹配；已存在按补丁更新，不存在需 kind / group）；校验护套孔数与线径上下限 |
+| `plan_delete_electric_part` | 删除电器库中的指定件号；仍有接插件型号引用时在 warnings 提示断引用与物料清单影响 |
 | `apply_change_plan` | 提交计划：锁内重读、比对内容指纹防过期、重新校验、保存并记录变更集 |
 | `list_change_sets` | 列出最近 MCP 变更记录（可按项目/线束筛选），含提交时的 `result` 修改结果与 `diff` 差异 |
 | `undo_change_set` | 撤销变更集：校验当前数据仍是写入后状态，冲突时拒绝覆盖（需按变更栈从新到旧撤销） |
@@ -107,9 +123,14 @@ core 类型多数没有 `Serialize`，由 `carre-mcp` 手工映射成稳定的 c
 有阻塞错误时返回 `VALIDATION_FAILED`，不生成可提交计划。第二批写入在内存中同时改 `meta + 孔位 + 导线`，
 预览与提交使用同一套内容指纹（`Harness::fingerprint_with`），提交通过 `save` / `save_pins` / `save_wires`
 分别落盘后再以磁盘重读指纹登记变更集。校验口径与界面保存一致：只拦本次新增问题（导线端点 / 线号 / 长度来源、
-保险丝与接地点引用、器件端口绑定、孔位裁切、图页格式、经过分支段存在性），既有历史问题保留为 warnings / impact。
+保险丝与接地点引用、器件端口绑定、物理导线 `port:` / `fuse:` / `gnd:` 端点、孔位裁切、图页格式、经过分支段存在性），既有历史问题保留为 warnings / impact；按稳定问题 key 比较，只改位号 / 编号不会把旧问题误判为新增。
 提交成功后复用整束历史快照，撤销会整束恢复 meta、孔位与导线；同一线束有后续变更时，跨变更撤销会被 `UNDO_CONFLICT` 拒绝。
-变更记录持久化在 `<数据根>/carre/config/mcp/changes.json`（最多保留 200 条；`result` / `diff` 字段对旧记录可缺省）。
+第三批（器件 / 电源分配与接地 / 代号册 / 符号库 / 电器库）不按线束存储，使用对象级写入前 / 后快照登记撤销：
+`ChangeRecord` 增加 `scope`（`device` / `power` / `codebook` / `symbol` / `electric`）、`target`、`before`、`after` 字段（旧记录缺省为空）；
+撤销时先校验当前对象仍等于 `after` 再恢复 `before`，对象在写入后又被修改会返回 `UNDO_CONFLICT`；器件 / 电源数组按原索引原位恢复，更新对象不会挪到列表末尾。
+器件 / 电源与既有界面共用项目文件并保留全部校验；代号册、符号库、电器库是应用级数据，计划中 `projectId` 为空，不出现在按项目筛选的变更列表里。
+标准件目录是应用内置只读数据源，不开放写入。
+变更记录持久化在 `<数据根>/carre/config/mcp/changes.json`（最多保留 200 条；`result` / `diff` / 第三批快照字段对旧记录可缺省）。
 Windows 独立进程直接通过 `carre-core` 的 SQLite 事务写入；若 AutoKit 界面同时打开，
 写入完成后需刷新界面。同一数据根建议只运行一个执行写入的 MCP 进程（计划缓存和变更记录按进程写入）。
 开关与变更记录位于 `carre/config/`，会随整库备份一起保留；它们是本机配置，不参与双端同步。
@@ -135,7 +156,7 @@ Windows 独立进程直接通过 `carre-core` 的 SQLite 事务写入；若 Auto
 | 节点与走向 | `list_nodes`、`get_node_detail` |
 | 标准件、电器库、符号库与代号册 | `search_standard_parts`、`lookup_standard_part`（标准件编号查询）、`search_electric_parts`、`list_symbols`、`get_symbol`、`list_code_books`、`get_code_book` |
 | 工具模板与数据页（Windows） | `list_templates`、`get_template`、`list_pages`、`get_page`、`list_page_entries`、`get_page_entry` |
-| 受控写入（默认关闭） | `plan_create_harness`、`plan_update_harness`、`plan_add_tree_node`、`plan_update_tree_node`、`plan_update_tree_segment`、`plan_create_connector`、`plan_update_connector`、`plan_add_pin`、`plan_update_pin`、`plan_create_wire`、`plan_update_wire`、`apply_change_plan`、`list_change_sets`、`undo_change_set` |
+| 受控写入（默认关闭） | `plan_create_harness`、`plan_update_harness`、`plan_add_tree_node`、`plan_update_tree_node`、`plan_update_tree_segment`、`plan_create_connector`、`plan_update_connector`、`plan_add_pin`、`plan_update_pin`、`plan_create_wire`、`plan_update_wire`、`plan_create_device`、`plan_update_device`、`plan_delete_device`、`plan_save_fuse`、`plan_delete_fuse`、`plan_save_ground`、`plan_delete_ground`、`plan_save_box`、`plan_delete_box`、`plan_save_code_book`、`plan_delete_code_book`、`plan_set_current_code_book`、`plan_save_symbol`、`plan_delete_symbol`、`plan_save_electric_part`、`plan_delete_electric_part`、`apply_change_plan`、`list_change_sets`、`undo_change_set` |
 
 列表类工具支持 `limit`（默认 100，最大 500）与 `offset`，返回 `{ total, offset, limit, hasMore, nextOffset, items }`。
 
@@ -145,7 +166,7 @@ Windows 独立进程直接通过 `carre-core` 的 SQLite 事务写入；若 Auto
   复用 `carre-core` 的标准件规则：`catalog_code_of` 取目录最长前缀、`parse_code` 拆企业/特征/品种/规格/机械性能/表面处理/分型字段、
   `specs::attach_to` 挂规格明细与核对结果、`auto_diameter` 解析公称直径，并返回是否命中目录与命中的目录条目。
 - **标准符号库**：`list_symbols` / `get_symbol` 合并内置符号（`ui/src/ui/symbolLibraryBuiltins.json`，GB/T 4728 / IEC 60617 / DIN 72552 摘编，前端与 core 共用同一份数据）
-  和项目自定义符号（`symbol_library.json`），自定义同 id 覆盖内置；`get_symbol` 返回端子列表与 24×24 图形数据（内置为 SVG 片段，自定义为 template + elements）。符号库写入暂不开放。
+  和项目自定义符号（`symbol_library.json`），自定义同 id 覆盖内置；`get_symbol` 返回端子列表与 24×24 图形数据（内置为 SVG 片段，自定义为 template + elements）。符号库写入通过 `plan_save_symbol` / `plan_delete_symbol` 开放，只写自定义层；内置符号本身不可删除。
 - **电源分配 / 接地**：`get_power_allocation` 按保险丝汇总下游孔位成员、负载合计（mA）、是否过载、上游链路与所属馈电/配电盒；
   `get_ground_allocation` 按搭铁点汇总压接孔位、按固定形式计算的容量与是否超限。两者均跨全部线束汇总，结果带 `barePower` / `bareGround`、`problems`、`notes`、`unreadable`。
 - **导线查询**：`list_wires` 支持 `keyword`（线号/线色/备注/接插件编号名称/端点信号/节点/外部端点）、`connectorId`（id 或编号）、`nodeId`、`signal`、`color`、`lengthSource`；
@@ -161,7 +182,7 @@ Windows 独立进程直接通过 `carre-core` 的 SQLite 事务写入；若 Auto
 
 ## 暂未开放
 
-- 器件 / 电源（保险丝、接地点、配电盒）/ 工艺附件 / 图纸属性的写入工具；
+- 工艺附件 / 图纸属性 / 标准件目录的写入工具；
 - 删除线束、删除接插件 / 孔位 / 导线、移动节点等影响面较大的结构操作，以及批量修改、组合多步计划；
 - 写入后自动刷新已打开的 AutoKit 界面、同一数据根多进程并发写入协调；
 - 项目级权限范围限制与 Windows / Android 独立工具组配置；
