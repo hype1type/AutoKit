@@ -1,16 +1,16 @@
 <script setup lang="ts">
 /**
- * 电器库右侧固定检查器（方案 B）。
+ * 接插件库右侧固定检查器（方案 B）。
  *
  * 表单编辑的是父组件那唯一一份 `draft`：子组件不持副本，写入统一发 `update:part`
  * 整对象（改哪个字段就展开旧值只换那一项，避免把别的字段冲掉）。
- * 件号解析 / 保存 / 删除这些会失败或有确认框的动作仍由 `ElectricView` 做。
+ * 件号解析 / 保存 / 删除这些会失败或有确认框的动作仍由 `ConnectorLibraryView` 做。
  */
 import { computed } from 'vue'
 
-import type { PartRow } from '../../api/electric'
+import type { PartRow } from '../../api/connectorLibrary'
 import Mm2Input from '../common/Mm2Input.vue'
-import { KIND_HINTS, kindChipClass, PART_KINDS } from '../../ui/electricForm'
+import { KIND_HINTS, kindChipClass, PART_KINDS } from '../../ui/connectorLibraryForm'
 import PartGlyph from './PartGlyph.vue'
 import PartRelations from './PartRelations.vue'
 
@@ -156,7 +156,7 @@ const fits = computed<string>({
           </el-select>
         </label>
         <label class="field">
-          <span>系列</span>
+          <span>系列 <em v-if="part.kind !== '其它'" class="req">必填</em></span>
           <el-select
             v-model="series"
             size="small"
@@ -173,6 +173,10 @@ const fits = computed<string>({
           <span>名称</span>
           <el-input v-model="name" size="small" placeholder="插座护套 / 片形插座端子" />
         </label>
+        <label class="field wide">
+          <span>备注</span>
+          <el-input v-model="remark" size="small" type="textarea" :rows="2" />
+        </label>
       </div>
 
       <p v-if="guessInfo" class="guess" :class="{ bad: !guessInfo.ok }">
@@ -182,16 +186,15 @@ const fits = computed<string>({
         </span>
       </p>
 
-      <div class="section-title">规格参数</div>
-      <div class="form-grid">
+      <div class="section-title">{{ part.kind }}参数</div>
+      <div v-if="part.kind === '护套'" class="form-grid">
         <label class="field">
-          <span>孔数</span>
+          <span>孔数 <em class="req">必填</em></span>
           <el-input-number
             v-model="cavities"
             size="small"
             :min="1"
             :max="200"
-            :disabled="part.kind !== '护套'"
             controls-position="right"
           />
         </label>
@@ -203,9 +206,19 @@ const fits = computed<string>({
             <el-option label="无线" value="无线" />
           </el-select>
         </label>
+        <label class="field wide">
+          <span>防护等级</span>
+          <el-input v-model="sealing" size="small" placeholder="IP67 / 非防水" />
+        </label>
+      </div>
+
+      <div v-else-if="part.kind === '端子'" class="form-grid">
         <label class="field">
-          <span>防护</span>
-          <el-input v-model="sealing" size="small" placeholder="防水 / 非防水" />
+          <span>公母</span>
+          <el-select v-model="gender" size="small" clearable placeholder="插头 / 插座">
+            <el-option label="插头" value="插头" />
+            <el-option label="插座" value="插座" />
+          </el-select>
         </label>
         <label class="field">
           <span>额定电流 (A)</span>
@@ -216,40 +229,61 @@ const fits = computed<string>({
             :max="300"
             :step="0.5"
             :precision="1"
-            :disabled="part.kind !== '端子'"
             controls-position="right"
           />
         </label>
         <label class="field">
-          <span>线径下限 (mm²)</span>
+          <span>线径下限 (mm²) <em class="req">必填</em></span>
           <Mm2Input v-model="wireLo" placeholder="0.35" />
         </label>
         <label class="field">
           <span>线径上限 (mm²)</span>
           <Mm2Input v-model="wireHi" placeholder="1.5" />
         </label>
-        <label class="field wide">
-          <span>适配覆盖</span>
-          <el-input
-            v-model="fits"
-            size="small"
-            placeholder="点名这些件号就一定算（跨系列也认），用、或空格分隔"
-          />
+      </div>
+
+      <div v-else-if="part.kind === '防水栓'" class="form-grid">
+        <label class="field">
+          <span>线径下限 (mm²) <em class="req">必填</em></span>
+          <Mm2Input v-model="wireLo" placeholder="0.35" />
         </label>
-        <label class="field wide">
-          <span>备注</span>
-          <el-input v-model="remark" size="small" type="textarea" :rows="2" />
+        <label class="field">
+          <span>线径上限 (mm²)</span>
+          <Mm2Input v-model="wireHi" placeholder="1.5" />
         </label>
       </div>
 
-      <div class="section-title">适配关系</div>
-      <PartRelations
-        :kind="part.kind"
-        :code="part.code"
-        :mates="mates"
-        :hosts="hosts"
-        @select="(value) => emit('select', value)"
-      />
+      <p v-else-if="part.kind === '盲堵'" class="kind-note">
+        盲堵不按线径分型：按分组 + 系列匹配护套即可；需要跨系列/跨分组指定时，填下方「适配覆盖」。
+      </p>
+      <p v-else class="kind-note">
+        其它类别没有专属规格参数，按基本信息中的名称 / 系列 / 备注记录即可。
+      </p>
+
+      <template v-if="part.kind === '端子' || part.kind === '防水栓' || part.kind === '盲堵'">
+        <div class="section-title">适配覆盖</div>
+        <div class="form-grid">
+          <label class="field wide">
+            <span>适配件号</span>
+            <el-input
+              v-model="fits"
+              size="small"
+              placeholder="点名这些件号就一定算（跨系列也认），用、或空格分隔"
+            />
+          </label>
+        </div>
+      </template>
+
+      <template v-if="part.kind !== '其它'">
+        <div class="section-title">适配关系</div>
+        <PartRelations
+          :kind="part.kind"
+          :code="part.code"
+          :mates="mates"
+          :hosts="hosts"
+          @select="(value) => emit('select', value)"
+        />
+      </template>
     </div>
   </section>
 </template>
@@ -522,5 +556,12 @@ const fits = computed<string>({
 .guess-body {
   min-width: 0;
   word-break: break-word;
+}
+
+.kind-note {
+  margin: 0 0 8px;
+  font-size: var(--font-size-xs);
+  line-height: 1.6;
+  color: var(--hint-text, var(--muted));
 }
 </style>

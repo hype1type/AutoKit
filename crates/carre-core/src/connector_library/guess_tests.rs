@@ -118,8 +118,8 @@ fn guess_lines_takes_one_part_per_line() {
     assert!(!rows[2].is_known());
 }
 
-fn part(code: &str) -> ElectricPart {
-    ElectricPart::new(code, PartKind::Sheath)
+fn part(code: &str) -> ConnectorPart {
+    ConnectorPart::new(code, PartKind::Sheath)
 }
 
 /// 覆盖已有值：直读字段跟着件号重算。
@@ -128,31 +128,40 @@ fn apply_guess_overwrites_the_fields_the_code_owns() {
     let mut item = part("DJ7021-6.3-21");
     item.name = "随手写的".into();
     item.series = "4.8".into();
-    item.cavities = Some(6);
-    item.gender = "插头".into();
+    item.spec = PartSpec::Sheath(SheathSpec {
+        cavities: Some(6),
+        gender: "插头".into(),
+        sealing: "IP67".into(),
+    });
 
     let changed = apply_guess(&mut item, &guess_part("DJ7021-6.3-21"));
 
-    assert_eq!(item.kind, PartKind::Sheath);
+    assert_eq!(item.kind(), PartKind::Sheath);
     assert_eq!(item.name, "2 孔 6.3 扁平护套（插座）");
     assert_eq!(item.series, "6.3");
-    assert_eq!(item.cavities, Some(2));
-    assert_eq!(item.gender, "插座");
+    assert_eq!(item.cavities(), Some(2));
+    assert_eq!(item.gender(), "插座");
+    assert_eq!(item.sealing(), "IP67", "防护等级是人的判断，不碰");
     assert_eq!(changed, vec!["名称", "系列", "孔数", "公母"]);
 }
 
-/// 猜成端子：孔数被清空（端子上带孔数是脏数据），线径填上。
+/// 猜成端子：孔数 / 防护等级被清空（端子上不能留护套字段），线径填上。
 #[test]
 fn apply_guess_clears_cavities_when_the_code_is_a_terminal() {
     let mut item = part("DJ621-E6.3B");
-    item.cavities = Some(3);
+    item.spec = PartSpec::Sheath(SheathSpec {
+        cavities: Some(3),
+        gender: "插座".into(),
+        sealing: "IP67".into(),
+    });
 
     let changed = apply_guess(&mut item, &guess_part("DJ621-E6.3B"));
 
-    assert_eq!(item.kind, PartKind::Terminal);
-    assert_eq!(item.cavities, None);
-    assert_eq!(item.wire_lo, Some(100));
-    assert_eq!(item.wire_hi, Some(150));
+    assert_eq!(item.kind(), PartKind::Terminal);
+    assert_eq!(item.cavities(), None);
+    assert_eq!(item.sealing(), "");
+    assert_eq!(item.wire_lo(), Some(100));
+    assert_eq!(item.wire_hi(), Some(150));
     assert!(changed.contains(&"类别".to_string()));
     assert!(!changed.contains(&"孔数".to_string()));
 }
@@ -160,16 +169,31 @@ fn apply_guess_clears_cavities_when_the_code_is_a_terminal() {
 /// 人的判断（防护 / 适配覆盖 / 备注）一个字符都不碰。
 #[test]
 fn apply_guess_leaves_human_decisions_alone() {
-    let mut item = part("DJ7021-6.3-21");
-    item.sealing = "IP67".into();
-    item.fits = vec!["X-1".into()];
-    item.remark = "手写备注".into();
+    let mut housing = part("DJ7021-6.3-21");
+    housing.spec = PartSpec::Sheath(SheathSpec {
+        cavities: Some(1),
+        gender: String::new(),
+        sealing: "IP67".into(),
+    });
+    housing.remark = "手写备注".into();
 
-    apply_guess(&mut item, &guess_part("DJ7021-6.3-21"));
+    apply_guess(&mut housing, &guess_part("DJ7021-6.3-21"));
 
-    assert_eq!(item.sealing, "IP67");
-    assert_eq!(item.fits, vec!["X-1".to_string()]);
-    assert_eq!(item.remark, "手写备注");
+    assert_eq!(housing.sealing(), "IP67");
+    assert_eq!(housing.remark, "手写备注");
+
+    let mut terminal = ConnectorPart::new("DJ621-E6.3B", PartKind::Terminal);
+    terminal.spec = PartSpec::Terminal(TerminalSpec {
+        gender: String::new(),
+        wire_lo: Some(35),
+        wire_hi: Some(50),
+        rated_current_ma: Some(10_000),
+        fits: vec!["X-1".into()],
+    });
+    apply_guess(&mut terminal, &guess_part("DJ621-E6.3B"));
+    assert_eq!(terminal.fits(), &["X-1".to_string()][..]);
+    assert_eq!(terminal.rated_current_ma(), Some(10_000), "额定电流不在件号里，不能被解析冲掉");
+    assert_eq!(terminal.wire_lo(), Some(100), "线径跟着件号重算");
 }
 
 /// 认不出就不动：连「清空」都不做。
@@ -178,11 +202,17 @@ fn apply_guess_does_nothing_for_unknown_codes() {
     let mut item = part("ZD123");
     item.series = "6.3".into();
     item.name = "老名字".into();
+    item.spec = PartSpec::Sheath(SheathSpec {
+        cavities: Some(6),
+        gender: "插座".into(),
+        sealing: "IP67".into(),
+    });
 
     let changed = apply_guess(&mut item, &guess_part("ZD123"));
 
     assert!(changed.is_empty());
-    assert_eq!(item.kind, PartKind::Sheath);
+    assert_eq!(item.kind(), PartKind::Sheath);
     assert_eq!(item.series, "6.3");
     assert_eq!(item.name, "老名字");
+    assert_eq!(item.sealing(), "IP67");
 }

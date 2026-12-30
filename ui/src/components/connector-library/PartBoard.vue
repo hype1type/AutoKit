@@ -1,12 +1,12 @@
 <script setup lang="ts">
 /**
- * 电器库中间卡片墙（方案 B）。
+ * 接插件库中间卡片墙（方案 B）。
  *
  * 纯展示 + emit select：卡片上的图形只认 `kind` 和 `cavities`，规格摘要复用
- * `electricForm` 的 `partSummary`，前端不另算适配关系（那在后端算）。
+ * `connectorLibraryForm` 的 `partSummary`，前端不另算适配关系（那在后端算）。
  */
-import type { PartRow } from '../../api/electric'
-import { kindChipClass, partSummary } from '../../ui/electricForm'
+import type { PartRow } from '../../api/connectorLibrary'
+import { kindChipClass, partFootText, partSummary } from '../../ui/connectorLibraryForm'
 import PartGlyph from './PartGlyph.vue'
 
 defineProps<{
@@ -29,9 +29,7 @@ function specChips(part: PartRow): string[] {
 }
 
 function footText(part: PartRow): string {
-  if (part.kind === '护套') return part.sealing || `${part.cavities ?? '—'} 孔`
-  if (part.kind === '端子') return part.gender || '端子'
-  return part.sealing || part.gender || part.series || '—'
+  return partFootText(part)
 }
 </script>
 
@@ -72,7 +70,7 @@ function footText(part: PartRow): string {
       </article>
     </div>
     <div v-else class="empty">
-      <b>没有匹配的电器件</b>
+      <b>没有匹配的接插件物料</b>
       <span>{{ emptyText }}</span>
     </div>
   </section>

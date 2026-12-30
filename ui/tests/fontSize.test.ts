@@ -52,6 +52,15 @@ describe('字体大小纯函数', () => {
     expect(normalizeFontSettings({ default: 'x' }).default).toBe(FONT_SIZE_DEFAULT)
   })
 
+  it('旧工具 id 的字号设置自动迁移到接插件库，新键优先', () => {
+    expect(normalizeFontSettings({ default: 13, pages: { electric: 16 } }).pages).toEqual({
+      connector_library: 16
+    })
+    expect(
+      normalizeFontSettings({ default: 13, pages: { electric: 16, connector_library: 18 } }).pages
+    ).toEqual({ connector_library: 18 })
+  })
+
   it('页面 key：所有数据页共用 page 这一份配置，设置页不参与缩放', () => {
     expect(fontPageKeyOfTool('page:line-check')).toBe('page')
     expect(fontPageKeyOfTool('page:supplier')).toBe('page')

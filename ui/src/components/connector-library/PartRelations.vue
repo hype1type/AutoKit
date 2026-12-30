@@ -1,14 +1,14 @@
 <script setup lang="ts">
 /**
- * 电器件详情里的适配关系区。
+ * 接插件物料详情里的适配关系区。
  *
  * 护套看「能配哪些端子 / 防水栓 / 盲堵」（三个分页），其余类别看「能装进哪些护套」。
  * 关系列表只展示 + emit select，点一条就切到那一条（切换由视图做，先过未保存确认）。
  */
 import { computed, ref, watch } from 'vue'
 
-import type { PartRow } from '../../api/electric'
-import { partSummary } from '../../ui/electricForm'
+import type { PartRow } from '../../api/connectorLibrary'
+import { partSummary } from '../../ui/connectorLibraryForm'
 import PartGlyph from './PartGlyph.vue'
 
 const props = defineProps<{

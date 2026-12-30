@@ -90,7 +90,7 @@ fn android_allows_standard_part_and_electrical_edits() {
         "harness_save",
         "harness_project_create",
         "harness_save_device",
-        "electric_save",
+        "connector_library_save",
         "symbols_save",
         // 设置 / 数据根目录
         "save_ui",

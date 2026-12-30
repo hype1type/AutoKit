@@ -100,7 +100,7 @@ fn doctor_fails_then_reads_initialized_project() {
             ("list_logical_wires", &format!(r#"{{"projectId":"{}"}}"#, project.id)),
             ("get_power_summary", &format!(r#"{{"projectId":"{}"}}"#, project.id)),
             ("search_standard_parts", r#"{"query":"x"}"#),
-            ("search_electric_parts", r#"{"query":""}"#),
+            ("search_connector_parts", r#"{"query":""}"#),
             ("list_pages", "{}"),
             ("list_templates", "{}"),
         ];

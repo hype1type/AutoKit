@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use carre_core::electric::Electric;
+use carre_core::connector_library::ConnectorLibrary;
 use carre_core::harness::*;
 use serde_json::{json, Value};
 
@@ -660,12 +660,12 @@ pub(crate) fn checks_json(harness: &Harness, tables: &HarnessTables, devices: &[
         devices,
         &power.fuses,
     );
-    let electric = Electric::load_default();
+    let connector_library = ConnectorLibrary::load_default();
     let bom = bom_of_with_extras(
         &harness.connectors,
         &sets,
         &tables.wires,
-        &electric,
+        &connector_library,
         &harness.fixed_points,
         &harness.protections,
         &harness.attachments,
@@ -864,12 +864,12 @@ fn bom_json(bom: &Bom) -> Value {
 fn get_wire_bom(args: &Value) -> Result<Value, ServiceError> {
     let (_, harness) = project_and_harness(args)?;
     let tables = harness.load_tables();
-    let electric = Electric::load_default();
+    let connector_library = ConnectorLibrary::load_default();
     let bom = bom_of_with_extras(
         &harness.connectors,
         &tables.pins.values().cloned().collect::<Vec<_>>(),
         &tables.wires,
-        &electric,
+        &connector_library,
         &harness.fixed_points,
         &harness.protections,
         &harness.attachments,

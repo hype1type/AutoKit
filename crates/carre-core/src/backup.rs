@@ -447,6 +447,11 @@ pub fn restore_with(
 
 /// 旧版备份 `data/<相对路径>` 到新版三类目录的映射；已经是新布局的原样保留。
 fn map_backup_data_rel(rel: &str) -> PathBuf {
+    // 旧备份里的接插件库数据文件：无论旧布局摊在 data/ 顶层还是已进 library/，
+    // 都直接落到新文件名，避免还原后再留一份旧名文件。
+    if rel == "electric.json" || rel == "library/electric.json" {
+        return PathBuf::from("library").join("connector_library.json");
+    }
     let first = rel.split('/').next().unwrap_or(rel);
     let category = if matches!(first, "db" | "json" | "library") {
         return PathBuf::from(rel);
@@ -459,7 +464,7 @@ fn map_backup_data_rel(rel: &str) -> PathBuf {
         first,
         "standard_parts.json"
             | "page_groups.json"
-            | "electric.json"
+            | "connector_library.json"
             | "symbol_library.json"
             | "specs"
             | "part_specs.json"
@@ -893,4 +898,21 @@ mod tests {
         assert!(found, "当前数据库应挪进回收站保留");
         let _ = fs::remove_dir_all(&tmp);
     }
+
+    #[test]
+    fn old_electric_backup_maps_to_connector_library_file() {
+        assert_eq!(
+            map_backup_data_rel("electric.json"),
+            PathBuf::from("library/connector_library.json")
+        );
+        assert_eq!(
+            map_backup_data_rel("library/electric.json"),
+            PathBuf::from("library/connector_library.json")
+        );
+        assert_eq!(
+            map_backup_data_rel("library/connector_library.json"),
+            PathBuf::from("library/connector_library.json")
+        );
+    }
+
 }

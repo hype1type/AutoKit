@@ -662,7 +662,7 @@ jsdom 里的挂载耗时 43 s → 2.5 s（同一台机器同样的数据，约 1
 
 ### 20.6 自定义规则（排期在第二批）
 
-存全局 `carre/data/signal_rules.json`（与 `electric.json` 同级），
+存全局 `carre/data/signal_rules.json`（与 `connector_library.json` 同级），
 `matchSignal` 只要把自定义排在数组前面就自动压过内置，不需要优先级字段。
 代价只是候选列表变长，所以每条要能单独「停用」。
 
@@ -2405,22 +2405,22 @@ CN5/CN6/CN7 三台一根线都没有、并接点 J1 空着、`经过分支` 全�
 
 这是这批唯一的**数据模型决定**，值得写清：
 
-- `ElectricPart.rated_current_ma`（JSON `额定电流`，mA）：**端子件**的属性。
+- `ConnectorPart.rated_current_ma`（JSON `额定电流`，mA）：**端子件**的属性。
   同一个 6.3 插片，压 0.5 和压 0.75，额定值就不一样 —— 它属于件，不属于孔。
 - `PinRow.currentMa`（孔位表「额定电流」）：**这个孔要过多少**，设计输入。
 
 两者分开，`pin-terminal-amp` 才有一句说得清的判据。用户当时的判断是「端子额定电流目前没有数据」，
 所以这个字段做成可选、空着不判 —— 结构先就位，数据慢慢补。
 
-`ElectricView.vue` 端子行加了「额定电流」一格（以 A 显示、存 mA，非端子类别禁用并清空）。
-`electric.json` 顺手补了四条件子（`DJ621-A6.3` 0.5–1.0 / `DJ621-B6.3` 0.35–0.5 /
+`ConnectorLibraryView.vue` 端子行加了「额定电流」一格（以 A 显示、存 mA，非端子类别禁用并清空）。
+`connector_library.json` 顺手补了四条件子（`DJ621-A6.3` 0.5–1.0 / `DJ621-B6.3` 0.35–0.5 /
 `DJ621-1.5A` 0.35–0.75 / `DJ611-1.5A`）并给原有两条补了 15 A，
 否则 `h-0001` 里 1.5 系列、6.3 系列压 0.75 的孔会集体误报。
 
 ### 46.5 端子系列改成可搜索下拉
 
 原来 `端子系列` 是自由 `el-input`（placeholder `6.3`）。现在换成 `el-select`
-（`filterable` + `allow-create`），候选来自电器库里 `类别=端子` 的 `series` 去重 ——
+（`filterable` + `allow-create`），候选来自接插件库里 `类别=端子` 的 `series` 去重 ——
 写库外的系列仍然允许：新端子还没入库时也得能填。
 
 候选由 `HarnessView.vue` 在 `onMounted` 里读一次库传下来（和 `fuses` / `grounds` 同一个传法）；

@@ -31,7 +31,7 @@ import {
   type WireRow
 } from '../../api/harness'
 import { openBoardWindow } from '../../api/boardWindow'
-import { listElectric, type PartRow } from '../../api/electric'
+import { listConnectorParts, type PartRow } from '../../api/connectorLibrary'
 import { uiExtraGet, uiExtraSet } from '../../api/uiExtra'
 import { getHarnessBoardLayout, saveHarnessBoardLayout } from '../../api/schematic'
 import { useTreeDraft } from '../../composables/useTreeDraft'
@@ -595,7 +595,7 @@ async function loadData(): Promise<void> {
       loadHarness(props.harnessId),
       harnessTree(props.harnessId),
       harnessWires(props.harnessId),
-      listElectric('', '端子').catch(() => []),
+      listConnectorParts('', '端子').catch(() => []),
       harnessPower().catch(() => null),
       getHarnessBoardLayout(props.harnessId).catch(() => null)
     ])

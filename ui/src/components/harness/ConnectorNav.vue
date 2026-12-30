@@ -20,14 +20,14 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { Edit, Plus } from '@element-plus/icons-vue'
 
 import ListPane from '../common/ListPane.vue'
-import type { PartRow } from '../../api/electric'
+import type { PartRow } from '../../api/connectorLibrary'
 import type { ConnectorRow, PinRow, PinSetRow } from '../../api/harness'
 
 const props = defineProps<{
   connectors: ConnectorRow[]
   /** 当前选中的下标（-1 = 没选）。 */
   active: number
-  /** 电器库里的护套（选型号用）。 */
+  /** 接插件库里的护套（选型号用）。 */
   housings: PartRow[]
   /** 全部孔位表（`draft.pins`）：目录上用来看「这个头填了几孔」。 */
   pinSets?: PinSetRow[]
@@ -198,7 +198,7 @@ function add(): void {
           </el-select>
         </div>
         <p v-if="!housings.length" class="pick-hint">
-          电器库里还没有护套：可以先按孔数建占位接插件，之后在属性里绑定型号。
+          接插件库里还没有护套：可以先按孔数建占位接插件，之后在属性里绑定型号。
         </p>
         <p v-else-if="!modelPick" class="pick-hint">
           未绑定型号：孔位按填的孔数生成，之后可在属性里补护套型号。

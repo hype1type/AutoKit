@@ -14,7 +14,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { save as saveDialogFn } from '@tauri-apps/plugin-dialog'
 
-import { listElectric, type PartRow } from '../api/electric'
+import { listConnectorParts, type PartRow } from '../api/connectorLibrary'
 import {
   deleteHarness,
   harnessBom,
@@ -48,6 +48,7 @@ import HarnessTabs from '../components/harness/HarnessTabs.vue'
 import PinTable from '../components/harness/PinTable.vue'
 import PinTableView from '../components/harness/PinTableView.vue'
 import ProgressPanel from '../components/harness/ProgressPanel.vue'
+import { mcpEventMatchesHarness, mcpEventMatchesProject, useMcpRefresh } from '../composables/useMcpRefresh'
 import { useHarnessPickers } from '../composables/useHarnessPickers'
 import { useHarnessHistory } from '../composables/useHarnessHistory'
 import { usePowerOptions } from '../composables/usePowerOptions'
@@ -112,7 +113,7 @@ const power = usePowerOptions()
 const pickers = useHarnessPickers(() => reloadKey.value)
 
 
-/** 电器库里的护套（加接插件时选型号用）。 */
+/** 接插件库里的护套（加接插件时选型号用）。 */
 const housings = ref<PartRow[]>([])
 
 /** 接插件属性弹窗开在哪一条（-1 = 没开）。 */
@@ -626,7 +627,7 @@ function addConnector(model: string, cavities: number): void {
   }
   const part = model.trim() ? housings.value.find((item) => item.code === model) : null
   if (model.trim() && !part) {
-    toastError('电器库里没有这个护套：先录进去，或者暂不绑定型号', '加接插件')
+    toastError('接插件库里没有这个护套：先录进去，或者暂不绑定型号', '加接插件')
     return
   }
   const row: ConnectorRow = {
@@ -755,7 +756,7 @@ function editFromConnManage(index: number): void {
 /**
  * 重算物料清单。
  *
- * **必须显式重算**：物料是孔位表 + 导线 + 电器库的函数，后端不缓存，
+ * **必须显式重算**：物料是孔位表 + 导线 + 接插件库的函数，后端不缓存，
  * 界面也不该假装它会自己更新 —— 改了孔位不重算，看到的就是上一版。
  */
 async function loadBom(): Promise<void> {
@@ -830,23 +831,75 @@ async function savePins(): Promise<void> {
 
 const terminalSeries = ref<string[]>([])
 
-onMounted(async () => {
-  await loadList()
+async function loadConnectorLibraryRefs(): Promise<void> {
   try {
     // 只要护套：接插件 = 护套 + 里面的端子
-    housings.value = await listElectric(undefined, '护套')
+    housings.value = await listConnectorParts(undefined, '护套')
   } catch (err) {
-    toastError(err, '读电器库')
+    toastError(err, '读接插件库')
   }
   try {
     // 端子系列只作孔位表的候选；读不到就当空，那一格仍可手写
-    const parts = await listElectric(undefined, '端子')
+    const parts = await listConnectorParts(undefined, '端子')
     terminalSeries.value = [...new Set(parts.map((part) => part.series.trim()).filter((series) => series !== ''))].sort(
       (a, b) => a.localeCompare(b, 'zh')
     )
   } catch {
     terminalSeries.value = []
   }
+}
+
+/** MCP 写入后刷新当前页：有未保存草稿只更新清单 / 提示，不覆盖草稿。 */
+useMcpRefresh(async (event) => {
+  if (event.scope === 'connector_library') {
+    await loadConnectorLibraryRefs()
+    void pickers.reload()
+    if (draft.value && !docDirty.value && !pinDirty.value) await loadBom()
+    return
+  }
+  if (event.scope === 'power' && mcpEventMatchesProject(event, app.projectId)) {
+    await power.reload()
+    return
+  }
+  const scope = event.scope ?? ''
+  if ((scope !== 'harness' && scope !== 'device') || !mcpEventMatchesProject(event, app.projectId) || busy.value) return
+  if (scope === 'harness') await loadList()
+  const current = draft.value
+  if (!current) return
+  if (scope === 'harness' && event.harnessId && event.harnessId !== current.id) return
+  if (!mcpEventMatchesHarness(event, app.projectId, current.id)) return
+  if (docDirty.value || pinDirty.value) {
+    toastOk('MCP 已修改当前线束关联数据；当前有未保存改动，草稿已保留')
+    return
+  }
+  if (scope === 'harness' && event.action === 'undone' && !rows.value.some((row) => row.id === current.id)) {
+    draft.value = null
+    baseline.value = ''
+    pinSet.value = null
+    activeIndex.value = -1
+    closeOverlays()
+    wires.load([], [], null, [])
+    bom.value = null
+    history.clear()
+    reloadKey.value += 1
+    return
+  }
+  try {
+    const doc = await loadHarness(current.id)
+    draft.value = doc
+    baseline.value = JSON.stringify(doc)
+    activeIndex.value = doc.connectors.length ? Math.min(activeIndex.value, doc.connectors.length - 1) : -1
+    await Promise.all([loadPins(), loadWires(), loadBom(), loadTreeSummary(doc.id), history.load()])
+    void pickers.reload()
+    toastOk(scope === 'device' ? 'MCP 已修改器件，当前线束已刷新' : 'MCP 已修改线束，已刷新')
+  } catch (err) {
+    toastError(err, '刷新线束')
+  }
+})
+
+onMounted(async () => {
+  await loadList()
+  await loadConnectorLibraryRefs()
   const redirected = await applyNav()
   // 安装端（平板）默认没有常驻线束清单：有数据就直接打开第一条，避免落在空态还要先点开清单。
   if (tablet && !redirected && !draft.value && rows.value.length > 0) {

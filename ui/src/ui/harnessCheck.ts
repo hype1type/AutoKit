@@ -39,7 +39,7 @@ import type {
   TreeDoc,
   WireRow
 } from '../api/harness'
-import type { PartRow } from '../api/electric'
+import type { PartRow } from '../api/connectorLibrary'
 import { matchSignal, normSignal } from './signalRules'
 import { ampacityOf, ampacityText } from './wireAmpacity'
 import { FUSE_PREFIX, GND_PREFIX, externalEndpointLabel, isExternalEndpoint, isGroundEndpoint } from './harnessWire'
@@ -103,7 +103,7 @@ export interface CheckInput {
   splices?: SpliceRow[]
   tree?: TreeDoc | null
   /**
-   * 电器库里的端子件。压接范围（`wireLo/wireHi`）与额定电流都在件上，
+   * 接插件库里的端子件。压接范围（`wireLo/wireHi`）与额定电流都在件上，
    * 不在孔上 —— 孔只写系列（`6.3`）。没传 = 这条束没法判压接，不报。
    */
   terminals?: PartRow[]

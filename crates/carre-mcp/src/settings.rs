@@ -26,6 +26,15 @@ pub fn changes_path() -> PathBuf {
     settings_dir().join("changes.json")
 }
 
+/// 成功写入 / 撤销后落一份「变更通知」文件（内容为最近一次变更的摘要）。
+///
+/// 应用内 HTTP 服务与 Windows 独立 `autokit-mcp.exe` 都可能写数据，单靠进程内事件
+/// 覆盖不了独立进程；桌面 / 平板宿主统一轮询这个文件，看到内容变化就刷新缓存并
+/// 通知前端页面重读。文件很小，原子替换写入。
+pub fn notice_path() -> PathBuf {
+    settings_dir().join("last_change.json")
+}
+
 pub fn writes_enabled() -> bool {
     if !carre_core::license::status().ok {
         return false;

@@ -1,7 +1,7 @@
-//! 件号 → 电器件字段：**只填能确定的那几个，其余留空**。
+//! 件号 → 接插件物料字段：**只填能确定的那几个，其余留空**。
 //!
 //! 规则不在 `connector` 里再写一份 —— 直接吃 [`crate::connector::parse`] 的结果
-//! （`Segments` 已经按位切好、每段都带含义），这里只做「型号语义 → 电器库字段」
+//! （`Segments` 已经按位切好、每段都带含义），这里只做「型号语义 → 接插件库字段」
 //! 的翻译：`kind / series / cavities / gender / 线径`。
 //!
 //! ## 为什么只填这几个
@@ -26,7 +26,7 @@ use serde::Serialize;
 
 use crate::connector::{self, Parsed, Rule};
 
-use super::{ElectricPart, PartKind};
+use super::{ConnectorPart, PartKind, PartSpec, PlugSpec, SealSpec, SheathSpec, TerminalSpec};
 
 /// 一件「按件号猜出来的字段」。
 ///
@@ -197,7 +197,7 @@ fn fill_terminal(parsed: &Parsed, out: &mut Guess) {
     out.name = format!("{name}端子");
 }
 
-/// 把猜出来的字段写进一条电器件，返回**实际改动了哪几项**（中文名）。
+/// 把猜出来的字段写进一条接插件物料，返回**实际改动了哪几项**（中文名）。
 ///
 /// 两条规矩（与界面上「解析」按钮一致，因为两边走的是同一个函数）：
 ///
@@ -207,14 +207,22 @@ fn fill_terminal(parsed: &Parsed, out: &mut Guess) {
 ///    改完件号再解析却留着上一个件号的系列，看着有值、适配全错，还没人会去核。
 ///
 /// 认不出（`guess.kind` 为空）时**一个字都不改**，返回空表 —— 空白会提醒人补。
-pub fn apply_guess(part: &mut ElectricPart, guess: &Guess) -> Vec<String> {
+pub fn apply_guess(part: &mut ConnectorPart, guess: &Guess) -> Vec<String> {
     let mut changed: Vec<String> = Vec::new();
     let Some(kind) = guess.kind else {
         return changed;
     };
 
-    if part.kind != kind {
-        part.kind = kind;
+    let old_kind = part.kind();
+    let old_gender = part.gender().to_string();
+    let old_cavities = part.cavities();
+    let old_wire_lo = part.wire_lo();
+    let old_wire_hi = part.wire_hi();
+    let old_rated = part.rated_current_ma();
+    let old_sealing = part.sealing().to_string();
+    let old_fits = part.fits().to_vec();
+
+    if old_kind != kind {
         changed.push("类别".to_string());
     }
     if part.name != guess.name {
@@ -229,36 +237,58 @@ pub fn apply_guess(part: &mut ElectricPart, guess: &Guess) -> Vec<String> {
             changed.push("系列".to_string());
         }
     }
-    // 孔数只有护套有：猜成端子就清空（端子上带孔数是脏数据）
+
+    // 只保留目标类别适用的字段：人的判断（防护等级 / 适配覆盖 / 备注）不碰，
+    // 但类别切换后不再适用于新类别的旧字段必须丢掉，不能让它变成跨类别脏数据。
     let cavities = if kind == PartKind::Sheath {
         guess.cavities
     } else {
         None
     };
-    if part.cavities != cavities {
-        part.cavities = cavities;
-        if cavities.is_some() {
-            changed.push("孔数".to_string());
-        }
+    if old_cavities != cavities && cavities.is_some() {
+        changed.push("孔数".to_string());
     }
-    if part.gender != guess.gender {
-        part.gender = guess.gender.clone();
-        if !guess.gender.is_empty() {
-            changed.push("公母".to_string());
-        }
+    let gender = if matches!(kind, PartKind::Sheath | PartKind::Terminal) {
+        guess.gender.clone()
+    } else {
+        String::new()
+    };
+    if old_gender != gender && !gender.is_empty() {
+        changed.push("公母".to_string());
     }
-    if part.wire_lo != guess.wire_lo {
-        part.wire_lo = guess.wire_lo;
-        if guess.wire_lo.is_some() {
-            changed.push("线径下限".to_string());
-        }
+    let (wire_lo, wire_hi) = if matches!(kind, PartKind::Terminal | PartKind::Seal) {
+        (guess.wire_lo, guess.wire_hi)
+    } else {
+        (None, None)
+    };
+    if old_wire_lo != wire_lo && wire_lo.is_some() {
+        changed.push("线径下限".to_string());
     }
-    if part.wire_hi != guess.wire_hi {
-        part.wire_hi = guess.wire_hi;
-        if guess.wire_hi.is_some() {
-            changed.push("线径上限".to_string());
-        }
+    if old_wire_hi != wire_hi && wire_hi.is_some() {
+        changed.push("线径上限".to_string());
     }
+
+    part.spec = match kind {
+        PartKind::Sheath => PartSpec::Sheath(SheathSpec {
+            cavities,
+            gender,
+            sealing: old_sealing,
+        }),
+        PartKind::Terminal => PartSpec::Terminal(TerminalSpec {
+            gender,
+            wire_lo,
+            wire_hi,
+            rated_current_ma: old_rated,
+            fits: old_fits,
+        }),
+        PartKind::Seal => PartSpec::Seal(SealSpec {
+            wire_lo,
+            wire_hi,
+            fits: old_fits,
+        }),
+        PartKind::Plug => PartSpec::Plug(PlugSpec { fits: old_fits }),
+        PartKind::Other => PartSpec::Other,
+    };
     changed
 }
 

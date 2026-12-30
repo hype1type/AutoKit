@@ -29,7 +29,7 @@ pub mod connector;
 pub mod connector_code;
 pub mod constants;
 pub mod db;
-pub mod electric;
+pub mod connector_library;
 pub mod enhance;
 pub mod entry_history;
 pub mod export;

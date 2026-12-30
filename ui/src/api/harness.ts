@@ -56,7 +56,7 @@ export interface ConnectorRow {
   name: string
   deviceId: string
   role: string
-  /** 电器库里的件号 —— 不是自由文本，型号必须能追到库里那条。 */
+  /** 接插件库里的件号 —— 不是自由文本，型号必须能追到库里那条。 */
   model: string
   cavities: number
   mate: string
@@ -547,7 +547,7 @@ export const harnessCompare = (harnessId: string, leftStamp: string, rightStamp:
 export const restoreHarnessVersion = (harnessId: string, stamp: string) =>
   harnessCall<HarnessDoc>('harness_restore_version', { harnessId, stamp })
 
-/** 物料清单：从孔位 + 导线 + 电器库现算。 */
+/** 物料清单：从孔位 + 导线 + 接插件库现算。 */
 export const harnessBom = (harnessId: string) => harnessCall<BomRow>('harness_bom', { harnessId })
 
 /** 物料清单的 CSV 文本（**不由后端写盘**：写哪个目录是用户的决定）。 */
@@ -868,7 +868,7 @@ export interface ImpactDoc {
   lost: number
 }
 
-/** 查影响的目标：接插件 / 器件 / 线束 / 电器库件。 */
+/** 查影响的目标：接插件 / 器件 / 线束 / 接插件库条目。 */
 export type ImpactKind = 'connector' | 'device' | 'harness' | 'part'
 
 /**

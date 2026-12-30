@@ -10,7 +10,7 @@ import AppSelect from '../common/AppSelect.vue'
 import { computed, ref } from 'vue'
 
 import type { ConnectorRow, PinRow, PinSetRow, SpliceRow, WireRow } from '../../api/harness'
-import type { PartRow } from '../../api/electric'
+import type { PartRow } from '../../api/connectorLibrary'
 import { paletteFor } from '../../ui/harnessBoard/boardPalette'
 import { pinViewRows, type PinViewRow } from '../../ui/harnessBoard/pinTable'
 import { WIRE_COLOR_CODES, wireColorLabel } from '../../ui/harnessWire'
@@ -22,7 +22,7 @@ const props = defineProps<{
   connectors: ConnectorRow[]
   splices: SpliceRow[]
   pinSets: PinSetRow[]
-  /** 护套在电器库里的那一条：性别 / 孔数从这里来。 */
+  /** 护套在接插件库里的那一条：性别 / 孔数从这里来。 */
   housing?: PartRow | null
 }>()
 

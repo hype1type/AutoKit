@@ -686,38 +686,40 @@ fn restore_wires_goes_back_to_snapshot() {
 
 // ───────────────────────────── 物料 BOM ─────────────────────────────
 
-/// 一套够用的电器库：防水护套 + 覆盖 1.5 mm² 的端子 / 防水栓 + 盲堵。
+/// 一套够用的接插件库：防水护套 + 覆盖 1.5 mm² 的端子 / 防水栓 + 盲堵。
 ///
-/// BOM 要用的 `Electric` 是**传进去**的（不走 AppState），所以这里直接造一份，
-/// 不碰 `carre/data/electric.json` —— 用例不该改用户的库。
-fn test_library() -> Electric {
-    use carre_core::electric::{ElectricPart, PartKind};
+/// BOM 要用的 `ConnectorLibrary` 是**传进去**的（不走 AppState），所以这里直接造一份，
+/// 不碰 `carre/data/connector_library.json` —— 用例不该改用户的库。
+fn test_library() -> ConnectorLibrary {
+    use carre_core::connector_library::{
+        ConnectorPart, PartFields, PartKind,
+    };
 
-    let mut electric = Electric::empty();
+    let mut connector_library = ConnectorLibrary::empty();
 
-    let mut sheath = ElectricPart::new("DJ7021-6.3-21", PartKind::Sheath);
-    sheath.series = "6.3".to_string();
-    sheath.cavities = Some(2);
-    sheath.sealing = "IP67".to_string();
-    electric.upsert(sheath);
+    let make = |code: &str, kind: PartKind, cavities, wire_lo, wire_hi, sealing: &str| {
+        ConnectorPart::from_fields(PartFields {
+            code: code.to_string(),
+            name: String::new(),
+            kind,
+            group: "DG".to_string(),
+            series: "6.3".to_string(),
+            cavities,
+            gender: String::new(),
+            wire_lo,
+            wire_hi,
+            rated_current_ma: None,
+            sealing: sealing.to_string(),
+            fits: Vec::new(),
+            remark: String::new(),
+        })
+    };
+    connector_library.upsert(make("DJ7021-6.3-21", PartKind::Sheath, Some(2), None, None, "IP67"));
+    connector_library.upsert(make("DJ621-6.3B", PartKind::Terminal, None, Some(100), Some(150), ""));
+    connector_library.upsert(make("SEAL-L", PartKind::Seal, None, Some(100), Some(150), ""));
+    connector_library.upsert(make("PLUG-6.3", PartKind::Plug, None, None, None, ""));
 
-    let mut terminal = ElectricPart::new("DJ621-6.3B", PartKind::Terminal);
-    terminal.series = "6.3".to_string();
-    terminal.wire_lo = Some(100);
-    terminal.wire_hi = Some(150);
-    electric.upsert(terminal);
-
-    let mut seal = ElectricPart::new("SEAL-L", PartKind::Seal);
-    seal.series = "6.3".to_string();
-    seal.wire_lo = Some(100);
-    seal.wire_hi = Some(150);
-    electric.upsert(seal);
-
-    let mut plug = ElectricPart::new("PLUG-6.3", PartKind::Plug);
-    plug.series = "6.3".to_string();
-    electric.upsert(plug);
-
-    electric
+    connector_library
 }
 
 fn count_kind(rows: &[MaterialRow], kind: &str) -> u32 {
@@ -781,7 +783,7 @@ fn bom_reports_missing_pin_tables() {
     );
 }
 
-/// 型号不在电器库里：物料全算不出来，但要说清是哪一条、哪个件号。
+/// 型号不在接插件库里：物料全算不出来，但要说清是哪一条、哪个件号。
 #[test]
 fn bom_reports_unknown_model() {
     let _guard = root();
@@ -792,7 +794,7 @@ fn bom_reports_unknown_model() {
     let out = bom(PROJECT, &saved.id, &test_library()).expect("算 BOM");
     assert!(out.materials.is_empty());
     assert!(
-        out.gaps.iter().any(|gap| gap.contains("电器库里没有")),
+        out.gaps.iter().any(|gap| gap.contains("接插件库里没有")),
         "{:?}",
         out.gaps
     );

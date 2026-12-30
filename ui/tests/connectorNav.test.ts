@@ -13,7 +13,7 @@ import ElementPlus from 'element-plus'
 import ConnectorNav from '../src/components/harness/ConnectorNav.vue'
 import { useAppStore } from '../src/stores/app'
 import type { ConnectorRow } from '../src/api/harness'
-import type { PartRow } from '../src/api/electric'
+import type { PartRow } from '../src/api/connectorLibrary'
 
 vi.mock('../src/api/uiExtra', () => ({
   uiExtraGet: vi.fn(async () => null),
@@ -220,7 +220,7 @@ describe('加接插件', () => {
     expect(wrapper.find('.add-ops .el-button').attributes('disabled')).toBeDefined()
   })
 
-  it('电器库没有护套：仍可按孔数建占位接插件，并说清之后可绑定', async () => {
+  it('接插件库没有护套：仍可按孔数建占位接插件，并说清之后可绑定', async () => {
     const { wrapper } = mountNav([], 0, [])
     await wrapper.find('.add').trigger('click')
 

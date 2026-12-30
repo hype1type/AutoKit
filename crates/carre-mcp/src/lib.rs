@@ -13,6 +13,7 @@ pub mod harness_tools;
 pub mod http;
 pub mod library_tools;
 pub mod mcp_log;
+mod notify;
 pub mod page_tools;
 pub mod power_tools;
 pub mod protocol;

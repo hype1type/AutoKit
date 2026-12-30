@@ -18,13 +18,24 @@ import Sidebar from './components/Sidebar.vue'
 import SidebarHandle from './components/sidebar/SidebarHandle.vue'
 import TitleBar from './components/TitleBar.vue'
 import { useAppStore } from './stores/app'
+import { reloadConnectorCodes } from './composables/useConnectorCodes'
+import { reloadHarnessCodes } from './composables/useHarnessCodes'
+import { useMcpRefresh } from './composables/useMcpRefresh'
 import { useReadonlyGuard } from './composables/useReadonlyGuard'
+import { reloadTerminalBooks } from './composables/useTerminalBooks'
 import { useHotkeys } from './ui/hotkeys'
 import { isAndroidClient } from './ui/platform'
 import { findTool } from './views/registry'
 
 const app = useAppStore()
 useReadonlyGuard()
+
+// 代号册是三套模块级缓存（设置页 / 接插件弹窗 / 孔位表共用）：MCP 改了代号册后
+// 必须让缓存失效，否则下次打开弹窗仍读到旧册。
+useMcpRefresh((event) => {
+  if (event.scope !== 'codebook') return
+  void Promise.all([reloadConnectorCodes(), reloadHarnessCodes(), reloadTerminalBooks()])
+})
 const readOnlyText = computed(() =>
   app.license?.hint === '注册码跟这台机器对不上'
     ? '注册码跟这台机器对不上，当前为只读模式：可以查看、搜索和导出，不能编辑或保存。'

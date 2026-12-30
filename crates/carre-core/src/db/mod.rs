@@ -1,7 +1,7 @@
 //! AutoKit 本地 SQLite 数据库（`carre/data/db/autokit.db`）。
 //!
 //! 跨端约定：Windows 与 Android 共用同一份 schema 与 bundled SQLite。
-//! 数据库是线束项目、标准件库与电器件库的唯一权威来源；配置 / 页面 / 模板 /
+//! 数据库是线束项目、标准件库与接插件库的唯一权威来源；配置 / 页面 / 模板 /
 //! 历史快照等仍按原格式存文件。
 
 mod import;

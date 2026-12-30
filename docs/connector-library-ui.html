@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
-<title>电器库 · 目录 UI 优化</title>
+<title>接插件库 · 目录 UI 优化</title>
 <style>
   :root {
     --bg: #f5f6f8;
@@ -81,7 +81,7 @@
   .list::-webkit-scrollbar-thumb { background: #c8d3e3; border-radius: 3px; }
   .list::-webkit-scrollbar-track { background: transparent; }
 
-  /* ── 现状：照抄 ElectricView 现在的 CSS（含全局 .row 的 display:flex） ── */
+  /* ── 现状：照抄 ConnectorLibraryView 现在的 CSS（含全局 .row 的 display:flex） ── */
   .now .row {
     display: flex;            /* ← 全局工具类 .row 的这一行，就是问题本身 */
     align-items: center;
@@ -226,20 +226,20 @@
 <body>
 <div class="wrap">
 
-  <h1>电器库 · 目录（左侧清单）UI 优化</h1>
+  <h1>接插件库 · 目录（左侧清单）UI 优化</h1>
   <p class="lede">
     下面所有内容都用<b>库里真实的 9 条数据</b>渲染，宽度是真实的 380px，字号与令牌取自
     <code>ui/src/styles/base.css</code>。左边「现在」那一栏不是画的示意图，是把
-    <code>ElectricView.vue</code> 当前的 CSS 原样搬过来重排的结果，右边的数字是量出来的。
+    <code>ConnectorLibraryView.vue</code> 当前的 CSS 原样搬过来重排的结果，右边的数字是量出来的。
   </p>
 
   <h2><span class="n">1</span>根因：两行被并成了一行</h2>
   <p class="lede">
-    <code>ElectricView.vue</code> 的列表行写的是 <code>class="row"</code>，而 <code>base.css</code> 里
+    <code>ConnectorLibraryView.vue</code> 的列表行写的是 <code>class="row"</code>，而 <code>base.css</code> 里
     <code>.row</code> 是<b>全局</b>工具类，带 <code>display:flex</code>。组件自己的 <code>.row</code>
     没写 <code>display</code>，压不掉它 —— 于是本该上下两行（件号行 / 名称行）成了同一行里的两段，
     件号、类别章、名称、摘要四样抢 358px。<code>base.css</code> 里那句注释「两行会被并成一行（线束目录踩过）」
-    说的就是这件事，这次电器库又踩了一遍。
+    说的就是这件事，这次接插件库又踩了一遍。
   </p>
 
   <div class="cmp">
@@ -247,7 +247,7 @@
       <div class="cap"><span class="t">现在</span><span class="bad" id="now-stat">—</span></div>
       <div class="pane now">
         <div class="pane-head">
-          <span class="pane-title">电器件</span><span class="pane-count">9</span>
+          <span class="pane-title">接插件物料</span><span class="pane-count">9</span>
           <span class="fill"></span><span class="fold">«</span>
         </div>
         <div class="list" id="now-list"></div>
@@ -258,7 +258,7 @@
       <div class="cap"><span class="t">优化后</span><span class="good" id="after-stat">—</span></div>
       <div class="pane after">
         <div class="pane-head">
-          <span class="pane-title">电器件</span><span class="pane-count">9</span>
+          <span class="pane-title">接插件物料</span><span class="pane-count">9</span>
           <span class="fill"></span><span class="fold">«</span>
         </div>
         <div class="seg" id="seg"></div>
@@ -336,7 +336,7 @@
     <div class="body">
       <section class="pane list-pane after">
         <div class="pane-head">
-          <span class="pane-title">电器件</span><span class="pane-count">9</span>
+          <span class="pane-title">接插件物料</span><span class="pane-count">9</span>
           <span class="fill"></span><span class="fold">«</span>
         </div>
         <div class="seg" id="seg2"></div>
@@ -438,7 +438,7 @@
   </ul>
 
   <p class="note">
-    数据来源：<code>carre/data/electric.json</code> 的 9 条（护套 7 / 端子 2）。
+    数据来源：<code>carre/data/connector_library.json</code> 的 9 条（护套 7 / 端子 2）。
     「现在」栏的尺寸取自无头 Chrome 渲染真实组件的结果：<code>listW 378</code>、
     件号需 112 得 102、名称需 131 得 128、行高 33（两行并作一行）。
     字宽按 Consolas 12px / 雅黑 12px 与 11px 实测。
@@ -459,7 +459,7 @@ function wireText(lo, hi) {
   return '≤' + mm(hi) + ' mm²';
 }
 
-/** 摘要的段（与 ui/electricForm.ts 的 partSummary 同序）。 */
+/** 摘要的段（与 ui/connectorLibraryForm.ts 的 partSummary 同序）。 */
 function summaryBits(r) {
   const bits = [];
   if (r.kind === '护套' && r.cavities) bits.push(r.cavities + ' 孔');

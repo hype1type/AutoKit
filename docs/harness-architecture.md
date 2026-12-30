@@ -97,7 +97,7 @@
 
 反过来，一个接插件物理上装在**某一条**线束上（它的线是那条线束的线），不存在「不属于任何线束的接插件」。所以 `所属线束` 是必填。
 
-由此推出一个不太直觉的结论：**孔位定义也跟着线束走，不是全局的**。同一个 `DJ7021-6.3-21` 护套装在两条线束上，两条线束的孔位定义可以完全不同 —— 这正是现实情况。护套是采购件（在电器库里），孔位是设计结果（在线束里）。这两个东西经常被混为一谈。
+由此推出一个不太直觉的结论：**孔位定义也跟着线束走，不是全局的**。同一个 `DJ7021-6.3-21` 护套装在两条线束上，两条线束的孔位定义可以完全不同 —— 这正是现实情况。护套是采购件（在接插件库里），孔位是设计结果（在线束里）。这两个东西经常被混为一谈。
 
 ### 3.4 跨线束为什么只能靠配对
 
@@ -124,7 +124,7 @@ v1 **不强制**配对成对填：现实里经常只有一头有数据。但填�
 
 | 东西 | 由什么算 |
 |---|---|
-| 物料用量（护套 / 端子 / 防水栓 / 盲堵各几个） | 孔位表 + 导线表 + 电器库 |
+| 物料用量（护套 / 端子 / 防水栓 / 盲堵各几个） | 孔位表 + 导线表 + 接插件库 |
 | 完成度（还差什么） | 孔位 + 导线 |
 | 回路图网表 | 导线表 + 孔位表 |
 | 分支段容纳线数 | 导线经过的路径 |
@@ -290,7 +290,7 @@ carre/data/harness/p-0001/
 ```text
 孔位（状态 / 线径 / 是否屏蔽）
   + 导线（根数 / 线径）
-  + 电器库（系列 / 适配 / 孔数）
+  + 接插件库（系列 / 适配 / 孔数）
         ↓  bom.rs（纯函数）
    物料行（护套 / 端子 / 防水栓 / 盲堵）+ 缺项区
 ```
@@ -336,7 +336,7 @@ carre/data/harness/p-0001/
 |---|---|---|
 | 线束清单（侧栏） | 有哪几条线束，改这一条 | 单条 |
 | 反查（Index 页） | 这个件号 / 图号都用在哪 | 全线束 |
-| 跨库搜索（Ctrl+Shift+F） | 我记得有个 `DJ7021`，在哪 | 全线束 + 电器库 + 标准件 |
+| 跨库搜索（Ctrl+Shift+F） | 我记得有个 `DJ7021`，在哪 | 全线束 + 接插件库 + 标准件 |
 
 后两个是独立页面而不是线束详情里的分区，理由一样：**问题天生跨线束，放进单条的详情里就做不成。** 硬塞进去的结果是每次都要先选一条线束，而选哪条正是他不知道的。
 
@@ -488,7 +488,7 @@ scoped 的 `.row[data-v-x]` 只**加权自己声明过的属性**，没声明 `d
 | `harness/store.rs` | 230 | 按项目的目录读写：清单 / 器件 / 电源 / 建删线束 |
 | `harness/project.rs` | 422 | 项目清单、CRUD、旧布局迁移、派生（复制 + 换 id + 改配对前缀） |
 | `harness/wires.rs` | 259 | 导线分片读写 + 历史快照 |
-| `harness/bom.rs` | 395 | 物料推导（孔位 + 导线 + 电器库）+ CSV |
+| `harness/bom.rs` | 395 | 物料推导（孔位 + 导线 + 接插件库）+ CSV |
 | `harness/tree.rs` | 301 | 走向树校验 + 初版生成 |
 | `harness/mates.rs` | 546 | 跨线束索引、配对校验、全路径 |
 | `harness/sheets.rs` | 417 | 图页解析 / 继承 + 反向索引 |
@@ -497,7 +497,7 @@ scoped 的 `.row[data-v-x]` 只**加权自己声明过的属性**，没声明 `d
 | `harness/power.rs` | 515 | 保险丝 / 接地点 / 负载合计 |
 | `harness/schematic.rs` | 404 | 回路图网表 |
 | `harness/junction.rs` | 285 | 并接点 |
-| `electric.rs` + `electric/guess.rs` | — | 电器库、按件号解析 |
+| `connector_library.rs` + `connector_library/guess.rs` | — | 接插件库、按件号解析 |
 | `connector.rs` + `connector/housing.rs` | — | DJ 件号文法 |
 
 ### 13.2 命令层（`crates/carre-tauri/src/commands/`）
@@ -509,7 +509,7 @@ scoped 的 `.row[data-v-x]` 只**加权自己声明过的属性**，没声明 `d
 | `harness/wires.rs` | 导线读写、发号、快照 |
 | `harness/power.rs`、`harness/schematic.rs` | 电源、回路图 |
 | `harness/*_rows.rs` | 传输结构（snake_case ↔ camelCase），不含校验 |
-| `electric.rs` | 电器库命令 |
+| `connector_library.rs` | 接插件库命令 |
 
 ### 13.3 前端（`ui/src/`）
 
@@ -517,7 +517,7 @@ scoped 的 `.row[data-v-x]` 只**加权自己声明过的属性**，没声明 `d
 |---|---|
 | `views/HarnessView.vue` | 线束清单 + 详情六分区（草稿的唯一持有者） |
 | `views/IndexView.vue` | 反查页 |
-| `views/ElectricView.vue` | 电器库 |
+| `views/ConnectorLibraryView.vue` | 接插件库 |
 | `views/PowerView.vue`、`SchematicView.vue` | 电源接地、回路图 |
 | `components/harness/HarnessNav.vue` | 左侧线束目录（两行 + 胶囊） |
 | `components/harness/ConnectorNav.vue` | 孔位页的接插件竖排目录 |

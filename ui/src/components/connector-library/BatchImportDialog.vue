@@ -1,19 +1,19 @@
 <script setup lang="ts">
 /**
- * 批量导入电器件：粘一段件号清单，一行一条，先看解析结果再写库。
+ * 批量导入接插件物料：粘一段件号清单，一行一条，先看解析结果再写库。
  *
  * 为什么先预览再写：这一步是往用户的库里灌数据，写错了要一条条删回去。
  * 预览走的是**同一个函数、同一个 `dry_run` 开关**，所以「看到的」和「写进去的」
  * 不会是两套逻辑算出来的东西。
  *
- * 边界：解析规则和合并规则都在后端（`carre_core::electric::guess`），这里只负责
+ * 边界：解析规则和合并规则都在后端（`carre_core::connector_library::guess`），这里只负责
  * 排版和三个按钮。认不出的行照样列出来（红标 + 理由），不静默丢掉 —— 「粘了 40 行
  * 只成了 32 行」这时候最需要知道少的是哪 8 行。
  */
 import { computed, ref, watch } from 'vue'
 
-import { electricImport, type ImportResult } from '../../api/electric'
-import { DEFAULT_GROUP } from '../../ui/electricForm'
+import { connectorLibraryImport, type ImportResult } from '../../api/connectorLibrary'
+import { DEFAULT_GROUP } from '../../ui/connectorLibraryForm'
 import { toastError, toastOk } from '../../ui/feedback'
 
 const props = withDefaults(
@@ -83,7 +83,7 @@ async function preview(): Promise<void> {
   }
   busy.value = true
   try {
-    result.value = await electricImport(text.value, overwrite.value, true, group.value.trim())
+    result.value = await connectorLibraryImport(text.value, overwrite.value, true, group.value.trim())
     written.value = false
   } catch (err) {
     toastError(err, '预览导入')
@@ -102,7 +102,7 @@ async function commit(): Promise<void> {
   if (writable.value === 0) return
   busy.value = true
   try {
-    const done = await electricImport(text.value, overwrite.value, false, group.value.trim())
+    const done = await connectorLibraryImport(text.value, overwrite.value, false, group.value.trim())
     result.value = done
     written.value = true
     emit('imported')
@@ -114,11 +114,11 @@ async function commit(): Promise<void> {
   }
 }
 
-/** 状态标签的颜色：新增绿、覆盖黄、认不出红，其余灰。 */
+/** 状态标签的颜色：新增绿、覆盖黄、未识别 / 无效红，其余灰。 */
 function tagType(status: string): 'success' | 'warning' | 'danger' | 'info' {
   if (status === '新增') return 'success'
   if (status === '覆盖') return 'warning'
-  if (status === '未识别') return 'danger'
+  if (status === '未识别' || status === '无效') return 'danger'
   return 'info'
 }
 </script>
@@ -126,7 +126,7 @@ function tagType(status: string): 'success' | 'warning' | 'danger' | 'info' {
 <template>
   <el-dialog
     :model-value="props.modelValue"
-    title="批量导入电器件"
+    title="批量导入接插件物料"
     width="780px"
     append-to-body
     @update:model-value="(open: boolean) => emit('update:modelValue', open)"
@@ -135,7 +135,7 @@ function tagType(status: string): 'success' | 'warning' | 'danger' | 'info' {
       <div class="hint">
         一行一个件号（从 Excel 粘过来也行，只认第一列）。只解析 DJ 接插件：
         护套读得出孔数 / 系列 / 公母，端子读得出系列 / 公母 / 线径；
-        认不出的行会列出来但不入库 —— 这类件（扎带 / 熔断器盒 …）先手填。
+        认不出的行或缺少当前类别必填项的行（如护套没孔数、端子没线径下限）会列出来但不入库。
       </div>
 
       <div class="group-line">

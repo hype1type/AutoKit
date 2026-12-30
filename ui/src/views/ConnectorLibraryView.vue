@@ -1,17 +1,17 @@
 <script setup lang="ts">
 /**
- * 电器库：护套 / 端子 / 防水栓 / 盲堵。
+ * 接插件库：护套 / 端子 / 防水栓 / 盲堵。
  *
  * **和「标准件目录」是两个库，不是两套界面**：边界是「厂家件」vs「国标件」
  * （Q910、P101 那种编号体系在标准件库，DJ 接插件在这边）。混在一个库里会出现
  * 两边都建同一条，所以数据分开；界面只共用布局习惯，不共用组件 —— `CatalogList`
  * 的 props 带着「缺图 / 三个槽位 / 选型夹」这些标准件目录专有的东西，硬套过来
- * 会让电器库带上一堆不存在的概念。
+ * 会让接插件库带上一堆不存在的概念。
  *
  * 页面布局是方案 B：左边类别/系列导览，中间卡片墙，右边固定检查器。
  * 视图只持有状态与业务动作（`draft` 唯一一份）；三块都只画 + emit。
  *
- * 适配判据全在后端（`carre_core::electric`）：系列匹配、`适配`显式覆盖优先、
+ * 适配判据全在后端（`carre_core::connector_library`）：系列匹配、`适配`显式覆盖优先、
  * 最窄线径区间优先。这一页只把候选画出来 —— 前端抄一份就会和「以后批量导入
  * 走的那条路」算出不同结果。
  */
@@ -19,29 +19,38 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { Delete, Plus, Search, Upload } from '@element-plus/icons-vue'
 
 import {
-  electricCounts,
-  electricFillAll,
-  electricGroups,
-  electricGuessFill,
-  electricHosts,
-  electricMates,
-  electricSeries,
-  listElectric,
-  removeElectric,
-  saveElectric,
+  connectorLibraryCounts,
+  connectorLibraryFillAll,
+  connectorLibraryGroups,
+  connectorLibraryGuessFill,
+  connectorLibraryHosts,
+  connectorLibraryMates,
+  connectorLibrarySeries,
+  listConnectorParts,
+  removeConnectorPart,
+  saveConnectorPart,
   type PartKind,
   type PartRow
-} from '../api/electric'
+} from '../api/connectorLibrary'
 import { harnessImpact } from '../api/harness'
 import ListPane from '../components/common/ListPane.vue'
-import BatchImportDialog from '../components/electric/BatchImportDialog.vue'
-import PartBoard from '../components/electric/PartBoard.vue'
-import PartInspector from '../components/electric/PartInspector.vue'
-import PartList from '../components/electric/PartList.vue'
+import BatchImportDialog from '../components/connector-library/BatchImportDialog.vue'
+import PartBoard from '../components/connector-library/PartBoard.vue'
+import PartInspector from '../components/connector-library/PartInspector.vue'
+import PartList from '../components/connector-library/PartList.vue'
+import { useMcpRefresh } from '../composables/useMcpRefresh'
 import { useAppStore } from '../stores/app'
 import { alertText, confirmAction, toastError, toastOk } from '../ui/feedback'
 import { impactMessage, needsImpactConfirm } from '../ui/harnessImpact'
-import { DEFAULT_GROUP, emptyPart, parseFits, validatePart, PART_KINDS } from '../ui/electricForm'
+import {
+  DEFAULT_GROUP,
+  emptyPart,
+  hasFits,
+  normalizePartForKind,
+  parseFits,
+  validatePart,
+  PART_KINDS
+} from '../ui/connectorLibraryForm'
 
 /** 左栏类别筛子：`''` = 全部。 */
 const ALL = ''
@@ -87,7 +96,15 @@ const showImport = ref(false)
 
 const app = useAppStore()
 
-const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(baseline.value))
+const dirty = computed(() => {
+  // 适应配覆盖是独立文本输入（提交前才拆成数组），必须一起参与脏检查，
+  // 否则只改这一栏时「保存」按钮不会亮，改动会静默丢掉。
+  const current = {
+    ...draft.value,
+    fits: hasFits(draft.value.kind) ? parseFits(fitsText.value) : []
+  }
+  return JSON.stringify(current) !== JSON.stringify(baseline.value)
+})
 
 const canSave = computed(() => !busy.value && dirty.value)
 
@@ -97,7 +114,7 @@ const totalCount = computed(() =>
 )
 
 /**
- * 分组 / 系列筛选都是前端二次筛：`list_electric` 只有关键字 + 类别两个参数，
+ * 分组 / 系列筛选都是前端二次筛：`list_connector_library` 只有关键字 + 类别两个参数，
  * 分组和系列本来就已经在取回来的行里，再为它们多开后端路径不值当。
  * 两个条件同时生效（先分组后系列），并在标题里写明当前筛的是什么。
  */
@@ -110,7 +127,7 @@ const visibleRows = computed(() => {
 
 const boardTitle = computed(() => {
   const pieces: string[] = []
-  pieces.push(kindFilter.value || '全部电器件')
+  pieces.push(kindFilter.value || '全部接插件物料')
   if (groupFilter.value) pieces.push(`分组 ${groupFilter.value}`)
   if (seriesFilter.value) pieces.push(`系列 ${seriesFilter.value}`)
   return pieces.join(' · ')
@@ -129,13 +146,13 @@ const boardSubtitle = computed(() => {
 /**
  * 空列表那一句话要分三种情况。
  *
- * 「库里还没有电器件」在筛了「防水栓」而这一档是 0 的时候是错的 —— 库里有 9 条，
+ * 「库里还没有接插件物料」在筛了「防水栓」而这一档是 0 的时候是错的 —— 库里有 9 条，
  * 只是没有防水栓。照着那句话去点「新增」，人会以为库是空的。
  */
 const emptyText = computed(() =>
   keyword.value.trim() || kindFilter.value || groupFilter.value || seriesFilter.value
     ? '这一档没有件：换个分组、类别或系列，或清掉搜索词'
-    : '库里还没有电器件：点「新增」录一条，或直接把件号填进 carre/data/electric.json'
+    : '库里还没有接插件物料：点「新增」录一条，或直接把件号填进 carre/data/connector_library.json'
 )
 
 async function load(): Promise<void> {
@@ -143,10 +160,10 @@ async function load(): Promise<void> {
   try {
     // 列表与计数一起取：分开取会让两边的关键字差一拍，徽标和列表对不上
     const [list, counts, groups, series] = await Promise.all([
-      listElectric(text, kindFilter.value || undefined),
-      electricCounts(text),
-      electricGroups(),
-      electricSeries()
+      listConnectorParts(text, kindFilter.value || undefined),
+      connectorLibraryCounts(text),
+      connectorLibraryGroups(),
+      connectorLibrarySeries()
     ])
     rows.value = list
     kindCounts.value = Object.fromEntries(counts.map((item) => [item.kind, item.count]))
@@ -155,14 +172,63 @@ async function load(): Promise<void> {
     // 首次进来 / 删完当前这条后，把第一条顶上来，右侧检查器不至于空着
     if (!active.value && !isNew.value && list.length) apply(list[0])
   } catch (err) {
-    toastError(err, '读电器库')
+    toastError(err, '读接插件库')
   }
 }
+
+/**
+ * MCP 写入（含独立进程）后刷新列表。
+ *
+ * 有未保存草稿时只更新左侧列表 / 计数，不覆盖右侧正在编辑的内容；无草稿时把当前选中
+ * 条目的最新内容顶上来，适配关系一并重读。
+ */
+async function refreshAfterMcp(): Promise<void> {
+  if (busy.value) return
+  await load()
+  if (isNew.value || !active.value) return
+  const code = active.value
+  let row = rows.value.find((item) => item.code === code)
+  if (!row) {
+    try {
+      const hits = await listConnectorParts(code)
+      row = hits.find((item) => item.code === code)
+    } catch {
+      row = undefined
+    }
+  }
+  if (!row) {
+    if (!dirty.value) {
+      const fallback = rows.value[0]
+      if (fallback) {
+        apply(fallback)
+      } else {
+        active.value = ''
+        isNew.value = false
+        draft.value = emptyPart()
+        baseline.value = emptyPart()
+        fitsText.value = ''
+        mates.value = {}
+        hosts.value = []
+      }
+    }
+    return
+  }
+  if (dirty.value) {
+    toastOk('MCP 已修改接插件库；当前有未保存改动，草稿已保留')
+    return
+  }
+  apply(row)
+  toastOk('MCP 已修改接插件库，已刷新')
+}
+
+useMcpRefresh((event) => {
+  if (event.scope === 'connector_library') void refreshAfterMcp()
+})
 
 /** 点一条：有未保存的改动就先问。 */
 async function select(code: string): Promise<void> {
   if (code === active.value && !isNew.value) return
-  if (dirty.value && !isNew.value) {
+  if (dirty.value) {
     if (!(await confirmAction('当前这条有未保存的改动，换一条就丢了。继续吗？', { danger: true }))) {
       return
     }
@@ -171,10 +237,10 @@ async function select(code: string): Promise<void> {
   // 从适配关系点过来的候选可能被当前类别/系列筛掉了，按件号补取一次
   if (!found) {
     try {
-      const hits = await listElectric(code)
+      const hits = await listConnectorParts(code)
       found = hits.find((row) => row.code === code)
     } catch (err) {
-      toastError(err, '读电器件')
+      toastError(err, '读接插件物料')
       return
     }
   }
@@ -187,12 +253,20 @@ function apply(part: PartRow): void {
   isNew.value = false
   draft.value = { ...part, fits: [...part.fits] }
   baseline.value = JSON.parse(JSON.stringify(draft.value)) as PartRow
-  fitsText.value = part.fits.join('、')
+  fitsText.value = hasFits(part.kind) ? part.fits.join('、') : ''
+
   guessInfo.value = null
   void loadRelations()
 }
 
-function startNew(): void {
+async function startNew(): Promise<void> {
+  if (dirty.value) {
+    if (
+      !(await confirmAction('当前这条有未保存的改动，新增一条就丢了。继续吗？', { danger: true }))
+    ) {
+      return
+    }
+  }
   active.value = ''
   isNew.value = true
   // 正在筛某个分组就按那个分组新建（少点一下）；否则默认 DG（当前唯一的体系）
@@ -224,7 +298,7 @@ async function parseCode(): Promise<void> {
   try {
     // 合并规则在后端（`apply_guess`）：批量导入走的是同一个函数，
     // 否则「界面上填的」和「批量灌进去的」迟早算出不同结果
-    const result = await electricGuessFill(draft.value, code)
+    const result = await connectorLibraryGuessFill(draft.value, code)
     if (!result.guess.kind) {
       guessInfo.value = {
         ok: false,
@@ -233,7 +307,8 @@ async function parseCode(): Promise<void> {
       }
       return
     }
-    draft.value = result.part
+    draft.value = normalizePartForKind(result.part)
+    fitsText.value = hasFits(draft.value.kind) ? draft.value.fits.join('、') : ''
     guessInfo.value = {
       ok: true,
       title: result.guess.title || result.part.name,
@@ -252,18 +327,22 @@ async function parseCode(): Promise<void> {
  */
 async function fillAll(): Promise<void> {
   const ok = await confirmAction(
-    '全库按件号重算：类别、名称、系列、孔数、公母、线径会被件号覆盖（防护、适配覆盖、备注不动）。认不出的条目原样保留。继续吗？',
+    '全库按件号重算：类别、名称、系列、孔数、公母、线径会被件号覆盖（防护、适配覆盖、备注不动）。认不出的条目原样保留，缺当前类别必填项的条目不写入。继续吗？',
     { confirmText: '补齐' }
   )
   if (!ok) return
   try {
-    const result = await electricFillAll()
+    const result = await connectorLibraryFillAll()
     await load()
     const missed = result.rows.filter((row) => row.status === '未识别').map((row) => row.code)
+    const invalid = result.rows
+      .filter((row) => row.status === '无效')
+      .map((row) => `${row.code}（${row.note}）`)
     toastOk(`已补齐 ${result.updated} 条，跳过 ${result.skipped} 条`)
-    if (missed.length) {
-      await alertText(`这些条目认不出件号，没有动：${missed.join('、')}`, '批量补齐')
-    }
+    const lines: string[] = []
+    if (missed.length) lines.push(`这些条目认不出件号，没有动：${missed.join('、')}`)
+    if (invalid.length) lines.push(`这些条目缺当前类别必填项，没有写入：\n${invalid.join('\n')}`)
+    if (lines.length) await alertText(lines.join('\n\n'), '批量补齐')
   } catch (err) {
     toastError(err, '批量补齐')
   }
@@ -281,35 +360,35 @@ function pickKind(): PartKind {
 
 async function save(): Promise<void> {
   if (busy.value) return
-  const part: PartRow = {
+  const part: PartRow = normalizePartForKind({
     ...draft.value,
     code: draft.value.code.trim(),
     group: draft.value.group.trim(),
-    fits: parseFits(fitsText.value)
-  }
+    fits: hasFits(draft.value.kind) ? parseFits(fitsText.value) : []
+  })
   const problem = validatePart(part)
   if (problem) {
-    toastError(problem, '保存电器件')
+    toastError(problem, '保存接插件物料')
     return
   }
   busy.value = true
   try {
-    const saved = await saveElectric(part)
+    const saved = await saveConnectorPart(part)
     await load()
     apply(saved)
     toastOk(`已保存 ${saved.code}`)
   } catch (err) {
-    toastError(err, '保存电器件')
+    toastError(err, '保存接插件物料')
   } finally {
     busy.value = false
   }
 }
 
 /**
- * 删一条电器件。
+ * 删一条接插件物料。
  *
  * 先查型号被哪些接插件引用了：物料清单按型号反查护套，件删了那边就少算一组，
- * 而且报的是一句「电器库里没有 X」—— 只有在这一个地方才说得清是谁在用。
+ * 而且报的是一句「接插件库里没有 X」—— 只有在这一个地方才说得清是谁在用。
  */
 async function remove(): Promise<void> {
   if (!active.value) return
@@ -317,8 +396,8 @@ async function remove(): Promise<void> {
   const impact = await harnessImpact('part', code).catch(() => null)
   const warned = needsImpactConfirm(impact)
   const message = warned
-    ? `${impactMessage(impact!, '删除电器件')}\n\n已经引用它的孔位不会跟着改。`
-    : `删除电器件「${code}」？已经引用它的孔位不会跟着改。`
+    ? `${impactMessage(impact!, '删除接插件物料')}\n\n已经引用它的孔位不会跟着改。`
+    : `删除接插件物料「${code}」？已经引用它的孔位不会跟着改。`
   if (
     !(await confirmAction(message, {
       danger: true,
@@ -329,7 +408,7 @@ async function remove(): Promise<void> {
     return
   }
   try {
-    await removeElectric(code)
+    await removeConnectorPart(code)
     active.value = ''
     isNew.value = false
     draft.value = emptyPart()
@@ -341,7 +420,7 @@ async function remove(): Promise<void> {
     await load()
     toastOk('已删除')
   } catch (err) {
-    toastError(err, '删除电器件')
+    toastError(err, '删除接插件物料')
   }
 }
 
@@ -359,10 +438,10 @@ async function loadRelations(): Promise<void> {
   try {
     if (draft.value.kind === '护套') {
       const want: PartRow['kind'][] = ['端子', '防水栓', '盲堵']
-      const entries = await Promise.all(want.map((kind) => electricMates(code, kind)))
+      const entries = await Promise.all(want.map((kind) => connectorLibraryMates(code, kind)))
       mates.value = Object.fromEntries(want.map((kind, at) => [kind, entries[at]]))
-    } else {
-      hosts.value = await electricHosts(code)
+    } else if (draft.value.kind === '端子' || draft.value.kind === '防水栓' || draft.value.kind === '盲堵') {
+      hosts.value = await connectorLibraryHosts(code)
     }
   } catch (err) {
     toastError(err, '读适配关系')
@@ -378,16 +457,10 @@ function onCodeChange(): void {
   }
 }
 
-/** 改类别时顺手清掉不适用的字段，免得留下「端子上有个孔数」。 */
+/** 改类别时清掉不适用字段（规则集中在 connectorLibraryForm 的 normalizePartForKind）。 */
 function onKindChange(): void {
-  const kind = draft.value.kind
-  draft.value.cavities = kind === '护套' ? (draft.value.cavities ?? 1) : null
-  if (kind !== '端子' && kind !== '防水栓') {
-    draft.value.wireLo = null
-    draft.value.wireHi = null
-  }
-  // 额定电流只有端子有
-  if (kind !== '端子') draft.value.currentMa = null
+  draft.value = normalizePartForKind(draft.value)
+  if (!hasFits(draft.value.kind)) fitsText.value = ''
   void loadRelations()
 }
 
@@ -433,7 +506,7 @@ function pickSeriesFilter(series: string): void {
  * 跳过来没选中等于没跳 —— 人点的是 `DJ7021`，落到列表第一条会以为搜错了。
  */
 async function applyNav(): Promise<void> {
-  const intent = app.consumeNav('electric')
+  const intent = app.consumeNav('connector_library')
   if (intent?.code) await select(intent.code)
 }
 
@@ -446,7 +519,7 @@ onMounted(async () => {
 watch(
   () => app.pendingNav,
   (intent) => {
-    if (intent?.tool === 'electric') void applyNav()
+    if (intent?.tool === 'connector_library') void applyNav()
   }
 )
 </script>
@@ -473,7 +546,7 @@ watch(
     </div>
 
     <div class="body">
-      <ListPane tool-id="electric" title="电器库" :count="visibleRows.length">
+      <ListPane tool-id="connector_library" title="接插件库" :count="visibleRows.length">
         <PartList
           :rows="rows"
           :kind-filter="kindFilter"

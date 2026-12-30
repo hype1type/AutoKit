@@ -1,4 +1,4 @@
-//! 受控写入第三批：器件 / 电源分配与接地 / 代号册 / 符号库 / 电器库。
+//! 受控写入第三批：器件 / 电源分配与接地 / 代号册 / 符号库 / 接插件库。
 //!
 //! 这些对象不是按线束整束存盘，而是项目级或应用级数据，所以撤销不能复用
 //! `Harness::restore_harness_version`：每条变更在 `changes.json` 里保存目标对象的
@@ -6,7 +6,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use carre_core::electric::{Electric, ElectricPart, PartKind};
+use carre_core::connector_library::{
+    validate_part, ConnectorLibrary, ConnectorPart, PartFields, PartKind,
+};
 use carre_core::harness::{
     self, Device, DeviceFunctional, DistributionBox, Fuse, GroundPoint, PowerSet,
 };
@@ -33,8 +35,8 @@ pub(crate) enum DataOp {
     SetCurrentCodeBook { kind: String, id: String },
     SaveSymbol { record: SymbolRecord, create: bool },
     DeleteSymbol { id: String },
-    SaveElectricPart { part: ElectricPart, create: bool },
-    DeleteElectricPart { code: String },
+    SaveConnectorPart { part: ConnectorPart, create: bool },
+    DeleteConnectorPart { code: String },
 }
 
 const TOOLS: &[&str] = &[
@@ -52,8 +54,12 @@ const TOOLS: &[&str] = &[
     "plan_set_current_code_book",
     "plan_save_symbol",
     "plan_delete_symbol",
-    "plan_save_electric_part",
-    "plan_delete_electric_part",
+    "plan_save_housing",
+    "plan_save_terminal",
+    "plan_save_seal",
+    "plan_save_plug",
+    "plan_save_other_connector_part",
+    "plan_delete_connector_part",
 ];
 
 pub(crate) fn is_tool(name: &str) -> bool {
@@ -80,8 +86,14 @@ pub(crate) fn plan(
         "plan_set_current_code_book" => plan_set_current_code_book(args, state),
         "plan_save_symbol" => plan_save_symbol(args, state),
         "plan_delete_symbol" => plan_delete_symbol(args, state),
-        "plan_save_electric_part" => plan_save_electric_part(args, state),
-        "plan_delete_electric_part" => plan_delete_electric_part(args, state),
+        "plan_save_housing" => plan_save_connector_part_kind(args, state, PartKind::Sheath, "plan_save_housing"),
+        "plan_save_terminal" => plan_save_connector_part_kind(args, state, PartKind::Terminal, "plan_save_terminal"),
+        "plan_save_seal" => plan_save_connector_part_kind(args, state, PartKind::Seal, "plan_save_seal"),
+        "plan_save_plug" => plan_save_connector_part_kind(args, state, PartKind::Plug, "plan_save_plug"),
+        "plan_save_other_connector_part" => {
+            plan_save_connector_part_kind(args, state, PartKind::Other, "plan_save_other_connector_part")
+        }
+        "plan_delete_connector_part" => plan_delete_connector_part(args, state),
         other => Err(ServiceError::new(
             "TOOL_NOT_FOUND",
             format!("未知工具：{other}"),
@@ -1936,127 +1948,181 @@ fn plan_delete_symbol(args: &Value, state: &mut WriteState) -> Result<Value, Ser
     ))
 }
 
-// ───────────────────────────── 电器库 ─────────────────────────────
+// ───────────────────────────── 接插件库 ─────────────────────────────
 
-fn electric_fp(value: Option<&Value>) -> String {
+fn connector_library_fp(value: Option<&Value>) -> String {
     json_hash(value.unwrap_or(&Value::Null))
 }
 
-fn plan_save_electric_part(args: &Value, state: &mut WriteState) -> Result<Value, ServiceError> {
+/// 每种接插件物料允许通过 MCP 写入的字段（公共字段 + 该类别专属字段）。
+///
+/// 传入不属于该类别的字段（例如给护套写 wireMin、给防水栓写 cavities）直接报错，
+/// 不静默忽略 —— 否则 AI 会以为写进去了，实际库里没有。
+fn connector_part_allowed_keys(kind: PartKind) -> &'static [&'static str] {
+    match kind {
+        PartKind::Sheath => &[
+            "code", "group", "name", "series", "cavities", "gender", "sealing", "remark", "note",
+        ],
+        PartKind::Terminal => &[
+            "code",
+            "group",
+            "name",
+            "series",
+            "gender",
+            "wireMin",
+            "wireMax",
+            "ratedCurrentMa",
+            "fits",
+            "remark",
+            "note",
+        ],
+        PartKind::Seal => &[
+            "code", "group", "name", "series", "wireMin", "wireMax", "fits", "remark", "note",
+        ],
+        PartKind::Plug => &["code", "group", "name", "series", "fits", "remark", "note"],
+        PartKind::Other => &["code", "group", "name", "series", "remark", "note"],
+    }
+}
+
+fn reject_unsupported_part_fields(args: &Value, kind: PartKind) -> Result<(), ServiceError> {
+    let Some(object) = args.as_object() else {
+        return Ok(());
+    };
+    let allowed = connector_part_allowed_keys(kind);
+    for key in object.keys() {
+        if !allowed.contains(&key.as_str()) {
+            return Err(ServiceError::validation(format!(
+                "{}不使用字段 {key}；{}可用字段：{}",
+                kind.as_str(),
+                kind.as_str(),
+                allowed.join(" / ")
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn plan_save_connector_part_kind(
+    args: &Value,
+    state: &mut WriteState,
+    kind: PartKind,
+    tool_name: &str,
+) -> Result<Value, ServiceError> {
+    reject_unsupported_part_fields(args, kind)?;
     let code = require(args, "code")?;
-    let library = Electric::load_default();
+    let library = ConnectorLibrary::load_default();
     let existing = library.get(&code).cloned();
+    if let Some(current) = existing.as_ref() {
+        if current.kind() != kind {
+            return Err(ServiceError::validation(format!(
+                "件号 {} 在库里是{}，不能用「{}」工具修改；请改用对应的{}工具，或先删除再新建",
+                current.code,
+                current.kind().as_str(),
+                tool_name,
+                current.kind().as_str()
+            )));
+        }
+    }
     let create = existing.is_none();
-    let mut part = existing.clone().unwrap_or_else(|| ElectricPart::new(code.clone(), PartKind::Other));
-    let mut changed = Vec::new();
+    let mut fields = existing
+        .as_ref()
+        .map(|part| part.to_fields())
+        .unwrap_or_else(|| PartFields {
+            kind,
+            ..PartFields::default()
+        });
+    fields.kind = kind;
     if create {
-        let kind_input = require(args, "kind")?;
-        let group_input = require(args, "group")?;
-        part.kind = match kind_input.as_str() {
-            "护套" => PartKind::Sheath,
-            "端子" => PartKind::Terminal,
-            "防水栓" => PartKind::Seal,
-            "盲堵" => PartKind::Plug,
-            "其它" => PartKind::Other,
-            other => {
-                return Err(ServiceError::invalid(format!(
-                    "kind 只能是 护套 / 端子 / 防水栓 / 盲堵 / 其它，收到 {other}"
-                )))
+        fields.code = code.clone();
+    }
+    let mut changed: Vec<&'static str> = Vec::new();
+
+    // 公共字段
+    if let Some(value) = opt_string(args, "group")? {
+        fields.group = value.unwrap_or_default();
+        changed.push("group");
+    }
+    if let Some(value) = opt_string(args, "name")? {
+        fields.name = value.unwrap_or_default();
+        changed.push("name");
+    }
+    if let Some(value) = opt_string(args, "series")? {
+        fields.series = value.unwrap_or_default();
+        changed.push("series");
+    }
+    if let Some(value) = opt_string(args, "remark")? {
+        fields.remark = value.unwrap_or_default();
+        changed.push("remark");
+    }
+
+    // 类别专属字段
+    match kind {
+        PartKind::Sheath => {
+            if let Some(value) = opt_u32(args, "cavities")? {
+                fields.cavities = value;
+                changed.push("cavities");
             }
-        };
-        part.group = group_input;
-        part.name = arg_string(args, "name")?;
-        part.series = arg_string(args, "series")?;
-        part.cavities = opt_u32(args, "cavities")?.flatten();
-        part.gender = arg_string(args, "gender")?;
-        part.wire_lo = opt_u32(args, "wireMin")?.flatten();
-        part.wire_hi = opt_u32(args, "wireMax")?.flatten();
-        part.rated_current_ma = opt_u32(args, "ratedCurrentMa")?.flatten();
-        part.sealing = arg_string(args, "sealing")?;
-        part.fits = parse_string_list(args, "fits")?.unwrap_or_default();
-        part.remark = arg_string(args, "remark")?;
-        changed.extend(["code", "kind", "group", "name", "series", "cavities", "gender", "wireMin", "wireMax", "ratedCurrentMa", "sealing", "fits", "remark"]);
-    } else {
-        if let Some(kind_input) = present_string(args, "kind")? {
-            part.kind = match kind_input.as_str() {
-                "护套" => PartKind::Sheath,
-                "端子" => PartKind::Terminal,
-                "防水栓" => PartKind::Seal,
-                "盲堵" => PartKind::Plug,
-                "其它" => PartKind::Other,
-                other => {
-                    return Err(ServiceError::invalid(format!(
-                        "kind 只能是 护套 / 端子 / 防水栓 / 盲堵 / 其它，收到 {other}"
-                    )))
-                }
-            };
-            changed.push("kind");
-        }
-        for key in ["name", "group", "series", "gender", "sealing", "remark"] {
-            if let Some(value) = opt_string(args, key)? {
-                let text = value.unwrap_or_default();
-                match key {
-                    "name" => part.name = text,
-                    "group" => part.group = text,
-                    "series" => part.series = text,
-                    "gender" => part.gender = text,
-                    "sealing" => part.sealing = text,
-                    "remark" => part.remark = text,
-                    _ => {}
-                }
-                changed.push(key);
+            if let Some(value) = opt_string(args, "gender")? {
+                fields.gender = value.unwrap_or_default();
+                changed.push("gender");
+            }
+            if let Some(value) = opt_string(args, "sealing")? {
+                fields.sealing = value.unwrap_or_default();
+                changed.push("sealing");
             }
         }
-        if let Some(value) = opt_u32(args, "cavities")? {
-            part.cavities = value;
-            changed.push("cavities");
+        PartKind::Terminal => {
+            if let Some(value) = opt_string(args, "gender")? {
+                fields.gender = value.unwrap_or_default();
+                changed.push("gender");
+            }
+            if let Some(value) = opt_u32(args, "wireMin")? {
+                fields.wire_lo = value;
+                changed.push("wireMin");
+            }
+            if let Some(value) = opt_u32(args, "wireMax")? {
+                fields.wire_hi = value;
+                changed.push("wireMax");
+            }
+            if let Some(value) = opt_u32(args, "ratedCurrentMa")? {
+                fields.rated_current_ma = value;
+                changed.push("ratedCurrentMa");
+            }
+            if let Some(fits) = parse_string_list(args, "fits")? {
+                fields.fits = fits;
+                changed.push("fits");
+            }
         }
-        if let Some(value) = opt_u32(args, "wireMin")? {
-            part.wire_lo = value;
-            changed.push("wireMin");
+        PartKind::Seal => {
+            if let Some(value) = opt_u32(args, "wireMin")? {
+                fields.wire_lo = value;
+                changed.push("wireMin");
+            }
+            if let Some(value) = opt_u32(args, "wireMax")? {
+                fields.wire_hi = value;
+                changed.push("wireMax");
+            }
+            if let Some(fits) = parse_string_list(args, "fits")? {
+                fields.fits = fits;
+                changed.push("fits");
+            }
         }
-        if let Some(value) = opt_u32(args, "wireMax")? {
-            part.wire_hi = value;
-            changed.push("wireMax");
+        PartKind::Plug => {
+            if let Some(fits) = parse_string_list(args, "fits")? {
+                fields.fits = fits;
+                changed.push("fits");
+            }
         }
-        if let Some(value) = opt_u32(args, "ratedCurrentMa")? {
-            part.rated_current_ma = value;
-            changed.push("ratedCurrentMa");
-        }
-        if let Some(fits) = parse_string_list(args, "fits")? {
-            part.fits = fits;
-            changed.push("fits");
-        }
+        PartKind::Other => {}
     }
-    part.code = part.code.trim().to_string();
-    part.name = part.name.trim().to_string();
-    part.group = part.group.trim().to_string();
-    part.series = part.series.trim().to_string();
-    part.gender = part.gender.trim().to_string();
-    part.sealing = part.sealing.trim().to_string();
-    part.remark = part.remark.trim().to_string();
-    if part.code.is_empty() {
-        return Err(ServiceError::validation("件号不能为空"));
-    }
-    if part.group.is_empty() {
-        return Err(ServiceError::validation(
-            "分组不能为空：用来区分 DG / 安普等接插件体系",
-        ));
-    }
-    if part.kind == PartKind::Sheath && part.cavities.unwrap_or(0) == 0 {
-        return Err(ServiceError::validation(
-            "护套必须填孔数（孔位定义按它生成，不能空）",
-        ));
-    }
-    if let (Some(lo), Some(hi)) = (part.wire_lo, part.wire_hi) {
-        if lo > hi {
-            return Err(ServiceError::validation("线径下限不能大于上限"));
-        }
-    }
+
+    let part = ConnectorPart::from_fields(fields);
+    validate_part(&part).map_err(ServiceError::validation)?;
     if !create && changed.is_empty() {
-        return Err(ServiceError::invalid(
-            "至少要传 name / kind / group / series / cavities / gender / wireMin / wireMax / ratedCurrentMa / sealing / fits / remark 之一",
-        ));
+        return Err(ServiceError::invalid(format!(
+            "至少要传 {} 允许的字段之一",
+            kind.as_str()
+        )));
     }
     if existing.as_ref() == Some(&part) {
         return Err(ServiceError::invalid("没有产生任何实际修改"));
@@ -2064,34 +2130,40 @@ fn plan_save_electric_part(args: &Value, state: &mut WriteState) -> Result<Value
     let before_val = existing.as_ref().map(to_value).unwrap_or(Value::Null);
     let after_val = to_value(&part);
     let summary = if create {
-        format!("新增电器件 {}「{}」", part.code, part.name)
+        format!("新增{} {}「{}」", kind.as_str(), part.code, part.name)
     } else {
-        format!("修改电器件 {}「{}」的 {}", part.code, part.name, changed.join(" / "))
+        format!(
+            "修改{} {}「{}」的 {}",
+            kind.as_str(),
+            part.code,
+            part.name,
+            changed.join(" / ")
+        )
     };
     let prepared = prepared(
-        electric_fp(existing.as_ref().map(to_value).as_ref()),
-        electric_fp(Some(&after_val)),
+        connector_library_fp(existing.as_ref().map(to_value).as_ref()),
+        connector_library_fp(Some(&after_val)),
         summary,
-        json!({ "scope": "electric", "code": part.code, "before": before_val, "after": after_val, "changedFields": changed }),
+        json!({ "scope": "connector_library", "kind": kind.as_str(), "code": part.code, "before": before_val, "after": after_val, "changedFields": changed }),
         json!({ "part": after_val }),
         Vec::new(),
     );
     Ok(finish(
         state,
-        "plan_save_electric_part",
+        tool_name,
         "",
-        DataOp::SaveElectricPart { part, create },
+        DataOp::SaveConnectorPart { part, create },
         prepared,
         args,
     ))
 }
 
-fn plan_delete_electric_part(args: &Value, state: &mut WriteState) -> Result<Value, ServiceError> {
+fn plan_delete_connector_part(args: &Value, state: &mut WriteState) -> Result<Value, ServiceError> {
     let code = require(args, "code")?;
-    let existing = Electric::load_default()
+    let existing = ConnectorLibrary::load_default()
         .get(&code)
         .cloned()
-        .ok_or_else(|| ServiceError::not_found(format!("电器库中没有件号 {code}")))?;
+        .ok_or_else(|| ServiceError::not_found(format!("接插件库中没有件号 {code}")))?;
     let mut warnings = Vec::new();
     let mut all_harnesses = Vec::new();
     for project in harness::load_projects() {
@@ -2111,25 +2183,25 @@ fn plan_delete_electric_part(args: &Value, state: &mut WriteState) -> Result<Val
             .map(|item| item.place.clone())
             .collect();
         warnings.push(format!(
-            "还有 {} 处接插件/孔位引用了这个型号（{}）；删除后这些引用会变成「电器库里没有这个件号」，物料清单也会缺一组护套",
+            "还有 {} 处接插件/孔位引用了这个型号（{}）；删除后这些引用会变成「接插件库里没有这个件号」，物料清单也会缺一组护套",
             impact.items.len(),
             brief_refs(&places)
         ));
     }
     let before_val = to_value(&existing);
     let prepared = prepared(
-        electric_fp(Some(&before_val)),
-        electric_fp(None),
-        format!("删除电器件 {}「{}」", existing.code, existing.name),
-        json!({ "scope": "electric", "code": existing.code, "before": before_val, "after": null }),
+        connector_library_fp(Some(&before_val)),
+        connector_library_fp(None),
+        format!("删除接插件物料 {}「{}」", existing.code, existing.name),
+        json!({ "scope": "connector_library", "code": existing.code, "before": before_val, "after": null }),
         json!({ "code": existing.code, "deleted": true }),
         warnings,
     );
     Ok(finish(
         state,
-        "plan_delete_electric_part",
+        "plan_delete_connector_part",
         "",
-        DataOp::DeleteElectricPart { code },
+        DataOp::DeleteConnectorPart { code },
         prepared,
         args,
     ))
@@ -2607,66 +2679,66 @@ fn commit_symbol(plan: &PendingPlan, op: &DataOp) -> Result<Value, ServiceError>
     }
 }
 
-fn commit_electric(plan: &PendingPlan, op: &DataOp) -> Result<Value, ServiceError> {
-    let library = Electric::load_default();
+fn commit_connector_library(plan: &PendingPlan, op: &DataOp) -> Result<Value, ServiceError> {
+    let library = ConnectorLibrary::load_default();
     match op {
-        DataOp::SaveElectricPart { part, create } => {
+        DataOp::SaveConnectorPart { part, create } => {
             let existing = library.get(&part.code).cloned();
             let existing_val = existing.as_ref().map(to_value);
-            let fp = electric_fp(existing_val.as_ref());
+            let fp = connector_library_fp(existing_val.as_ref());
             if fp != plan.before_fingerprint {
                 return Err(stale(format!(
-                    "电器件 {} 在预览后发生了变化，请重新生成计划",
+                    "接插件物料 {} 在预览后发生了变化，请重新生成计划",
                     part.code
                 )));
             }
             if *create && existing.is_some() {
-                return Err(stale(format!("电器件 {} 已存在，请重新生成计划", part.code)));
+                return Err(stale(format!("接插件物料 {} 已存在，请重新生成计划", part.code)));
             }
             if !*create && existing.is_none() {
-                return Err(stale(format!("电器件 {} 已不存在，请重新生成计划", part.code)));
+                return Err(stale(format!("接插件物料 {} 已不存在，请重新生成计划", part.code)));
             }
             let mut next = library.clone();
             next.upsert(part.clone());
             next.save()
-                .map_err(|err| ServiceError::internal(format!("保存电器库失败：{err}")))?;
+                .map_err(|err| ServiceError::internal(format!("保存接插件库失败：{err}")))?;
             let after_val = to_value(part);
             apply_record(
                 plan,
-                "electric",
+                "connector_library",
                 json!({ "code": part.code }),
                 existing_val.unwrap_or(Value::Null),
                 after_val.clone(),
                 json!({ "part": after_val }),
             )
         }
-        DataOp::DeleteElectricPart { code } => {
+        DataOp::DeleteConnectorPart { code } => {
             let existing = library.get(code).cloned();
             let existing_val = existing.as_ref().map(to_value);
-            let fp = electric_fp(existing_val.as_ref());
+            let fp = connector_library_fp(existing_val.as_ref());
             if fp != plan.before_fingerprint {
                 return Err(stale(format!(
-                    "电器件 {code} 在预览后发生了变化，请重新生成计划"
+                    "接插件物料 {code} 在预览后发生了变化，请重新生成计划"
                 )));
             }
             let before = existing_val
-                .ok_or_else(|| stale(format!("电器件 {code} 已不存在，请重新生成计划")))?;
+                .ok_or_else(|| stale(format!("接插件物料 {code} 已不存在，请重新生成计划")))?;
             let mut next = library.clone();
             if !next.remove(code) {
-                return Err(stale(format!("电器件 {code} 已不存在，请重新生成计划")));
+                return Err(stale(format!("接插件物料 {code} 已不存在，请重新生成计划")));
             }
             next.save()
-                .map_err(|err| ServiceError::internal(format!("保存电器库失败：{err}")))?;
+                .map_err(|err| ServiceError::internal(format!("保存接插件库失败：{err}")))?;
             apply_record(
                 plan,
-                "electric",
+                "connector_library",
                 json!({ "code": code }),
                 before,
                 Value::Null,
                 json!({ "code": code, "deleted": true }),
             )
         }
-        _ => Err(ServiceError::internal("电器库提交收到非电器库操作")),
+        _ => Err(ServiceError::internal("接插件库提交收到非接插件库操作")),
     }
 }
 
@@ -2683,7 +2755,7 @@ pub(crate) fn commit(plan: &PendingPlan, op: &DataOp) -> Result<Value, ServiceEr
         | DataOp::DeleteCodeBook { .. }
         | DataOp::SetCurrentCodeBook { .. } => commit_codebook(plan, op),
         DataOp::SaveSymbol { .. } | DataOp::DeleteSymbol { .. } => commit_symbol(plan, op),
-        DataOp::SaveElectricPart { .. } | DataOp::DeleteElectricPart { .. } => commit_electric(plan, op),
+        DataOp::SaveConnectorPart { .. } | DataOp::DeleteConnectorPart { .. } => commit_connector_library(plan, op),
     }
 }
 
@@ -2850,30 +2922,30 @@ fn undo_symbol(record: &ChangeRecord) -> Result<(), ServiceError> {
     Ok(())
 }
 
-fn undo_electric(record: &ChangeRecord) -> Result<(), ServiceError> {
+fn undo_connector_library(record: &ChangeRecord) -> Result<(), ServiceError> {
     let code = record
         .target
         .get("code")
         .and_then(Value::as_str)
-        .ok_or_else(|| ServiceError::internal("电器库变更记录缺少 code"))?
+        .ok_or_else(|| ServiceError::internal("接插件库变更记录缺少 code"))?
         .to_string();
-    let library = Electric::load_default();
+    let library = ConnectorLibrary::load_default();
     let current = library.get(&code).map(to_value).unwrap_or(Value::Null);
     if current != record.after {
         return Err(conflict(
-            "这个电器件在这次变更之后又有修改，不能直接撤销；请重新预览后修改",
+            "这个接插件物料在这次变更之后又有修改，不能直接撤销；请重新预览后修改",
         ));
     }
     let mut next = library.clone();
     if record.before.is_null() {
         next.remove(&code);
     } else {
-        let before: ElectricPart = serde_json::from_value(record.before.clone())
-            .map_err(|err| conflict(format!("电器件写入前快照损坏：{err}")))?;
+        let before: ConnectorPart = serde_json::from_value(record.before.clone())
+            .map_err(|err| conflict(format!("接插件物料写入前快照损坏：{err}")))?;
         next.upsert(before);
     }
     next.save()
-        .map_err(|err| conflict(format!("恢复电器库失败：{err}")))?;
+        .map_err(|err| conflict(format!("恢复接插件库失败：{err}")))?;
     Ok(())
 }
 
@@ -2883,7 +2955,8 @@ pub(crate) fn undo(record: &ChangeRecord) -> Result<(), ServiceError> {
         "power" => undo_power(record),
         "codebook" => undo_codebook(record),
         "symbol" => undo_symbol(record),
-        "electric" => undo_electric(record),
+        // 兼容旧版写入记录：旧记录的 scope 是 electric，升级后仍能撤销。
+        "connector_library" | "electric" => undo_connector_library(record),
         other => Err(ServiceError::internal(format!("未知的写入范围：{other}"))),
     }
 }

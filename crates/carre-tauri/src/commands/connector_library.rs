@@ -1,10 +1,10 @@
-//! 电器库：护套 / 端子 / 防水栓 / 盲堵的增删改查与适配查询。
+//! 接插件库：护套 / 端子 / 防水栓 / 盲堵的增删改查与适配查询。
 //!
 //! 每个 `#[tauri::command]` 都只是「取 State → 调同名内部函数」的两行壳，
 //! 内部函数吃 `&AppState`，这样单测不用构造 Tauri 的 `State`（与 `commands/catalog.rs` 一致）。
 //!
 //! **适配逻辑一条都不在这里**：`mates` / `pick` / `hosts_of` 全在
-//! `carre_core::electric` 里，本文件只负责把参数翻译过去、把结果序列化。
+//! `carre_core::connector_library` 里，本文件只负责把参数翻译过去、把结果序列化。
 //! 判据（系列相同、覆盖优先、最窄区间优先）属于业务规则，换一个入口（比如以后
 //! 的批量导入）必须一模一样地跑一遍 —— 按 AGENTS §1 的分层标准，它就该在 core。
 
@@ -13,12 +13,14 @@ use tauri::State;
 
 use std::collections::HashSet;
 
-use carre_core::electric::{apply_guess, guess_lines, guess_part, ElectricPart, Guess, PartKind};
+use carre_core::connector_library::{
+    apply_guess, guess_lines, guess_part, validate_part, ConnectorPart, Guess, PartFields, PartKind,
+};
 
 use crate::error::{invalid, CmdResult};
 use crate::state::AppState;
 
-/// 一条电器件，序列化给界面。
+/// 一条接插件物料，序列化给界面。
 ///
 /// 线径用 `mm² × 100` 的整数（跟 core 一致）：`75` = 0.75 mm²。
 /// 换算和显示单位是前端的事，后端不传字符串形式的数值 —— 传字符串就一定有人
@@ -37,34 +39,34 @@ pub struct PartRow {
     pub gender: String,
     pub wire_lo: Option<u32>,
     pub wire_hi: Option<u32>,
-    /// 端子额定电流（mA）。空的 = 库里还没录。
-    pub rated_current_ma: Option<u32>,
+    /// 端子额定电流（mA）。空的 = 库里还没录。前端字段名与 MCP 统一为 currentMa。
+    pub current_ma: Option<u32>,
     pub sealing: String,
     pub fits: Vec<String>,
     pub remark: String,
 }
 
 impl PartRow {
-    fn of(part: &ElectricPart) -> Self {
+    fn of(part: &ConnectorPart) -> Self {
         Self {
             code: part.code.clone(),
             name: part.name.clone(),
             group: part.group.clone(),
-            kind: part.kind.as_str().to_string(),
+            kind: part.kind().as_str().to_string(),
             series: part.series.clone(),
-            cavities: part.cavities,
-            gender: part.gender.clone(),
-            wire_lo: part.wire_lo,
-            wire_hi: part.wire_hi,
-            rated_current_ma: part.rated_current_ma,
-            sealing: part.sealing.clone(),
-            fits: part.fits.clone(),
+            cavities: part.cavities(),
+            gender: part.gender().to_string(),
+            wire_lo: part.wire_lo(),
+            wire_hi: part.wire_hi(),
+            current_ma: part.rated_current_ma(),
+            sealing: part.sealing().to_string(),
+            fits: part.fits().to_vec(),
             remark: part.remark.clone(),
         }
     }
 
-    fn into_part(self) -> ElectricPart {
-        ElectricPart {
+    fn into_part(self) -> ConnectorPart {
+        ConnectorPart::from_fields(PartFields {
             code: self.code.trim().to_string(),
             name: self.name.trim().to_string(),
             kind: PartKind::parse(&self.kind),
@@ -74,11 +76,11 @@ impl PartRow {
             gender: self.gender.trim().to_string(),
             wire_lo: self.wire_lo,
             wire_hi: self.wire_hi,
-            rated_current_ma: self.rated_current_ma,
+            rated_current_ma: self.current_ma,
             sealing: self.sealing.trim().to_string(),
             fits: self.fits,
             remark: self.remark,
-        }
+        })
     }
 }
 
@@ -92,7 +94,7 @@ pub fn list(
     keyword: Option<&str>,
     kind: Option<&str>,
 ) -> CmdResult<Vec<PartRow>> {
-    let library = state.electric();
+    let library = state.connector_library();
     // 空串当「不限」，别当成「找其它」——前者是默认值，后者是用户真选了「其它」
     let want = kind
         .map(str::trim)
@@ -101,7 +103,7 @@ pub fn list(
     let rows: Vec<PartRow> = library
         .search(keyword.unwrap_or(""))
         .into_iter()
-        .filter(|part| want.is_none_or(|filter| part.kind == filter))
+        .filter(|part| want.is_none_or(|filter| part.kind() == filter))
         .map(PartRow::of)
         .collect();
     Ok(rows)
@@ -124,30 +126,30 @@ pub struct KindCount {
 ///
 /// 返回的是 `PartKind::ALL` 这份固定全集（含 0）：「盲堵 0」本身是信息。
 pub fn counts(state: &AppState, keyword: Option<&str>) -> CmdResult<Vec<KindCount>> {
-    let library = state.electric();
+    let library = state.connector_library();
     let rows = library.search(keyword.unwrap_or(""));
     Ok(PartKind::ALL
         .iter()
         .map(|want| KindCount {
             kind: want.as_str().to_string(),
-            count: rows.iter().filter(|part| part.kind == *want).count(),
+            count: rows.iter().filter(|part| part.kind() == *want).count(),
         })
         .collect())
 }
 
 /// 库里出现过的分组（下拉候选）。
 pub fn groups(state: &AppState) -> CmdResult<Vec<String>> {
-    Ok(state.electric().group_list())
+    Ok(state.connector_library().group_list())
 }
 
 /// 库里出现过的系列（下拉候选）。
 pub fn series(state: &AppState) -> CmdResult<Vec<String>> {
-    Ok(state.electric().series_list())
+    Ok(state.connector_library().series_list())
 }
 
 /// 给一个宿主件（护套）列能配的某一类件。**系列匹配 + 覆盖优先**都在 core 里。
 pub fn mates(state: &AppState, code: &str, kind: &str) -> CmdResult<Vec<PartRow>> {
-    let library = state.electric();
+    let library = state.connector_library();
     let Some(host) = library.get(code) else {
         return Err(invalid(&format!("库里没有件号 {code}")));
     };
@@ -169,7 +171,7 @@ pub fn pick(
     kind: &str,
     wire: Option<u32>,
 ) -> CmdResult<Option<PartRow>> {
-    let library = state.electric();
+    let library = state.connector_library();
     let Some(host) = library.get(code) else {
         return Err(invalid(&format!("库里没有件号 {code}")));
     };
@@ -182,7 +184,7 @@ pub fn pick(
 /// 「按件号填一份草稿」的结果。
 ///
 /// 把合并规则（哪几项归件号、哪几项归人）放在 core 的 `apply_guess` 里，
-/// 这一层只做 `PartRow` ↔ `ElectricPart` 的翻译 —— 否则界面上「解析」和批量导入
+/// 这一层只做 `PartRow` ↔ `ConnectorPart` 的翻译 —— 否则界面上「解析」和批量导入
 /// 会各有一份规则，迟早算出不同结果。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -208,7 +210,7 @@ pub fn guess_fill(row: PartRow, code: &str) -> GuessFill {
 
 /// 反向：这个件能装进哪些护套。
 pub fn hosts(state: &AppState, code: &str) -> CmdResult<Vec<PartRow>> {
-    let library = state.electric();
+    let library = state.connector_library();
     let Some(part) = library.get(code) else {
         return Err(invalid(&format!("库里没有件号 {code}")));
     };
@@ -227,26 +229,11 @@ pub fn hosts(state: &AppState, code: &str) -> CmdResult<Vec<PartRow>> {
 /// 新增或覆盖一条，落盘后刷新快照。
 pub fn save(state: &AppState, row: PartRow) -> CmdResult<PartRow> {
     let part = row.into_part();
-    if part.code.is_empty() {
-        return Err(invalid("件号不能为空"));
-    }
-    if part.group.is_empty() {
-        return Err(invalid("分组不能为空：用来区分 DG / 安普等接插件体系"));
-    }
-    // 护套必须有孔数：孔位定义的行数是它生成的，「没有孔数的护套」到后面
-    // 根本开不出孔位表来。这里挡住，比让它带着空值流到后面强。
-    if part.kind == PartKind::Sheath && part.cavities.unwrap_or(0) == 0 {
-        return Err(invalid("护套必须填孔数（孔位定义按它生成，不能空）"));
-    }
-    if let (Some(lo), Some(hi)) = (part.wire_lo, part.wire_hi) {
-        if lo > hi {
-            return Err(invalid("线径下限不能大于上限"));
-        }
-    }
-    let mut library = (*state.electric()).clone();
+    validate_part(&part).map_err(|message| invalid(&message))?;
+    let mut library = (*state.connector_library()).clone();
     library.upsert(part.clone());
     library.save()?;
-    state.reload_electric();
+    state.reload_connector_library();
     Ok(PartRow::of(&part))
 }
 
@@ -254,11 +241,11 @@ pub fn save(state: &AppState, row: PartRow) -> CmdResult<PartRow> {
 ///
 /// 删的是库条目，不是用户文件 —— 不涉及 AGENTS §0 的回收站红线。
 pub fn remove(state: &AppState, code: &str) -> CmdResult<bool> {
-    let mut library = (*state.electric()).clone();
+    let mut library = (*state.connector_library()).clone();
     let existed = library.remove(code);
     if existed {
         library.save()?;
-        state.reload_electric();
+        state.reload_connector_library();
     }
     Ok(existed)
 }
@@ -277,7 +264,7 @@ pub struct ImportRow {
     pub name: String,
     /// 改动了哪几项；跳过时说为什么跳过。
     pub note: String,
-    /// `新增` / `覆盖` / `无变化` / `已存在` / `重复` / `未识别`。
+    /// `新增` / `覆盖` / `无变化` / `已存在` / `重复` / `未识别` / `无效`。
     pub status: String,
 }
 
@@ -313,7 +300,7 @@ pub fn import(
             "批量导入前先填写分组（用来区分 DG / 安普等接插件体系）",
         ));
     }
-    let mut library = (*state.electric()).clone();
+    let mut library = (*state.connector_library()).clone();
     let mut result = ImportResult::default();
     // 同一批里重复出现时只认第一条：后出现的若也写，等于让人对着两行一样的记录猜哪条生效
     let mut seen: HashSet<String> = HashSet::new();
@@ -365,7 +352,7 @@ pub fn import(
 
         let had = existing.is_some();
         let mut part = existing.unwrap_or_else(|| {
-            let mut fresh = ElectricPart::new(code.clone(), PartKind::Other);
+            let mut fresh = ConnectorPart::new(code.clone(), PartKind::Other);
             fresh.group = group.to_string();
             fresh
         });
@@ -374,15 +361,16 @@ pub fn import(
             part.group = group.to_string();
         }
         let filled = apply_guess(&mut part, &guess);
-        if part.kind == PartKind::Sheath && part.cavities.unwrap_or(0) == 0 {
-            // 件号里读不出孔数的护套存不进库（孔位定义的行数按它生成）
+        if let Err(problem) = validate_part(&part) {
+            // 按当前类别必填的字段（护套孔数 / 端子与防水栓线径下限）读不出来时
+            // 不入库，避免产生看似成功、选型却永远配不上的记录。
             result.skipped += 1;
             result.rows.push(ImportRow {
                 code,
-                kind: part.kind.as_str().to_string(),
+                kind: part.kind().as_str().to_string(),
                 name: part.name.clone(),
-                note: "护套读不出孔数，先别入库".to_string(),
-                status: "未识别".to_string(),
+                note: problem,
+                status: "无效".to_string(),
             });
             continue;
         }
@@ -395,7 +383,7 @@ pub fn import(
         }
         result.rows.push(ImportRow {
             code: part.code.clone(),
-            kind: part.kind.as_str().to_string(),
+            kind: part.kind().as_str().to_string(),
             name: part.name.clone(),
             note: if filled.is_empty() {
                 "没有要改的字段（已经和件号一致）".to_string()
@@ -411,7 +399,7 @@ pub fn import(
 
     if !dry_run && result.added + result.updated > 0 {
         library.save()?;
-        state.reload_electric();
+        state.reload_connector_library();
     }
     Ok(result)
 }
@@ -421,8 +409,8 @@ pub fn import(
 /// 人填的那几项（防护等级 / 适配覆盖 / 备注）不动 —— 件号里没写，就不该被批量改。
 /// 认不出的条目原样留着并在结果里列出来，不静默跳过。
 pub fn fill_all(state: &AppState, dry_run: bool) -> CmdResult<ImportResult> {
-    let mut library = (*state.electric()).clone();
-    let parts: Vec<ElectricPart> = library.iter().cloned().collect();
+    let mut library = (*state.connector_library()).clone();
+    let parts: Vec<ConnectorPart> = library.iter().cloned().collect();
     let mut result = ImportResult::default();
 
     for mut part in parts {
@@ -432,7 +420,7 @@ pub fn fill_all(state: &AppState, dry_run: bool) -> CmdResult<ImportResult> {
             result.skipped += 1;
             result.rows.push(ImportRow {
                 code,
-                kind: part.kind.as_str().to_string(),
+                kind: part.kind().as_str().to_string(),
                 name: part.name.clone(),
                 note: guess.notes.join("；"),
                 status: "未识别".to_string(),
@@ -440,6 +428,17 @@ pub fn fill_all(state: &AppState, dry_run: bool) -> CmdResult<ImportResult> {
             continue;
         }
         let changed = apply_guess(&mut part, &guess);
+        if let Err(problem) = validate_part(&part) {
+            result.skipped += 1;
+            result.rows.push(ImportRow {
+                code,
+                kind: part.kind().as_str().to_string(),
+                name: part.name.clone(),
+                note: problem,
+                status: "无效".to_string(),
+            });
+            continue;
+        }
         let status = if changed.is_empty() {
             "无变化"
         } else {
@@ -452,7 +451,7 @@ pub fn fill_all(state: &AppState, dry_run: bool) -> CmdResult<ImportResult> {
         }
         result.rows.push(ImportRow {
             code,
-            kind: part.kind.as_str().to_string(),
+            kind: part.kind().as_str().to_string(),
             name: part.name.clone(),
             note: if changed.is_empty() {
                 "字段已经和件号一致".to_string()
@@ -468,7 +467,7 @@ pub fn fill_all(state: &AppState, dry_run: bool) -> CmdResult<ImportResult> {
 
     if !dry_run && result.updated > 0 {
         library.save()?;
-        state.reload_electric();
+        state.reload_connector_library();
     }
     Ok(result)
 }
@@ -478,7 +477,7 @@ pub fn fill_all(state: &AppState, dry_run: bool) -> CmdResult<ImportResult> {
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-pub fn electric_list(
+pub fn connector_library_list(
     state: State<'_, AppState>,
     keyword: Option<String>,
     kind: Option<String>,
@@ -487,7 +486,7 @@ pub fn electric_list(
 }
 
 #[tauri::command]
-pub fn electric_counts(
+pub fn connector_library_counts(
     state: State<'_, AppState>,
     keyword: Option<String>,
 ) -> CmdResult<Vec<KindCount>> {
@@ -495,17 +494,17 @@ pub fn electric_counts(
 }
 
 #[tauri::command]
-pub fn electric_groups(state: State<'_, AppState>) -> CmdResult<Vec<String>> {
+pub fn connector_library_groups(state: State<'_, AppState>) -> CmdResult<Vec<String>> {
     groups(&state)
 }
 
 #[tauri::command]
-pub fn electric_series(state: State<'_, AppState>) -> CmdResult<Vec<String>> {
+pub fn connector_library_series(state: State<'_, AppState>) -> CmdResult<Vec<String>> {
     series(&state)
 }
 
 #[tauri::command]
-pub fn electric_mates(
+pub fn connector_library_mates(
     state: State<'_, AppState>,
     code: String,
     kind: String,
@@ -514,7 +513,7 @@ pub fn electric_mates(
 }
 
 #[tauri::command]
-pub fn electric_pick(
+pub fn connector_library_pick(
     state: State<'_, AppState>,
     code: String,
     kind: String,
@@ -524,27 +523,27 @@ pub fn electric_pick(
 }
 
 #[tauri::command]
-pub fn electric_hosts(state: State<'_, AppState>, code: String) -> CmdResult<Vec<PartRow>> {
+pub fn connector_library_hosts(state: State<'_, AppState>, code: String) -> CmdResult<Vec<PartRow>> {
     hosts(&state, &code)
 }
 
 #[tauri::command]
-pub fn electric_guess_fill(part: PartRow, code: String) -> GuessFill {
+pub fn connector_library_guess_fill(part: PartRow, code: String) -> GuessFill {
     guess_fill(part, &code)
 }
 
 #[tauri::command]
-pub fn electric_save(state: State<'_, AppState>, part: PartRow) -> CmdResult<PartRow> {
+pub fn connector_library_save(state: State<'_, AppState>, part: PartRow) -> CmdResult<PartRow> {
     save(&state, part)
 }
 
 #[tauri::command]
-pub fn electric_remove(state: State<'_, AppState>, code: String) -> CmdResult<bool> {
+pub fn connector_library_remove(state: State<'_, AppState>, code: String) -> CmdResult<bool> {
     remove(&state, &code)
 }
 
 #[tauri::command]
-pub fn electric_import(
+pub fn connector_library_import(
     state: State<'_, AppState>,
     text: String,
     overwrite: bool,
@@ -561,10 +560,10 @@ pub fn electric_import(
 }
 
 #[tauri::command]
-pub fn electric_fill_all(state: State<'_, AppState>, dry_run: bool) -> CmdResult<ImportResult> {
+pub fn connector_library_fill_all(state: State<'_, AppState>, dry_run: bool) -> CmdResult<ImportResult> {
     fill_all(&state, dry_run)
 }
 
 #[cfg(test)]
-#[path = "electric_tests.rs"]
+#[path = "connector_library_tests.rs"]
 mod tests;

@@ -209,7 +209,7 @@ pub async fn sync_preview<R: Runtime>(app: AppHandle<R>, address: String) -> Cmd
 /// 从共享端拉取并应用数据：`mode` 为 `incremental`（增量）或 `overwrite`（覆盖）。
 ///
 /// 无论成功失败都不会跳过备份：core 在真正写入本地前调用 `backup::make(base, "同步前")`。
-/// 成功后重读内存快照（目录 / 规格 / 电器件库），并通知前端刷新。
+/// 成功后重读内存快照（目录 / 规格 / 接插件库），并通知前端刷新。
 #[tauri::command]
 pub async fn sync_pull<R: Runtime>(
     app: AppHandle<R>,
@@ -230,7 +230,7 @@ pub async fn sync_pull<R: Runtime>(
         let summary = carre_core::sync::pull(&base, &address, mode, &mut on)?;
         let state = handle.state::<AppState>();
         state.reload();
-        state.reload_electric();
+        state.reload_connector_library();
         crate::log_info!(
             "局域网同步完成：{}；同步前备份：{}",
             summary.message,

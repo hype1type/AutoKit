@@ -290,7 +290,7 @@ fn empty_harness_has_nothing_to_lose() {
     assert!(harness_impact(&item, &book).is_clear());
 }
 
-// ─────────────────────────── 电器库件 ───────────────────────────
+// ─────────────────────────── 接插件库条目 ───────────────────────────
 
 #[test]
 fn part_reports_connectors_using_it_as_model() {

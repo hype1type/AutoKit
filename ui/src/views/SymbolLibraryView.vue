@@ -14,6 +14,7 @@ import {
   listCustomSymbols,
   saveCustomSymbol
 } from '../api/symbols'
+import { useMcpRefresh } from '../composables/useMcpRefresh'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import {
   BUILTIN_SYMBOLS,
@@ -81,7 +82,7 @@ watch(category, (c) => {
   if (!categories.value.includes(c)) category.value = '全部'
 })
 
-onMounted(async () => {
+async function loadCustomSymbols(): Promise<void> {
   loading.value = true
   try {
     const list = await listCustomSymbols()
@@ -91,6 +92,16 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
+}
+
+useMcpRefresh(async (event) => {
+  if (event.scope !== 'symbol' || loading.value || saving.value) return
+  await loadCustomSymbols()
+  toastOk('MCP 已修改符号库，已刷新')
+})
+
+onMounted(async () => {
+  await loadCustomSymbols()
 })
 
 function zoomIn(): void {

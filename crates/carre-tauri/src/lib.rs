@@ -24,6 +24,7 @@ pub mod error;
 pub mod history_trash;
 pub mod jobs;
 pub mod logging;
+pub mod mcp_watch;
 pub mod mobile;
 pub mod orphan_trash;
 pub mod query;
@@ -94,7 +95,7 @@ pub fn run() {
                 log_info!("线束已按项目归档：{}（{}）", created.label(), created.id);
             }
             // 数据库初始化必须在项目归档之后、AppState 读取数据之前：
-            // 首次启动会把旧 JSON（标准件 / 电器件 / 线束项目）一次性导入 SQLite。
+            // 首次启动会把旧 JSON（标准件 / 接插件物料 / 线束项目）一次性导入 SQLite。
             match carre_core::db::init() {
                 Ok(summary) => log_info!("{summary}"),
                 Err(err) => {
@@ -104,6 +105,7 @@ pub fn run() {
             }
             // 状态在路径定下来之后再建：AppState::new 会读历史 / 标记 / 目录快照。
             app.manage(AppState::new());
+            mcp_watch::start(app.handle().clone());
             #[cfg(not(target_os = "android"))]
             state::restore_window(app.handle())?;
             // 主窗口是无边框透明窗口：圆角由 CSS 外壳裁出；Win11 另把系统 1px

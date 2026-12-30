@@ -13,7 +13,7 @@ pub mod checks_match;
 pub mod clipboard;
 pub mod connector;
 pub mod connector_code;
-pub mod electric;
+pub mod connector_library;
 pub mod harness;
 pub mod harness3d;
 pub mod harness_code;
@@ -80,21 +80,21 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         catalog_edits::catalog_edits,
         catalog_edits::revert_catalog_edit,
         catalog_edits::clear_catalog_edits,
-        electric::electric_list,
+        connector_library::connector_library_list,
         symbols::symbols_list,
         symbols::symbols_save,
         symbols::symbols_delete,
-        electric::electric_counts,
-        electric::electric_groups,
-        electric::electric_series,
-        electric::electric_mates,
-        electric::electric_pick,
-        electric::electric_hosts,
-        electric::electric_guess_fill,
-        electric::electric_save,
-        electric::electric_remove,
-        electric::electric_import,
-        electric::electric_fill_all,
+        connector_library::connector_library_counts,
+        connector_library::connector_library_groups,
+        connector_library::connector_library_series,
+        connector_library::connector_library_mates,
+        connector_library::connector_library_pick,
+        connector_library::connector_library_hosts,
+        connector_library::connector_library_guess_fill,
+        connector_library::connector_library_save,
+        connector_library::connector_library_remove,
+        connector_library::connector_library_import,
+        connector_library::connector_library_fill_all,
         image_history::image_history,
         harness::harness_list,
         harness::harness_load,

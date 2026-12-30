@@ -17,7 +17,7 @@
  */
 import { computed, ref, watch } from 'vue'
 
-import type { PartRow } from '../../api/electric'
+import type { PartRow } from '../../api/connectorLibrary'
 import type { ConnectorRow, DeviceRow, MateRow, PinRow, WireRow } from '../../api/harness'
 import { checkPinTrim } from '../../ui/connectorBind'
 import { alertText, confirmAction } from '../../ui/feedback'
@@ -32,7 +32,7 @@ const props = defineProps<{
   modelValue: boolean
   /** 要编辑的那一条（null = 没选）。 */
   connector: ConnectorRow | null
-  /** 电器库里的护套。 */
+  /** 接插件库里的护套。 */
   housings: PartRow[]
   /** 这条接插件所属线束的 id：配对件的值是 `线束id/接插件id`，要它才拼得出来。 */
   harnessId: string
@@ -162,7 +162,7 @@ function onModelChange(model: string): void {
   if (!form.value.role.trim() && part.gender) form.value.role = part.gender
 }
 
-/** 当前绑定的护套（用于提示孔数与电器库不一致）。 */
+/** 当前绑定的护套（用于提示孔数与接插件库不一致）。 */
 const selectedPart = computed(() => props.housings.find((item) => item.code === form.value.model) ?? null)
 const modelCavityMismatch = computed(() => {
   const part = selectedPart.value
@@ -407,7 +407,7 @@ async function submit(): Promise<void> {
       同号孔会保留，多出 / 缺少的孔按型号孔数调整。
     </p>
     <p v-if="modelCavityMismatch" class="warn">
-      型号 {{ form.model }} 在电器库是 {{ selectedPart?.cavities }} 孔，当前填了 {{ form.cavities }} 孔
+      型号 {{ form.model }} 在接插件库是 {{ selectedPart?.cavities }} 孔，当前填了 {{ form.cavities }} 孔
       （同型号有多孔数规格时可以这样填）。
     </p>
     <p v-if="cavitiesChanged && form.cavities > (connector?.cavities ?? 0)" class="warn">

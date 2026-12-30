@@ -1,5 +1,5 @@
 use super::*;
-use crate::electric::Electric;
+use crate::connector_library::ConnectorLibrary;
 use crate::harness::{bom_of_with_extras, NodeKind, Segment};
 
 fn seg(id: &str, length: Option<u32>) -> Segment {
@@ -228,7 +228,7 @@ fn bom_merges_extras_and_reports_missing_codes() {
         &[],
         &[],
         &[],
-        &Electric::default(),
+        &ConnectorLibrary::default(),
         &[f, no_code],
         &[prot],
         &[att],

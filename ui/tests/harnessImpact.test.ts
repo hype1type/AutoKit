@@ -68,7 +68,7 @@ describe('impactMessage', () => {
     expect(lines.at(-2)).toBe('')
   })
 
-  it('动作名可以换（删线束 / 删电器件）', () => {
+  it('动作名可以换（删线束 / 删接插件物料）', () => {
     expect(impactMessage(doc([]), '删除线束')).toBe('删除线束「HX-0101.C01」？')
   })
 

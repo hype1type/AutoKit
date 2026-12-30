@@ -1,7 +1,7 @@
 # MCP 接入
 
 AutoKit 作为 **MCP Server**：默认只读，外部 AI 客户端可以查询线束、导线、器件、电源分配与接地、
-节点、标准件编号解析/标准件与电器库/标准符号库/代号册与 Windows 专属数据模板/数据页。用户可以在「设置 → MCP 接入」
+节点、标准件编号解析/标准件与接插件库/标准符号库/代号册与 Windows 专属数据模板/数据页。用户可以在「设置 → MCP 接入」
 手动开启**受控写入（第一、二、三批）**：先预览变更计划、再提交，并支持变更集撤销；不提供 SQL 或脚本执行。
 
 ## 架构
@@ -9,7 +9,7 @@ AutoKit 作为 **MCP Server**：默认只读，外部 AI 客户端可以查询�
 | 层 | 位置 | 职责 |
 |---|---|---|
 | 共享 MCP 服务 | `crates/carre-mcp/` | 工具清单与 schema、平台过滤、只读查询 DTO、受控写入计划/变更集、MCP 调用日志、JSON-RPC 分发、stdio 与 HTTP |
-| 领域读取 | `crates/carre-core/` | 既有 `harness` / `catalog` / `electric` / `terminal` / `harness_code` / `connector_code` / `page` / `template` 读取接口 |
+| 领域读取 | `crates/carre-core/` | 既有 `harness` / `catalog` / `connector_library` / `terminal` / `harness_code` / `connector_code` / `page` / `template` 读取接口 |
 | Windows 入口 | `autokit-mcp`（`crates/carre-mcp/src/bin/autokit-mcp.rs`） | 独立 stdio 进程；由 MCP 客户端直接拉起；也可在应用内开启局域网 HTTP 服务 |
 | Android 入口 | `crates/carre-tauri/src/commands/mcp.rs` | 应用内 `0.0.0.0:<随机端口>` HTTP（Streamable HTTP 的 JSON 响应子集），同时提供本机与局域网地址 |
 | 设置页 | `ui/src/components/settings/McpPane.vue` 等 | 「设置 → MCP 接入」页签：状态、接入配置、能力清单、自检诊断 |
@@ -38,7 +38,7 @@ core 类型多数没有 `Serialize`，由 `carre-mcp` 手工映射成稳定的 c
 ## 平台差异
 
 - 双端通用：线束项目、接插件与孔位、导线查询与单线详情、BOM、器件、电源分配与接地分配、
-  逻辑导线、节点与走向、线束校验、标准件目录与编号解析、电器件库、标准符号库（内置 + 自定义只读）、
+  逻辑导线、节点与走向、线束校验、标准件目录与编号解析、接插件库、标准符号库（内置 + 自定义只读）、
   三类代号册。
 - Windows 专属：数据模板与数据页只读工具（`list_templates`、`get_template`、`list_pages`、
   `get_page`、`list_page_entries`、`get_page_entry`）。
@@ -82,6 +82,10 @@ core 类型多数没有 `Serialize`，由 `carre-mcp` 手工映射成稳定的 c
 - 服务只在本应用进程内有效，退出应用后停止，下次启动默认关闭。桌面端仍默认推荐 stdio 方式，
   局域网 HTTP 为可选能力；Android 设置页同时展示本机地址、局域网地址和可复制的 HTTP 客户端配置。
 
+## 写入后界面刷新
+
+MCP 每次成功提交或撤销都会原子写入变更通知 `<数据根>/carre/config/mcp/last_change.json`，内含递增序号与最近一段事件队列（范围、项目、线束、变更集摘要），宿主按序号逐条消费，短时间连续提交多个范围也不会漏。AutoKit 宿主发现变化后刷新接插件库等内存缓存，并向界面广播 `carre:mcp-changed`：当前已打开的接插件库 / 器件 / 电源接地 / 线束 / 节点 / 导线（含显式逻辑导线）/ 图纸 / 符号库 / 反查页会自动重读，代号册模块缓存也会失效重载；当前页有未保存草稿时只更新列表并提示，不覆盖草稿。
+
 ## 受控写入（第一批 + 第二批 + 第三批）
 
 开启写入后共有 30 个工具（`write` 分组）：
@@ -113,8 +117,12 @@ core 类型多数没有 `Serialize`，由 `carre-mcp` 手工映射成稳定的 c
 | `plan_set_current_code_book` | 切换当前代号册（按三类分别切换） |
 | `plan_save_symbol` | 新增或修改自定义符号（不传 id 自动生成；传内置 id 创建 / 更新覆盖记录）；内存中完成规范化、校验与图元检查，至少 1 个图元 |
 | `plan_delete_symbol` | 删除自定义符号 / 覆盖记录（内置符号本身不可删）；仍有器件引用该符号时在 warnings 提示会回退为按功能 / 类别自动匹配 |
-| `plan_save_electric_part` | 新增或修改电器库条目（件号大小写不敏感匹配；已存在按补丁更新，不存在需 kind / group）；校验护套孔数与线径上下限 |
-| `plan_delete_electric_part` | 删除电器库中的指定件号；仍有接插件型号引用时在 warnings 提示断引用与物料清单影响 |
+| `plan_save_housing` | 新增或修改护套（件号大小写不敏感匹配；已存在按补丁更新）；只接受护套字段 `cavities`（必填 >0）、`gender`、`sealing`；拒绝其它类别字段和用本工具修改非护套件号 |
+| `plan_save_terminal` | 新增或修改端子；只接受 `gender`、`wireMin`（必填 >0）、`wireMax`、`ratedCurrentMa`、`fits`；拒绝护套 / 防水栓 / 盲堵专属字段 |
+| `plan_save_seal` | 新增或修改防水栓；只接受 `wireMin`（必填 >0）、`wireMax`、`fits`；拒绝孔数、公母、额定电流、防护等级 |
+| `plan_save_plug` | 新增或修改盲堵；只接受 `fits`（按分组 + 系列适配护套）；拒绝孔数、线径、电流、防护等级 |
+| `plan_save_other_connector_part` | 新增或修改「其它」类别接插件库条目；只接受公共字段 `code`、`name`、`group`、`series`、`remark`，不启用专属规格字段 |
+| `plan_delete_connector_part` | 删除接插件库中的指定件号；仍有接插件型号引用时在 warnings 提示断引用与物料清单影响 |
 | `apply_change_plan` | 提交计划：锁内重读、比对内容指纹防过期、重新校验、保存并记录变更集 |
 | `list_change_sets` | 列出最近 MCP 变更记录（可按项目/线束筛选），含提交时的 `result` 修改结果与 `diff` 差异 |
 | `undo_change_set` | 撤销变更集：校验当前数据仍是写入后状态，冲突时拒绝覆盖（需按变更栈从新到旧撤销） |
@@ -125,10 +133,10 @@ core 类型多数没有 `Serialize`，由 `carre-mcp` 手工映射成稳定的 c
 分别落盘后再以磁盘重读指纹登记变更集。校验口径与界面保存一致：只拦本次新增问题（导线端点 / 线号 / 长度来源、
 保险丝与接地点引用、器件端口绑定、物理导线 `port:` / `fuse:` / `gnd:` 端点、孔位裁切、图页格式、经过分支段存在性），既有历史问题保留为 warnings / impact；按稳定问题 key 比较，只改位号 / 编号不会把旧问题误判为新增。
 提交成功后复用整束历史快照，撤销会整束恢复 meta、孔位与导线；同一线束有后续变更时，跨变更撤销会被 `UNDO_CONFLICT` 拒绝。
-第三批（器件 / 电源分配与接地 / 代号册 / 符号库 / 电器库）不按线束存储，使用对象级写入前 / 后快照登记撤销：
-`ChangeRecord` 增加 `scope`（`device` / `power` / `codebook` / `symbol` / `electric`）、`target`、`before`、`after` 字段（旧记录缺省为空）；
+第三批（器件 / 电源分配与接地 / 代号册 / 符号库 / 接插件库）不按线束存储，使用对象级写入前 / 后快照登记撤销：
+`ChangeRecord` 增加 `scope`（`device` / `power` / `codebook` / `symbol` / `connector_library`）、`target`、`before`、`after` 字段（旧记录缺省为空）；
 撤销时先校验当前对象仍等于 `after` 再恢复 `before`，对象在写入后又被修改会返回 `UNDO_CONFLICT`；器件 / 电源数组按原索引原位恢复，更新对象不会挪到列表末尾。
-器件 / 电源与既有界面共用项目文件并保留全部校验；代号册、符号库、电器库是应用级数据，计划中 `projectId` 为空，不出现在按项目筛选的变更列表里。
+器件 / 电源与既有界面共用项目文件并保留全部校验；代号册、符号库、接插件库是应用级数据，计划中 `projectId` 为空，不出现在按项目筛选的变更列表里。
 标准件目录是应用内置只读数据源，不开放写入。
 变更记录持久化在 `<数据根>/carre/config/mcp/changes.json`（最多保留 200 条；`result` / `diff` / 第三批快照字段对旧记录可缺省）。
 Windows 独立进程直接通过 `carre-core` 的 SQLite 事务写入；若 AutoKit 界面同时打开，
@@ -154,9 +162,10 @@ Windows 独立进程直接通过 `carre-core` 的 SQLite 事务写入；若 Auto
 | 接插件与导线 | `list_connectors`、`list_pins`、`list_wires`（导线查询）、`get_wire_detail`、`get_wire_bom` |
 | 器件与电源 | `list_devices`、`get_device_detail`、`list_logical_wires`、`get_power_summary`、`get_power_allocation`（电源分配）、`get_ground_allocation`（接地分配） |
 | 节点与走向 | `list_nodes`、`get_node_detail` |
-| 标准件、电器库、符号库与代号册 | `search_standard_parts`、`lookup_standard_part`（标准件编号查询）、`search_electric_parts`、`list_symbols`、`get_symbol`、`list_code_books`、`get_code_book` |
+接插件库写入的 `wireMin` / `wireMax` 与全项目导线字段一致，均为 mm²×100 的整数（如 0.35 mm² 传 35）；`ratedCurrentMa` 单位为 mA。查询 `search_connector_parts` 的每条结果输出公共字段 `code` / `name` / `kind` / `group` / `series` / `remark`、按类别生成的 `spec` 对象（护套：`cavities` / `gender` / `sealing`；端子：`gender` / `wireMin` / `wireMax` / `wireMinMm2` / `wireMaxMm2` / `ratedCurrentMa` / `fits`；防水栓：`wireMin` / `wireMax` / `wireMinMm2` / `wireMaxMm2` / `fits`；盲堵：`fits`；其它：`{}`），以及该条目按类别校验的问题列表 `issues`（旧库中跨类别残留字段按类别忽略，不参与校验）。
+| 标准件、接插件库、符号库与代号册 | `search_standard_parts`、`lookup_standard_part`（标准件编号查询）、`search_connector_parts`、`list_symbols`、`get_symbol`、`list_code_books`、`get_code_book` |
 | 工具模板与数据页（Windows） | `list_templates`、`get_template`、`list_pages`、`get_page`、`list_page_entries`、`get_page_entry` |
-| 受控写入（默认关闭） | `plan_create_harness`、`plan_update_harness`、`plan_add_tree_node`、`plan_update_tree_node`、`plan_update_tree_segment`、`plan_create_connector`、`plan_update_connector`、`plan_add_pin`、`plan_update_pin`、`plan_create_wire`、`plan_update_wire`、`plan_create_device`、`plan_update_device`、`plan_delete_device`、`plan_save_fuse`、`plan_delete_fuse`、`plan_save_ground`、`plan_delete_ground`、`plan_save_box`、`plan_delete_box`、`plan_save_code_book`、`plan_delete_code_book`、`plan_set_current_code_book`、`plan_save_symbol`、`plan_delete_symbol`、`plan_save_electric_part`、`plan_delete_electric_part`、`apply_change_plan`、`list_change_sets`、`undo_change_set` |
+| 受控写入（默认关闭） | `plan_create_harness`、`plan_update_harness`、`plan_add_tree_node`、`plan_update_tree_node`、`plan_update_tree_segment`、`plan_create_connector`、`plan_update_connector`、`plan_add_pin`、`plan_update_pin`、`plan_create_wire`、`plan_update_wire`、`plan_create_device`、`plan_update_device`、`plan_delete_device`、`plan_save_fuse`、`plan_delete_fuse`、`plan_save_ground`、`plan_delete_ground`、`plan_save_box`、`plan_delete_box`、`plan_save_code_book`、`plan_delete_code_book`、`plan_set_current_code_book`、`plan_save_symbol`、`plan_delete_symbol`、`plan_save_housing`、`plan_save_terminal`、`plan_save_seal`、`plan_save_plug`、`plan_save_other_connector_part`、`plan_delete_connector_part`、`apply_change_plan`、`list_change_sets`、`undo_change_set` |
 
 列表类工具支持 `limit`（默认 100，最大 500）与 `offset`，返回 `{ total, offset, limit, hasMore, nextOffset, items }`。
 

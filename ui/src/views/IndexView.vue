@@ -15,6 +15,7 @@ import { Refresh, Search } from '@element-plus/icons-vue'
 
 import { harnessIndex, type IndexDoc, type IndexEntryRow } from '../api/harness'
 import ListPane from '../components/common/ListPane.vue'
+import { mcpEventMatchesProject, useMcpRefresh } from '../composables/useMcpRefresh'
 import { useAppStore } from '../stores/app'
 import { isAndroidClient } from '../ui/platform'
 import { toastError } from '../ui/feedback'
@@ -84,6 +85,10 @@ function applyNav(): void {
   const intent = app.consumeNav('index')
   if (intent?.search) query.value = intent.search
 }
+
+useMcpRefresh((event) => {
+  if (event.scope === 'harness' && mcpEventMatchesProject(event, app.projectId)) void load()
+})
 
 onMounted(async () => {
   // 竖屏平板：先把左侧「图纸」栏收成窄轨，把宽度让给右边的反查结果表。

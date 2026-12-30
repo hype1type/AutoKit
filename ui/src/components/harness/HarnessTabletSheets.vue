@@ -8,7 +8,7 @@
  */
 import { Close, Refresh } from '@element-plus/icons-vue'
 
-import type { PartRow } from '../../api/electric'
+import type { PartRow } from '../../api/connectorLibrary'
 import type { ConnectorRow, HarnessRow, PinSetRow } from '../../api/harness'
 import ConnectorNav from './ConnectorNav.vue'
 import HarnessNav from './HarnessNav.vue'

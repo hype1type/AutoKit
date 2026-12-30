@@ -41,7 +41,7 @@ pub const GROUPS: &[ToolGroup] = &[
     },
     ToolGroup {
         id: "libraries",
-        label: "标准件、电器库、符号库与代号册",
+        label: "标准件、接插件库、符号库与代号册",
         requires_data_tools: false,
         requires_write: false,
     },
@@ -577,10 +577,10 @@ pub fn all_tools() -> Vec<ToolDef> {
             ),
         },
         ToolDef {
-            name: "search_electric_parts",
-            label: "搜索电器件",
+            name: "search_connector_parts",
+            label: "搜索接插件物料",
             group: "libraries",
-            description: "按关键词搜索电器件库（护套/端子/防水栓/盲堵），可按类型过滤，只读查询。",
+            description: "按关键词搜索接插件库（护套/端子/防水栓/盲堵/其它），可按类型过滤，只读查询。返回每条公共字段 + 按类别生成的 spec 对象 + 该类别的校验问题 issues。",
             schema: obj(
                 &["query"],
                 json!({
@@ -1147,39 +1147,111 @@ pub fn all_tools() -> Vec<ToolDef> {
             ),
         },
         ToolDef {
-            name: "plan_save_electric_part",
-            label: "预演新增或修改电器件",
+            name: "plan_save_housing",
+            label: "预演新增或修改护套",
             group: "write",
-            description: "预演新增或修改电器库条目（code 为件号，按大小写不敏感匹配：已存在则只改传入字段，不存在则新建）。新增必须传 kind 与 group；护套必须填 cavities > 0；线径范围下限不能大于上限。线径为 mm²×100 的整数（0.35mm² = 35）。",
+            description: "预演新增或修改护套（code 为件号，大小写不敏感匹配：已存在则只改传入字段，不存在则新建）。新增必须传 group、series、cavities（孔数 > 0）；护套专属字段只有 cavities / gender / sealing，不接受线径、额定电流或适配覆盖。",
             schema: obj(
                 &["code"],
                 json!({
                     "code": s("件号（新增必填）"),
-                    "kind": { "type": "string", "enum": ["护套", "端子", "防水栓", "盲堵", "其它"], "description": "类别（新增必填）" },
                     "group": optional_text("分组（新增必填，如 DG / 安普）；null 清空"),
                     "name": optional_text("名称；null 清空"),
-                    "series": optional_text("系列；null 清空"),
-                    "cavities": { "type": ["integer", "null"], "minimum": 0, "maximum": 4294967295u64, "description": "孔数（护套必填且 > 0）；null 清空" },
-                    "gender": optional_text("公母/方向；null 清空"),
-                    "wireMin": { "type": ["integer", "null"], "minimum": 0, "maximum": 4294967295u64, "description": "适用线径下限（mm²×100）；null 清空" },
-                    "wireMax": { "type": ["integer", "null"], "minimum": 0, "maximum": 4294967295u64, "description": "适用线径上限（mm²×100）；null 清空" },
-                    "ratedCurrentMa": { "type": ["integer", "null"], "minimum": 0, "maximum": 4294967295u64, "description": "额定电流（mA）；null 清空" },
-                    "sealing": optional_text("密封形式；null 清空"),
-                    "fits": { "type": "array", "items": { "type": "string" }, "description": "适配件号列表" },
-                    "remark": optional_text("可选：备注；null 清空"),
+                    "series": optional_text("系列（新增必填，如 6.3 / 2.8）；null 清空"),
+                    "cavities": { "type": ["integer", "null"], "minimum": 0, "maximum": 4294967295u64, "description": "孔数（新增必填且 > 0；孔位定义按它生成）；null 清空" },
+                    "gender": optional_text("公母：插头 / 插座 / 无线；null 清空"),
+                    "sealing": optional_text("防护等级，如 IP67；null 清空"),
+                    "remark": optional_text("备注；null 清空"),
                     "note": change_note(),
                 })
             ),
         },
         ToolDef {
-            name: "plan_delete_electric_part",
-            label: "预演删除电器件",
+            name: "plan_save_terminal",
+            label: "预演新增或修改端子",
             group: "write",
-            description: "预演删除电器库中的指定件号。",
+            description: "预演新增或修改端子（code 为件号，大小写不敏感匹配：已存在则只改传入字段，不存在则新建）。新增必须传 group、series、wireMin（适用线径下限 mm²×100，如 0.35mm²=35）；端子专属字段只有 gender / wireMin / wireMax / ratedCurrentMa / fits，不接受孔数或防护等级。",
             schema: obj(
                 &["code"],
                 json!({
-                    "code": s("件号（先用 search_electric_parts 或 list_electric_parts 查）"),
+                    "code": s("件号（新增必填）"),
+                    "group": optional_text("分组（新增必填，如 DG / 安普）；null 清空"),
+                    "name": optional_text("名称；null 清空"),
+                    "series": optional_text("系列（新增必填，如 6.3 / 2.8）；null 清空"),
+                    "gender": optional_text("公母：插头 / 插座；null 清空"),
+                    "wireMin": { "type": ["integer", "null"], "minimum": 0, "maximum": 4294967295u64, "description": "适用线径下限（mm²×100；新增必填且 > 0）；null 清空" },
+                    "wireMax": { "type": ["integer", "null"], "minimum": 0, "maximum": 4294967295u64, "description": "适用线径上限（mm²×100；可空表示开口）；null 清空" },
+                    "ratedCurrentMa": { "type": ["integer", "null"], "minimum": 0, "maximum": 4294967295u64, "description": "额定电流（mA）；null 清空" },
+                    "fits": { "type": "array", "items": { "type": "string" }, "description": "显式适配覆盖：只能配的护套件号列表（跨系列/跨分组也认）" },
+                    "remark": optional_text("备注；null 清空"),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_save_seal",
+            label: "预演新增或修改防水栓",
+            group: "write",
+            description: "预演新增或修改防水栓（code 为件号，大小写不敏感匹配：已存在则只改传入字段，不存在则新建）。新增必须传 group、series、wireMin（适用线径下限 mm²×100）；防水栓专属字段只有 wireMin / wireMax / fits，不接受孔数、公母或额定电流。",
+            schema: obj(
+                &["code"],
+                json!({
+                    "code": s("件号（新增必填）"),
+                    "group": optional_text("分组（新增必填，如 DG / 安普）；null 清空"),
+                    "name": optional_text("名称；null 清空"),
+                    "series": optional_text("系列（新增必填，如 6.3 / 2.8）；null 清空"),
+                    "wireMin": { "type": ["integer", "null"], "minimum": 0, "maximum": 4294967295u64, "description": "适用线径下限（mm²×100；新增必填且 > 0）；null 清空" },
+                    "wireMax": { "type": ["integer", "null"], "minimum": 0, "maximum": 4294967295u64, "description": "适用线径上限（mm²×100；可空表示开口）；null 清空" },
+                    "fits": { "type": "array", "items": { "type": "string" }, "description": "显式适配覆盖：只能配的护套件号列表（跨系列/跨分组也认）" },
+                    "remark": optional_text("备注；null 清空"),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_save_plug",
+            label: "预演新增或修改盲堵",
+            group: "write",
+            description: "预演新增或修改盲堵（code 为件号，大小写不敏感匹配：已存在则只改传入字段，不存在则新建）。新增必须传 group、series；盲堵专属字段只有 fits（显式适配护套件号列表），不接受孔数、线径、额定电流或防护等级。",
+            schema: obj(
+                &["code"],
+                json!({
+                    "code": s("件号（新增必填）"),
+                    "group": optional_text("分组（新增必填，如 DG / 安普）；null 清空"),
+                    "name": optional_text("名称；null 清空"),
+                    "series": optional_text("系列（新增必填，如 6.3 / 2.8）；null 清空"),
+                    "fits": { "type": "array", "items": { "type": "string" }, "description": "显式适配覆盖：只能配的护套件号列表（跨系列/跨分组也认）" },
+                    "remark": optional_text("备注；null 清空"),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_save_other_connector_part",
+            label: "预演新增或修改其它接插件物料",
+            group: "write",
+            description: "预演新增或修改接插件库中「其它」类别物料（支架、卡扣、密封圈等非护套/端子/防水栓/盲堵的件号）。新增必须传 group；只接受公共字段 code / group / name / series / remark，不接受类别专属规格字段。",
+            schema: obj(
+                &["code"],
+                json!({
+                    "code": s("件号（新增必填）"),
+                    "group": optional_text("分组（新增必填，如 DG / 安普）；null 清空"),
+                    "name": optional_text("名称；null 清空"),
+                    "series": optional_text("系列（可选）；null 清空"),
+                    "remark": optional_text("备注；null 清空"),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_delete_connector_part",
+            label: "预演删除接插件物料",
+            group: "write",
+            description: "预演删除接插件库中的指定件号。",
+            schema: obj(
+                &["code"],
+                json!({
+                    "code": s("件号（先用 search_connector_parts 查）"),
                     "note": change_note(),
                 })
             ),
@@ -1284,13 +1356,13 @@ mod tests {
         assert_eq!(off.len(), 32);
         assert!(!tool_allowed(&windows, false, "apply_change_plan"));
         let on = visible_tools(&windows, true);
-        assert_eq!(on.len(), 62);
+        assert_eq!(on.len(), 66);
         assert!(tool_allowed(&windows, true, "apply_change_plan"));
         assert!(tool_allowed(&windows, true, "plan_update_tree_segment"));
-        assert_eq!(all_tools().len(), 62);
+        assert_eq!(all_tools().len(), 66);
         let android = PlatformCapabilities::for_platform(PlatformKind::Android);
         assert_eq!(visible_tools(&android, false).len(), 26);
-        assert_eq!(visible_tools(&android, true).len(), 56);
+        assert_eq!(visible_tools(&android, true).len(), 60);
         for name in [
             "plan_create_connector",
             "plan_update_connector",
@@ -1312,8 +1384,12 @@ mod tests {
             "plan_set_current_code_book",
             "plan_save_symbol",
             "plan_delete_symbol",
-            "plan_save_electric_part",
-            "plan_delete_electric_part",
+            "plan_save_housing",
+            "plan_save_terminal",
+            "plan_save_seal",
+            "plan_save_plug",
+            "plan_save_other_connector_part",
+            "plan_delete_connector_part",
         ] {
             assert!(tool_allowed(&windows, true, name));
             assert!(tool_allowed(&android, true, name));

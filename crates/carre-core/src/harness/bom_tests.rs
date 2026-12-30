@@ -2,46 +2,61 @@
 
 use super::*;
 
-use crate::electric::{Electric, ElectricPart, PartKind};
+use crate::connector_library::{
+    ConnectorLibrary, ConnectorPart, PartKind, PartSpec, PlugSpec, SealSpec, SheathSpec,
+    TerminalSpec,
+};
 
-fn part(code: &str, kind: PartKind, series: &str) -> ElectricPart {
-    let mut item = ElectricPart::new(code, kind);
+fn part(code: &str, kind: PartKind, series: &str) -> ConnectorPart {
+    let mut item = ConnectorPart::new(code, kind);
     item.series = series.to_string();
     item
 }
 
+fn sheath_with(code: &str, series: &str, cavities: u32, sealing: &str) -> ConnectorPart {
+    let mut item = part(code, PartKind::Sheath, series);
+    item.spec = PartSpec::Sheath(SheathSpec {
+        cavities: Some(cavities),
+        gender: String::new(),
+        sealing: sealing.to_string(),
+    });
+    item
+}
+
+fn wired(code: &str, kind: PartKind, series: &str, lo: u32, hi: u32) -> ConnectorPart {
+    let mut item = part(code, kind, series);
+    item.spec = match kind {
+        PartKind::Terminal => PartSpec::Terminal(TerminalSpec {
+            gender: String::new(),
+            wire_lo: Some(lo),
+            wire_hi: Some(hi),
+            rated_current_ma: None,
+            fits: Vec::new(),
+        }),
+        PartKind::Seal => PartSpec::Seal(SealSpec {
+            wire_lo: Some(lo),
+            wire_hi: Some(hi),
+            fits: Vec::new(),
+        }),
+        _ => PartSpec::empty(kind),
+    };
+    item
+}
+
 /// 一套够用的库：一个 6.3 系列防水护套 + 两个线径段的端子 / 防水栓 + 一种盲堵。
-fn library() -> Electric {
-    let mut electric = Electric::empty();
+fn library() -> ConnectorLibrary {
+    let mut connector_library = ConnectorLibrary::empty();
 
-    let mut sheath = part("DJ7021-6.3-21", PartKind::Sheath, "6.3");
-    sheath.cavities = Some(6);
-    sheath.sealing = "IP67".to_string();
-    electric.upsert(sheath);
+    connector_library.upsert(sheath_with("DJ7021-6.3-21", "6.3", 6, "IP67"));
+    connector_library.upsert(wired("DJ621-6.3A", PartKind::Terminal, "6.3", 35, 75));
+    connector_library.upsert(wired("DJ621-6.3B", PartKind::Terminal, "6.3", 100, 150));
+    connector_library.upsert(wired("SEAL-S", PartKind::Seal, "6.3", 35, 75));
+    connector_library.upsert(wired("SEAL-L", PartKind::Seal, "6.3", 100, 150));
+    let mut plug = part("PLUG-6.3", PartKind::Plug, "6.3");
+    plug.spec = PartSpec::Plug(PlugSpec::default());
+    connector_library.upsert(plug);
 
-    let mut small = part("DJ621-6.3A", PartKind::Terminal, "6.3");
-    small.wire_lo = Some(35);
-    small.wire_hi = Some(75);
-    electric.upsert(small);
-
-    let mut big = part("DJ621-6.3B", PartKind::Terminal, "6.3");
-    big.wire_lo = Some(100);
-    big.wire_hi = Some(150);
-    electric.upsert(big);
-
-    let mut seal_s = part("SEAL-S", PartKind::Seal, "6.3");
-    seal_s.wire_lo = Some(35);
-    seal_s.wire_hi = Some(75);
-    electric.upsert(seal_s);
-
-    let mut seal_l = part("SEAL-L", PartKind::Seal, "6.3");
-    seal_l.wire_lo = Some(100);
-    seal_l.wire_hi = Some(150);
-    electric.upsert(seal_l);
-
-    electric.upsert(part("PLUG-6.3", PartKind::Plug, "6.3"));
-
-    electric
+    connector_library
 }
 
 fn connector(model: &str) -> Connector {
@@ -85,7 +100,7 @@ fn qty(bom: &Bom, kind: &str, code: &str) -> u32 {
 /// 一个防水护套、6 个孔：3 已用（两种线径）、2 空置、1 预留。
 #[test]
 fn expands_sheath_terminals_seals_and_plugs() {
-    let electric = library();
+    let connector_library = library();
     let connectors = vec![connector("DJ7021-6.3-21")];
     let sets = vec![set(vec![
         pin("1", PinState::Used, Some(35), "6.3"),
@@ -96,7 +111,7 @@ fn expands_sheath_terminals_seals_and_plugs() {
         pin("6", PinState::Reserved, None, ""),
     ])];
 
-    let bom = bom_of(&connectors, &sets, &[], &electric);
+    let bom = bom_of(&connectors, &sets, &[], &connector_library);
     assert_eq!(qty(&bom, "护套", "DJ7021-6.3-21"), 1);
     assert_eq!(qty(&bom, "端子", "DJ621-6.3A"), 2);
     assert_eq!(qty(&bom, "端子", "DJ621-6.3B"), 1);
@@ -118,7 +133,7 @@ fn expands_sheath_terminals_seals_and_plugs() {
 /// 空置与预留必须分开：都是「没装端子」，但只有空置要堵。
 #[test]
 fn reserved_cavities_do_not_need_plugs() {
-    let electric = library();
+    let connector_library = library();
     let connectors = vec![connector("DJ7021-6.3-21")];
     let sets = vec![set(vec![
         pin("1", PinState::Reserved, None, ""),
@@ -126,17 +141,17 @@ fn reserved_cavities_do_not_need_plugs() {
         pin("3", PinState::Blank, None, ""),
     ])];
 
-    let bom = bom_of(&connectors, &sets, &[], &electric);
+    let bom = bom_of(&connectors, &sets, &[], &connector_library);
     assert_eq!(qty(&bom, "盲堵", "PLUG-6.3"), 1);
 }
 
 /// 没建孔位表时只算护套，而且必须报出来 —— 少了几十颗端子的 BOM 不能当成全的。
 #[test]
 fn missing_pin_set_only_counts_sheath_and_says_so() {
-    let electric = library();
+    let connector_library = library();
     let connectors = vec![connector("DJ7021-6.3-21")];
 
-    let bom = bom_of(&connectors, &[], &[], &electric);
+    let bom = bom_of(&connectors, &[], &[], &connector_library);
     assert_eq!(qty(&bom, "护套", "DJ7021-6.3-21"), 1);
     assert!(bom.materials.len() == 1, "{:?}", bom.materials);
     assert!(
@@ -149,19 +164,19 @@ fn missing_pin_set_only_counts_sheath_and_says_so() {
 /// 型号查不到 / 指向的不是护套：算不出物料，但要说清是哪一条、为什么。
 #[test]
 fn unknown_or_wrong_kind_model_is_reported() {
-    let electric = library();
+    let connector_library = library();
 
-    let bom = bom_of(&[connector("DJ9999")], &[], &[], &electric);
+    let bom = bom_of(&[connector("DJ9999")], &[], &[], &connector_library);
     assert!(bom.materials.is_empty());
     assert!(
         bom.gaps
             .iter()
-            .any(|gap| gap.contains("电器库里没有 DJ9999")),
+            .any(|gap| gap.contains("接插件库里没有 DJ9999")),
         "{:?}",
         bom.gaps
     );
 
-    let bom = bom_of(&[connector("DJ621-6.3A")], &[], &[], &electric);
+    let bom = bom_of(&[connector("DJ621-6.3A")], &[], &[], &connector_library);
     assert!(bom.materials.is_empty());
     assert!(
         bom.gaps.iter().any(|gap| gap.contains("不是护套")),
@@ -173,14 +188,9 @@ fn unknown_or_wrong_kind_model_is_reported() {
 /// 护套没标防水等级 → 按非防水算，并且明说没算防水栓（不能悄悄少一列物料）。
 #[test]
 fn sheath_without_sealing_skips_seals_and_says_so() {
-    let mut electric = library();
-    let mut sheath = part("PLAIN-2.8-11", PartKind::Sheath, "2.8");
-    sheath.cavities = Some(2);
-    electric.upsert(sheath);
-    let mut terminal = part("T-2.8", PartKind::Terminal, "2.8");
-    terminal.wire_lo = Some(35);
-    terminal.wire_hi = Some(75);
-    electric.upsert(terminal);
+    let mut connector_library = library();
+    connector_library.upsert(sheath_with("PLAIN-2.8-11", "2.8", 2, ""));
+    connector_library.upsert(wired("T-2.8", PartKind::Terminal, "2.8", 35, 75));
 
     let connectors = vec![Connector {
         id: "c-0001".to_string(),
@@ -194,7 +204,7 @@ fn sheath_without_sealing_skips_seals_and_says_so() {
         pin("2", PinState::Used, Some(35), ""),
     ])];
 
-    let bom = bom_of(&connectors, &sets, &[], &electric);
+    let bom = bom_of(&connectors, &sets, &[], &connector_library);
     assert_eq!(qty(&bom, "端子", "T-2.8"), 2);
     assert!(
         !bom.materials.iter().any(|item| item.kind == "防水栓"),
@@ -210,22 +220,19 @@ fn sheath_without_sealing_skips_seals_and_says_so() {
 /// 孔上填的端子系列只用来收窄候选；同线径有多个时按它挑对那个。
 #[test]
 fn terminal_series_hint_narrows_the_pick() {
-    let mut electric = library();
+    let mut connector_library = library();
     // 再放一个「同线径、不同系列」的端子：不加提示会挑到件号更小的那个
-    let mut other = part("DJ621-2.8A", PartKind::Terminal, "2.8");
-    other.wire_lo = Some(35);
-    other.wire_hi = Some(75);
-    electric.upsert(other);
+    connector_library.upsert(wired("DJ621-2.8A", PartKind::Terminal, "2.8", 35, 75));
 
     let connectors = vec![connector("DJ7021-6.3-21")];
     let sets = vec![set(vec![pin("1", PinState::Used, Some(35), "6.3")])];
-    let bom = bom_of(&connectors, &sets, &[], &electric);
+    let bom = bom_of(&connectors, &sets, &[], &connector_library);
     assert_eq!(qty(&bom, "端子", "DJ621-6.3A"), 1);
     assert_eq!(qty(&bom, "端子", "DJ621-2.8A"), 0);
 
     // 提示写错（`63` 不在库里）时退回按线径挑，不让整条 BOM 空掉
     let sets = vec![set(vec![pin("1", PinState::Used, Some(35), "63")])];
-    let bom = bom_of(&connectors, &sets, &[], &electric);
+    let bom = bom_of(&connectors, &sets, &[], &connector_library);
     assert_eq!(
         bom.materials
             .iter()
@@ -239,7 +246,7 @@ fn terminal_series_hint_narrows_the_pick() {
 /// 导线按线径分组：根数、长度合计、长度来源；缺长度的必须报。
 #[test]
 fn wires_group_by_gauge_and_report_missing_length() {
-    let electric = library();
+    let connector_library = library();
     let connectors = vec![connector("DJ7021-6.3-21")];
     let sets = vec![set(vec![
         pin("1", PinState::Used, Some(35), "6.3"),
@@ -261,7 +268,7 @@ fn wires_group_by_gauge_and_report_missing_length() {
         wire("W0004", Some(150), Some(500), ""),
     ];
 
-    let bom = bom_of(&connectors, &sets, &wires, &electric);
+    let bom = bom_of(&connectors, &sets, &wires, &connector_library);
     assert_eq!(bom.wire_count, 4);
     assert_eq!(bom.wire_length_mm, 2500);
     assert_eq!(bom.wire_no_length, 1);
@@ -301,10 +308,10 @@ fn wire_label_restores_square_millimetres() {
 /// CSV：带 BOM（否则 Excel 中文乱码）、表头固定、有逗号的单元格要加引号。
 #[test]
 fn csv_has_bom_header_and_escapes() {
-    let electric = library();
+    let connector_library = library();
     let connectors = vec![connector("DJ7021-6.3-21")];
     let sets = vec![set(vec![pin("1", PinState::Used, Some(35), "6.3")])];
-    let mut bom = bom_of(&connectors, &sets, &[], &electric);
+    let mut bom = bom_of(&connectors, &sets, &[], &connector_library);
     // 用半角逗号测：全角逗号不是 CSV 分隔符，本来就不该加引号
     bom.gaps.push("某条缺项, 里面有逗号".to_string());
 

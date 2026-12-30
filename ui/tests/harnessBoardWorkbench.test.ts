@@ -73,7 +73,7 @@ vi.mock('../src/api/harness', () => ({
   saveHarnessExtras: vi.fn(async () => ({ fixedPoints: [], protections: [], attachments: [] })),
   seedHarnessTree: vi.fn(async () => tree)
 }))
-vi.mock('../src/api/electric', () => ({ listElectric: vi.fn(async () => []) }))
+vi.mock('../src/api/connectorLibrary', () => ({ listConnectorParts: vi.fn(async () => []) }))
 vi.mock('../src/api/uiExtra', () => ({
   uiExtraGet: vi.fn(async () => null),
   uiExtraSet: vi.fn(async () => undefined)

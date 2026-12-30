@@ -12,7 +12,7 @@ import { computed } from 'vue'
 
 import { pinKindColor, schematicPalette, wireColor } from '../../ui/schematicStyle'
 import { wireColorName } from '../../ui/domainColors'
-import { mm2Text } from '../../ui/electricForm'
+import { mm2Text } from '../../ui/connectorLibraryForm'
 import type { HarnessViewMode } from '../../ui/harnessBoard/harnessViewMode'
 import {
   schematicWireTrace,

@@ -1,17 +1,17 @@
 <script setup lang="ts">
 /**
- * 电器库左栏导览（方案 B）：类别 + 系列快捷筛选 + 库内统计。
+ * 接插件库左栏导览（方案 B）：类别 + 系列快捷筛选 + 库内统计。
  *
- * **只画 + emit**：当前筛哪一档、选哪一条归 `ElectricView` —— 切换时可能要先过
+ * **只画 + emit**：当前筛哪一档、选哪一条归 `ConnectorLibraryView` —— 切换时可能要先过
  * 「当前这条有未保存的改动」那一次确认，判断只有视图做得来。
  *
- * 类别计数来自后端 `electric_counts`（按关键字过滤、不含类别条件），所以 0 也显示：
+ * 类别计数来自后端 `connector_library_counts`（按关键字过滤、不含类别条件），所以 0 也显示：
  * 「盲堵 0」本身是「这库里没有」这个答案。系列快捷筛选是前端对已取回的列表做二次筛。
  */
 import { computed } from 'vue'
 
-import type { PartRow } from '../../api/electric'
-import { kindChipClass, PART_KINDS } from '../../ui/electricForm'
+import type { PartRow } from '../../api/connectorLibrary'
+import { kindChipClass, PART_KINDS } from '../../ui/connectorLibraryForm'
 
 const props = defineProps<{
   /** 已经按关键字 + 类别筛过、但还没按系列筛的行：用于判断哪些系列当前有件。 */

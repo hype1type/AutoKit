@@ -35,6 +35,7 @@ import PowerInspector from '../components/power/PowerInspector.vue'
 import PowerList from '../components/power/PowerList.vue'
 import PowerNav from '../components/power/PowerNav.vue'
 import PowerSlotBoard from '../components/power/PowerSlotBoard.vue'
+import { mcpEventMatchesProject, useMcpRefresh } from '../composables/useMcpRefresh'
 import { useAppStore } from '../stores/app'
 import { askSaveChanges, confirmAction, toastError, toastOk } from '../ui/feedback'
 import { clearLeaveGuard, setLeaveGuard } from '../ui/leaveGuard'
@@ -607,6 +608,24 @@ async function applyPowerNav(): Promise<void> {
   filter.value = 'all'
   query.value = ''
 }
+
+useMcpRefresh(async (event) => {
+  if (!mcpEventMatchesProject(event, app.projectId)) return
+  if (event.scope === 'device') {
+    // 电源页的配电盒 / 保险丝 / 接地会引用器件，器件列表不能留着旧的
+    wireDevices.value = await loadDevices()
+    if (busy.value || dirty.value) return
+    await load()
+    return
+  }
+  if (event.scope !== 'power' || busy.value) return
+  if (dirty.value) {
+    toastOk('MCP 已修改电源分配 / 接地；当前有未保存改动，草稿已保留')
+    return
+  }
+  await load()
+  toastOk('MCP 已修改电源分配 / 接地，已刷新')
+})
 
 onMounted(async () => {
   setLeaveGuard(leaveGuard)

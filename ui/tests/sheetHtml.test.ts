@@ -76,7 +76,7 @@ function bom(): BomRow {
         remark: []
       }
     ],
-    gaps: ['CN2 的型号没进电器库'],
+    gaps: ['CN2 的型号没进接插件库'],
     wireCount: 1,
     wireLengthMm: 1250,
     wireNoLength: 0,
@@ -115,7 +115,7 @@ describe('图纸文档 HTML', () => {
     expect(html).toContain('物料清单')
     expect(html).toContain('DJ7021')
     expect(html).toContain('算不全的地方（1）')
-    expect(html).toContain('CN2 的型号没进电器库')
+    expect(html).toContain('CN2 的型号没进接插件库')
     expect(html).toContain('标准件图册')
     expect(html).toContain('data:image/jpeg;base64,AAAA')
     expect(html).toContain('无图')

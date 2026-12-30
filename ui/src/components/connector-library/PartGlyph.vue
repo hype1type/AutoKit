@@ -1,13 +1,13 @@
 <script setup lang="ts">
 /**
- * 电器件的类别示意图形。
+ * 接插件物料的类别示意图形。
  *
  * 纯展示：类别决定轮廓（护套 / 端子 / 防水栓 / 盲堵），护套按孔数画小方孔。
- * 不参与数据判断，也不从件号反推任何字段 —— 那套规则在后端 `carre_core::electric`。
+ * 不参与数据判断，也不从件号反推任何字段 —— 那套规则在后端 `carre_core::connector_library`。
  */
 import { computed } from 'vue'
 
-import { kindChipClass } from '../../ui/electricForm'
+import { kindChipClass } from '../../ui/connectorLibraryForm'
 
 const props = defineProps<{
   kind: string
