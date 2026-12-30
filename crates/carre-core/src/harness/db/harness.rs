@@ -646,6 +646,15 @@ pub(crate) fn save_harness_self(harness: &Harness) -> Result<(), String> {
 }
 
 pub(crate) fn create_harness(project: &str, code: &str, name: &str) -> Result<Harness, String> {
+    create_harness_with_remark(project, code, name, "")
+}
+
+pub(crate) fn create_harness_with_remark(
+    project: &str,
+    code: &str,
+    name: &str,
+    remark: &str,
+) -> Result<Harness, String> {
     require_project(project)?;
     let code = code.trim().to_string();
     if code.is_empty() {
@@ -654,6 +663,7 @@ pub(crate) fn create_harness(project: &str, code: &str, name: &str) -> Result<Ha
     let id = next_id(all_harness_ids().iter().map(String::as_str), "h-");
     let mut harness = Harness::new(&id, &code);
     harness.name = name.trim().to_string();
+    harness.remark = remark.trim().to_string();
     harness.place_at(project_dir(project).join(&id));
     harness.db_backed = true;
     crate::db::with_conn(|conn| {

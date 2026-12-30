@@ -76,7 +76,25 @@ if (-not (Test-Path $tauri)) {
     throw "找不到 Tauri CLI，先在 ui/ 里跑一次 pnpm install：$tauri"
 }
 
-$tauriArgs = @('build', '--config', 'crates/carre-tauri/tauri.conf.json')
+# 先构建独立 MCP 程序（默认只读，可在设置页开启受控写入；Windows 端通过 stdio 启动它）。
+# Tauri 的 externalBin 需要带目标三元组后缀的 sidecar 文件，放在 crates/carre-tauri/binaries/。
+Write-Host '==> 构建 autokit-mcp（MCP stdio 程序，默认只读）' -ForegroundColor Cyan
+$mcpArgs = @('build', '-p', 'carre-mcp', '--bin', 'autokit-mcp')
+if (-not $DebugBuild) { $mcpArgs += '--release' }
+if ((Invoke-Native cargo @mcpArgs) -ne 0) { throw 'autokit-mcp 构建失败' }
+$profile = if ($DebugBuild) { 'debug' } else { 'release' }
+$hostLine = (& rustc -vV 2>$null | Where-Object { $_ -like 'host:*' } | Select-Object -First 1)
+if (-not $hostLine) { throw '无法通过 rustc -vV 解析目标三元组' }
+$hostTriple = ($hostLine -replace '^host:\s*', '').Trim()
+$mcpExe = Join-Path $root "target\$profile\autokit-mcp.exe"
+if (-not (Test-Path $mcpExe)) { throw "找不到 autokit-mcp.exe：$mcpExe" }
+$sidecarDir = Join-Path $root 'crates\carre-tauri\binaries'
+New-Item -ItemType Directory -Force -Path $sidecarDir | Out-Null
+$sidecar = Join-Path $sidecarDir "autokit-mcp-$hostTriple.exe"
+Copy-Item $mcpExe $sidecar -Force
+Write-Host "==> MCP sidecar: $sidecar" -ForegroundColor DarkGray
+
+$tauriArgs = @('build', '--config', 'crates/carre-tauri/tauri.conf.json', '--config', 'crates/carre-tauri/tauri.windows.conf.json')
 # `--debug` 时 Tauri 不会自动启用 custom-protocol，产出的 exe 会去连 devUrl
 # （本项目没配 devUrl）—— 窗口能开、后端能连，界面就是一片白，且不报错。
 # 所以 debug 必须显式带上这个 feature，把 ui/dist 打进 exe。
@@ -98,7 +116,6 @@ if ($Fast -and -not $DebugBuild) {
 Write-Host "==> tauri $($tauriArgs -join ' ')" -ForegroundColor Cyan
 if ((Invoke-Native $tauri @tauriArgs) -ne 0) { throw 'Tauri 构建失败' }
 
-$profile = if ($DebugBuild) { 'debug' } else { 'release' }
 $exe = Join-Path $root "target\$profile\AutoKit.exe"
 if (Test-Path $exe) {
     $size = [math]::Round((Get-Item $exe).Length / 1MB, 1)

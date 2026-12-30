@@ -80,8 +80,48 @@ pub(super) fn list_books(store: &Store) -> Result<Vec<BookSummary>, String> {
     Ok(out)
 }
 
+pub(super) fn list_books_readonly(store: &Store) -> Result<Vec<BookSummary>, String> {
+    let current = store.current_id_readonly();
+    let mut out: Vec<BookSummary> = code_book_db::list(KIND_CONNECTOR)?
+        .into_iter()
+        .map(|meta| {
+            let shown = if meta.name.trim().is_empty() {
+                meta.id.clone()
+            } else {
+                meta.name
+            };
+            BookSummary {
+                current: meta.id == current,
+                id: meta.id,
+                name: shown,
+                source: meta.source,
+                count: meta.count,
+            }
+        })
+        .collect();
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(out)
+}
+
 pub(super) fn load_book(store: &Store, id: &str) -> Result<CodeBook, String> {
     ensure_seeded(store)?;
+    let id = sanitize_id(id);
+    if id.is_empty() {
+        return Err("没给接插件代号表 id".to_string());
+    }
+    let Some((book, entries)) = code_book_db::load(KIND_CONNECTOR, &id)? else {
+        return Err(format!("找不到接插件代号表「{id}」"));
+    };
+    if book.version > BOOK_VERSION {
+        return Err(format!(
+            "这册接插件代号表是更新版本（{}）存的，当前程序只认到 {BOOK_VERSION}；先升级程序再打开",
+            book.version
+        ));
+    }
+    Ok(from_stored(book, entries))
+}
+
+pub(super) fn load_book_readonly(_store: &Store, id: &str) -> Result<CodeBook, String> {
     let id = sanitize_id(id);
     if id.is_empty() {
         return Err("没给接插件代号表 id".to_string());

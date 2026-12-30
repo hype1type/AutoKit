@@ -61,6 +61,11 @@ const ALLOWED: &[&str] = &[
     "terminal_book",
     "terminal_current",
     // ---- 备份 / 回收站 / 日志（只读查看）----
+    "mcp_status",
+    "mcp_check",
+    "mcp_start",
+    "mcp_stop",
+    "mcp_regenerate_token",
     "list_backups",
     "recent_logs",
     "scan_orphans",
@@ -301,6 +306,7 @@ mod tests {
             "schematic_editor_trash_restore",
             "schematic_editor_trash_purge",
             "schematic_editor_trash_empty",
+            "mcp_set_write_enabled",
         ] {
             assert!(!allowed_when_readonly(cmd), "{cmd} 应该被拦");
         }

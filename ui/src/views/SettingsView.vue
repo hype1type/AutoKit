@@ -50,6 +50,7 @@ import LookPane from '../components/settings/LookPane.vue'
 import PathsPane from '../components/settings/PathsPane.vue'
 import SettingGroup from '../components/settings/SettingGroup.vue'
 import SettingRow from '../components/settings/SettingRow.vue'
+import McpPane from '../components/settings/McpPane.vue'
 import SyncPane from '../components/settings/SyncPane.vue'
 import TerminalPane from '../components/settings/TerminalPane.vue'
 
@@ -453,6 +454,7 @@ onMounted(async () => {
             <circle cx="12.6" cy="11.8" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3" />
             <path d="M7.2 4.6 4.3 10.4M8.8 4.6l2.9 5.8M5 11.8h6" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" />
           </svg>
+          <svg v-else-if="item.value === 'mcp'" viewBox="0 0 16 16"><path d="M6 3.2v2.2M10 3.2v2.2M4.2 5.4h7.6v3.2a3.8 3.8 0 0 1-3.8 3.8A3.8 4 0 0 1 4.2 8.6V5.4Z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" /><path d="M8 12.4v1.4M6.4 9.2h.1M9.5 9.2h.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>
           <svg v-else-if="item.value === 'clean'" viewBox="0 0 16 16">
             <path d="M2.8 4.6h10.4M6 4.6V3.2h4v1.4M4.3 4.6l.5 8.2h6.4l.5-8.2M6.7 7v3.4M9.3 7v3.4" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
@@ -541,7 +543,7 @@ onMounted(async () => {
 
           <!-- 双端同步：本机共享、扫描 / 手动连接、增量 / 覆盖同步与同步前备份恢复 -->
           <SyncPane v-else-if="tab === 'sync'" />
-
+          <McpPane v-else-if="tab === 'mcp'" />
           <!-- 清理：孤儿扫描 + 图片回收站，两块自己读盘、自己回收缩略图 -->
           <CleanPane v-else-if="tab === 'clean'" />
 
@@ -675,10 +677,8 @@ onMounted(async () => {
 .nav-head {
   padding: 2px 8px 12px;
 }
-
 .nav-head b { display: block; font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); letter-spacing: 0.2px; color: var(--color-text); }
 .nav-head span { display: block; margin-top: 2px; font-size: var(--font-size-xs); color: var(--color-text-faint); }
-
 .nav-item {
   width: 100%;
   display: flex;
@@ -693,7 +693,6 @@ onMounted(async () => {
   cursor: pointer;
   transition: background var(--transition-fast), color var(--transition-fast);
 }
-
 .nav-item + .nav-item {
   margin-top: 2px;
 }

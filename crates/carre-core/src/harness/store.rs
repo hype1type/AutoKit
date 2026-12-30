@@ -58,6 +58,16 @@ pub fn create(project: &str, code: &str, name: &str) -> Result<Harness, String> 
     db::create_harness(project, code, name)
 }
 
+/// 建一条新线束，同时带上备注（MCP 受控写入一次成型，不先建后补）。
+pub fn create_with_remark(
+    project: &str,
+    code: &str,
+    name: &str,
+    remark: &str,
+) -> Result<Harness, String> {
+    db::create_harness_with_remark(project, code, name, remark)
+}
+
 /// 存一条线束并刷新清单头（接插件数会变）。
 pub fn save(project: &str, harness: &Harness) -> Result<HarnessHead, String> {
     require_project(project)?;

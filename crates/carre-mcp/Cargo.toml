@@ -1,0 +1,20 @@
+[package]
+name = "carre-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "AutoKit 汽车工具箱 MCP 服务（stdio + 本机 loopback HTTP，默认只读，可开启受控写入）"
+
+[lib]
+name = "carre_mcp"
+path = "src/lib.rs"
+
+[[bin]]
+name = "autokit-mcp"
+path = "src/bin/autokit-mcp.rs"
+
+[dependencies]
+carre-core = { path = "../carre-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
