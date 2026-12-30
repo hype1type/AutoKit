@@ -99,10 +99,14 @@ impl Service {
         let groups: Vec<Value> = GROUPS
             .iter()
             .map(|group| {
-                let names: Vec<&str> = visible
+                let group_tools: Vec<&tools::ToolDef> = visible
                     .iter()
                     .filter(|tool| tool.group == group.id)
-                    .map(|tool| tool.name)
+                    .collect();
+                let names: Vec<&str> = group_tools.iter().map(|tool| tool.name).collect();
+                let labels: serde_json::Map<String, Value> = group_tools
+                    .iter()
+                    .map(|tool| (tool.name.to_string(), Value::String(tool.label.to_string())))
                     .collect();
                 let available = if group.requires_data_tools {
                     self.caps.data_tools
@@ -118,6 +122,7 @@ impl Service {
                     "requiresDataTools": group.requires_data_tools,
                     "requiresWrite": group.requires_write,
                     "tools": names,
+                    "toolLabels": labels,
                 })
             })
             .collect();

@@ -6,6 +6,7 @@ import type { McpStatus } from '../src/api/mcp'
 import {
   MCP_CLIENT_TEMPLATES,
   buildAndroidMcpConfig,
+  buildHttpMcpConfig,
   buildMcpDiagnosis,
   buildWindowsMcpConfig,
   maskToken,
@@ -31,6 +32,7 @@ function status(overrides: Partial<McpStatus> = {}): McpStatus {
     dbMessage: null,
     running: false,
     url: null,
+    lanUrl: null,
     token: null,
     port: null,
     ...overrides
@@ -51,6 +53,17 @@ describe('MCP 接入页配置片段', () => {
     expect(config.mcpServers['autokit-android'].type).toBe('http')
     expect(config.mcpServers['autokit-android'].url).toBe('http://127.0.0.1:43123/mcp')
     expect(config.mcpServers['autokit-android'].headers.Authorization).toBe(
+      'Bearer abcd1234efgh5678'
+    )
+  })
+
+  it('HTTP 配置支持局域网地址与自定义客户端键名', () => {
+    const config = JSON.parse(
+      buildHttpMcpConfig('http://192.168.1.20:43123/mcp', 'abcd1234efgh5678', 'autokit-http')
+    )
+    expect(config.mcpServers['autokit-http'].type).toBe('http')
+    expect(config.mcpServers['autokit-http'].url).toBe('http://192.168.1.20:43123/mcp')
+    expect(config.mcpServers['autokit-http'].headers.Authorization).toBe(
       'Bearer abcd1234efgh5678'
     )
   })
@@ -86,7 +99,7 @@ describe('MCP 接入页配置片段', () => {
 
 
 describe('MCP 接入页静态守卫', () => {
-  const files = ['McpPane.vue', 'McpAccessCard.vue', 'McpDiagnosticsCard.vue'].map((name) =>
+  const files = ['McpPane.vue', 'McpAccessCard.vue', 'McpHttpServiceRows.vue', 'McpDiagnosticsCard.vue'].map((name) =>
     resolve(__dirname, `../src/components/settings/${name}`)
   )
   const viewPath = resolve(__dirname, '../src/views/SettingsView.vue')

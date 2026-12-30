@@ -8,10 +8,10 @@ AutoKit 作为 **MCP Server**：默认只读，外部 AI 客户端可以查询�
 
 | 层 | 位置 | 职责 |
 |---|---|---|
-| 共享 MCP 服务 | `crates/carre-mcp/` | 工具清单与 schema、平台过滤、只读查询 DTO、受控写入计划/变更集、JSON-RPC 分发、stdio 与 loopback HTTP |
+| 共享 MCP 服务 | `crates/carre-mcp/` | 工具清单与 schema、平台过滤、只读查询 DTO、受控写入计划/变更集、JSON-RPC 分发、stdio 与 HTTP |
 | 领域读取 | `crates/carre-core/` | 既有 `harness` / `catalog` / `electric` / `terminal` / `harness_code` / `connector_code` / `page` / `template` 读取接口 |
-| Windows 入口 | `autokit-mcp`（`crates/carre-mcp/src/bin/autokit-mcp.rs`） | 独立 stdio 进程；由 MCP 客户端直接拉起 |
-| Android 入口 | `crates/carre-tauri/src/commands/mcp.rs` | 应用内 `127.0.0.1:<随机端口>` loopback HTTP（Streamable HTTP 的 JSON 响应子集） |
+| Windows 入口 | `autokit-mcp`（`crates/carre-mcp/src/bin/autokit-mcp.rs`） | 独立 stdio 进程；由 MCP 客户端直接拉起；也可在应用内开启局域网 HTTP 服务 |
+| Android 入口 | `crates/carre-tauri/src/commands/mcp.rs` | 应用内 `0.0.0.0:<随机端口>` HTTP（Streamable HTTP 的 JSON 响应子集），同时提供本机与局域网地址 |
 | 设置页 | `ui/src/components/settings/McpPane.vue` 等 | 「设置 → MCP 接入」页签：状态、接入配置、能力清单、自检诊断 |
 
 MCP 层不提供 `invoke_command(name, args)` 透传；业务读取与受控写入全部复用 `carre-core`。
@@ -66,15 +66,20 @@ core 类型多数没有 `Serialize`，由 `carre-mcp` 手工映射成稳定的 c
 - `autokit-mcp --doctor [--data-root <DIR>]` 输出诊断 JSON；数据库未就绪退出码为 1。
 - `autokit-mcp --version` / `--help`。
 
-## Android 接入（本机 loopback HTTP）
+## HTTP 接入（Android 应用内 / Windows 可选局域网服务）
 
-- 设置 → MCP 接入 → 启用本机服务：绑定 `127.0.0.1:0`，随机端口；生成随机 Bearer Token。
-- 请求：`POST http://127.0.0.1:<port>/mcp`，`Authorization: Bearer <token>`，
-  `Content-Type: application/json`；请求返回 `200 application/json`，通知返回 `202 Accepted`。
+- 设置 → MCP 接入 → 启用服务：绑定 `0.0.0.0:0`，随机端口；生成随机 Bearer Token。
+  同一设备可用 `http://127.0.0.1:<port>/mcp`（本机地址），同一 Wi-Fi / 以太网内的其他设备
+  可用 `http://<本机局域网 IPv4>:<port>/mcp`（局域网地址，页面显示并支持复制）。
+- 请求：`POST /mcp`，`Authorization: Bearer <token>`，`Content-Type: application/json`；
+  请求返回 `200 application/json`，通知返回 `202 Accepted`。
 - 存在 `Origin` 头时只允许 `localhost` / `127.0.0.1` / `[::1]` / `tauri.localhost` / `null`，
-  其他来源返回 403；Token 错误返回 401；GET 等非 POST 返回 405。
-- Token 可在页面重新生成（旧 Token 立即失效）和复制；服务只在本应用进程内有效，
-  退出应用后停止，下次启动默认关闭。不申请局域网权限，不监听 `0.0.0.0`。
+  其他来源返回 403；Token 错误返回 401；GET 等非 POST 返回 405。原生 MCP 客户端通常不带 Origin。
+- Token 可在页面重新生成（旧 Token 立即失效）和复制；窄屏下 Token 显示自动省略，复制始终为完整值。
+- Android 17+ 首次开放局域网服务时会申请系统「附近的设备」本地网络权限，拒绝后无法启用；
+  Windows 首次开启时如弹出防火墙提示，需要允许专用网络访问。局域网内调用方需能访问设备 IP 与随机端口。
+- 服务只在本应用进程内有效，退出应用后停止，下次启动默认关闭。桌面端仍默认推荐 stdio 方式，
+  局域网 HTTP 为可选能力；Android 设置页同时展示本机地址、局域网地址和可复制的 HTTP 客户端配置。
 
 ## 受控写入（第一批）
 
@@ -133,5 +138,6 @@ Windows 独立进程直接通过 `carre-core` 的 SQLite 事务写入；若 Auto
 
 1. 设置页「自检与诊断」看数据根、数据库只读检查、MCP 程序 / 服务、工具数。
 2. Windows：`autokit-mcp --doctor --data-root "<数据根>"`；确认 `autokit-mcp.exe` 与 `AutoKit.exe` 同目录。
-3. Android：确认服务处于「运行中」且客户端 Token 未被重新生成；客户端与 AutoKit 在同一设备。
+3. 应用内 HTTP 服务：确认服务处于「运行中」且客户端 Token 未被重新生成；同设备用本机地址，跨设备用局域网地址。
+   Android 检查「附近的设备」权限，Windows 检查防火墙是否放行专用网络；跨设备还需处于同一网段且路由器未开启 AP 隔离。
 4. 数据库未就绪：先正常打开一次汽车工具箱完成初始化 / 迁移，再使用 MCP。

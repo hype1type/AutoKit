@@ -21,7 +21,7 @@ import {
 import { recentLogs } from '../../api/maintenance'
 import { confirmAction, toastError, toastOk } from '../../ui/feedback'
 import {
-  buildAndroidMcpConfig,
+  buildHttpMcpConfig,
   buildMcpDiagnosis,
   buildWindowsMcpConfig,
   maskToken,
@@ -48,7 +48,10 @@ const logsLoading = ref(false)
 const android = computed(() => status.value?.platform === 'android')
 const templateInfo = computed(() => templateDef(template.value))
 const windowsConfig = computed(() => buildWindowsMcpConfig(status.value))
-const androidConfig = computed(() => buildAndroidMcpConfig(status.value?.url, status.value?.token))
+const httpUrl = computed(() => status.value?.lanUrl || status.value?.url || null)
+const httpConfig = computed(() =>
+  buildHttpMcpConfig(httpUrl.value, status.value?.token, android.value ? 'autokit-android' : 'autokit-http')
+)
 const tokenText = computed(() => {
   const token = status.value?.token ?? ''
   if (!token) return '启用后生成'
@@ -130,14 +133,18 @@ async function toggleService(): Promise<void> {
     if (status.value.running) {
       status.value = await mcpStop()
       tokenVisible.value = false
-      toastOk('本机 MCP 服务已停止')
+      toastOk('MCP 服务已停止')
     } else {
       status.value = await mcpStart()
-      toastOk('本机 MCP 服务已开启（仅本机 127.0.0.1 可访问）')
+      toastOk(
+        status.value.lanUrl
+          ? `MCP 服务已开启，局域网地址：${status.value.lanUrl}`
+          : 'MCP 服务已开启（本机 127.0.0.1 可访问，未检测到局域网地址）'
+      )
     }
     await refreshCheck(false)
   } catch (err) {
-    toastError(err, status.value.running ? '停止本机 MCP 服务失败' : '开启本机 MCP 服务失败')
+    toastError(err, status.value.running ? '停止 MCP 服务失败' : '开启 MCP 服务失败')
   } finally {
     serviceBusy.value = false
   }
@@ -176,7 +183,7 @@ async function toggleLogs(): Promise<void> {
 }
 
 async function copyClientConfig(): Promise<void> {
-  await copy(android.value ? androidConfig.value : windowsConfig.value, '已复制客户端配置片段')
+  await copy(android.value ? httpConfig.value : windowsConfig.value, '已复制客户端配置片段')
 }
 
 async function copyDiagnosis(): Promise<void> {
@@ -253,7 +260,7 @@ onMounted(() => {
     </SettingRow>
 
     <template #foot>
-      客户端发起的是本机查询或受控写入：Windows 通过独立 stdio 进程，Android 通过应用内 127.0.0.1 loopback HTTP。关闭应用后服务不会常驻。
+      客户端发起的是查询或受控写入：Windows 默认通过独立 stdio 进程，也可开启应用内局域网 HTTP 服务；Android 通过应用内 HTTP 服务（支持本机与局域网）。应用内 HTTP 服务关闭应用后不会常驻。
     </template>
   </SettingGroup>
 
@@ -262,7 +269,7 @@ onMounted(() => {
     :template="template"
     :template-info="templateInfo"
     :windows-config="windowsConfig"
-    :android-config="androidConfig"
+    :http-config="httpConfig"
     :token-text="tokenText"
     :token-visible="tokenVisible"
     :service-busy="serviceBusy"

@@ -62,6 +62,8 @@ pub const GROUPS: &[ToolGroup] = &[
 #[derive(Debug, Clone)]
 pub struct ToolDef {
     pub name: &'static str,
+    /// 设置页能力清单使用的中文名称；工具协议里仍以 `name` 作为唯一标识。
+    pub label: &'static str,
     pub group: &'static str,
     pub description: &'static str,
     pub schema: Value,
@@ -137,30 +139,35 @@ pub fn all_tools() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "get_server_info",
+            label: "服务信息",
             group: "project",
             description: "返回 AutoKit MCP 服务信息：平台、只读状态、数据根、schema 版本和当前可用能力。",
             schema: obj(&[], json!({})),
         },
         ToolDef {
             name: "list_projects",
+            label: "项目列表",
             group: "project",
             description: "列出所有线束项目（项目 id、代号、名称、备注、建立日期）。",
             schema: obj(&[], json!({})),
         },
         ToolDef {
             name: "get_project_summary",
+            label: "项目概览",
             group: "project",
             description: "读取单个项目的概览：线束数量、器件数量、电源对象数量和线束清单摘要。",
             schema: obj(&["projectId"], json!({ "projectId": project_id() })),
         },
         ToolDef {
             name: "list_harnesses",
+            label: "线束列表",
             group: "project",
             description: "列出项目下的线束（id、线束号、名称、接插件数、备注）。",
             schema: obj(&["projectId"], json!({ "projectId": project_id() })),
         },
         ToolDef {
             name: "get_harness_overview",
+            label: "线束概览",
             group: "project",
             description: "读取单条线束的完整概览：接插件数、孔位完成度、导线统计与问题摘要，并列出节点/器件/电源计数。",
             schema: obj(
@@ -170,6 +177,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "check_harness",
+            label: "线束校验",
             group: "project",
             description: "校验单条线束并返回结构化问题列表：完成度缺项、导线端点/线号/长度问题、电源引用问题。",
             schema: obj(
@@ -179,6 +187,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_connectors",
+            label: "接插件列表",
             group: "harness",
             description: "列出线束内的接插件及孔位数、型号、角色、配对件和已用孔数。",
             schema: obj(
@@ -188,6 +197,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_pins",
+            label: "孔位列表",
             group: "harness",
             description: "列出孔位（可按 connectorId / 状态 / 信号关键词筛选），带用于连接端点查询的孔位、信号、线径与器件绑定。",
             schema: obj(
@@ -205,6 +215,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_wires",
+            label: "导线列表",
             group: "harness",
             description: "列出线束的物理导线（线号、两端接插件孔/并接点、线径、颜色、长度与来源），支持分页和按线号或接插件筛选。",
             schema: obj(
@@ -221,6 +232,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "get_wire_bom",
+            label: "导线物料清单",
             group: "harness",
             description: "按孔位、导线与固定点/包覆/附件推导线束物料清单（BOM），返回物料行和缺项提示。",
             schema: obj(
@@ -230,12 +242,14 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_devices",
+            label: "器件列表",
             group: "electrical",
             description: "列出项目内的器件（id、位号、名称、类别、系统、位置、类别摘要）。",
             schema: obj(&["projectId"], json!({ "projectId": project_id() })),
         },
         ToolDef {
             name: "get_device_detail",
+            label: "器件详情",
             group: "electrical",
             description: "读取单个器件的完整信息：基础属性、功能端口定义、绑定的接插件孔位位置。",
             schema: obj(
@@ -245,18 +259,21 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_logical_wires",
+            label: "逻辑导线列表",
             group: "electrical",
             description: "列出项目内原理图显式逻辑导线（器件端口之间的逻辑连接）。",
             schema: obj(&["projectId"], json!({ "projectId": project_id() })),
         },
         ToolDef {
             name: "get_power_summary",
+            label: "电源概览",
             group: "electrical",
             description: "读取项目电源分配与接地：保险丝、配电盒/馈电、接地点以及电源引用问题列表。",
             schema: obj(&["projectId"], json!({ "projectId": project_id() })),
         },
         ToolDef {
             name: "list_nodes",
+            label: "节点列表",
             group: "nodes",
             description: "列出线束走向树的全部节点与分支段（节点类型、名称、关联接插件、下级节点、分支段长度）。",
             schema: obj(
@@ -266,6 +283,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "get_node_detail",
+            label: "节点详情",
             group: "nodes",
             description: "读取单个走向节点的详情：属性、上级/下级节点、关联分支段及长度。",
             schema: obj(
@@ -279,6 +297,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "search_standard_parts",
+            label: "搜索标准件",
             group: "libraries",
             description: "按关键词搜索标准件目录（编号、名称、标准、备注、页次），只读查询。",
             schema: obj(
@@ -291,6 +310,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "search_electric_parts",
+            label: "搜索电器件",
             group: "libraries",
             description: "按关键词搜索电器件库（护套/端子/防水栓/盲堵），可按类型过滤，只读查询。",
             schema: obj(
@@ -304,6 +324,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_code_books",
+            label: "代号册列表",
             group: "libraries",
             description: "列出代号册：kind = terminal（端子代号） / harness（线束代号） / connector（接插件代号）。",
             schema: obj(
@@ -315,6 +336,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "get_code_book",
+            label: "代号册详情",
             group: "libraries",
             description: "读取一册代号册的完整条目：kind 同 list_code_books，id 从列表结果获取。",
             schema: obj(
@@ -327,12 +349,14 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_templates",
+            label: "模板列表",
             group: "data",
             description: "（Windows 数据工具）列出数据模板摘要（名称、标题、块数、是否有表、是否锁定、错误信息）。",
             schema: obj(&[], json!({})),
         },
         ToolDef {
             name: "get_template",
+            label: "模板详情",
             group: "data",
             description: "（Windows 数据工具）读取单个数据模板的完整定义（块、表列等）。",
             schema: obj(
@@ -342,12 +366,14 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_pages",
+            label: "数据页列表",
             group: "data",
             description: "（Windows 数据工具）列出工具数据页摘要（页名、标题、模板、条目数、修改时间）。",
             schema: obj(&[], json!({})),
         },
         ToolDef {
             name: "get_page",
+            label: "数据页详情",
             group: "data",
             description: "（Windows 数据工具）读取一个数据页的元信息与条目摘要（不返回完整块值，条目详情用 get_page_entry）。",
             schema: obj(
@@ -361,6 +387,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_page_entries",
+            label: "数据页条目列表",
             group: "data",
             description: "（Windows 数据工具）列出一个数据页的条目摘要（id、标题、更新时间、有值的块数）。",
             schema: obj(
@@ -375,6 +402,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "get_page_entry",
+            label: "数据页条目详情",
             group: "data",
             description: "（Windows 数据工具）读取数据页里单条目的全部块值与表数据。",
             schema: obj(
@@ -388,6 +416,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         // ---- 受控写入（默认关闭）----
         ToolDef {
             name: "plan_create_harness",
+            label: "预演新建线束",
             group: "write",
             description: "预演新建线束：校验项目与线束号后返回 change plan（不直接写入）；确认后调用 apply_change_plan 提交。",
             schema: obj(
@@ -403,6 +432,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "plan_update_harness",
+            label: "预演修改线束",
             group: "write",
             description: "预演修改线束基础信息（线束号 / 名称 / 备注，只改传入字段），返回 change plan；确认后用 apply_change_plan 提交。",
             schema: obj(
@@ -419,6 +449,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "plan_add_tree_node",
+            label: "预演新增节点",
             group: "write",
             description: "预演在走向树中新增一个节点及其父分支段（原子一体：不会留下孤立节点）。仅支持分支点 / 过孔 / 固定点，返回 change plan。",
             schema: obj(
@@ -440,6 +471,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "plan_update_tree_node",
+            label: "预演修改节点",
             group: "write",
             description: "预演修改走向节点名称或备注（不修改节点类型与连接关系），返回 change plan。",
             schema: obj(
@@ -456,6 +488,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "plan_update_tree_segment",
+            label: "预演修改分支段",
             group: "write",
             description: "预演修改分支段长度 / 长度来源 / 方向 / 包扎方式（走向距离修改入口），返回 change plan 与校验、导线统计影响；不会自动改写已有导线长度，按走向计算的导线需在界面重新应用。",
             schema: obj(
@@ -474,6 +507,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "apply_change_plan",
+            label: "提交变更计划",
             group: "write",
             description: "提交一次已预览的变更计划：在锁内重读、检查数据指纹防止过期、重新校验后写入，并记录可撤销的变更集。",
             schema: obj(
@@ -483,6 +517,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_change_sets",
+            label: "变更记录列表",
             group: "write",
             description: "列出最近通过 MCP 写入的变更集（可按 projectId / harnessId 筛选），包含摘要、时间和是否已撤销。",
             schema: obj(
@@ -497,6 +532,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "undo_change_set",
+            label: "撤销变更集",
             group: "write",
             description: "撤销一次 MCP 变更：先确认当前数据仍是该次写入后的状态，再恢复到写入前快照；有冲突会拒绝覆盖。",
             schema: obj(
@@ -558,6 +594,7 @@ mod tests {
     fn every_tool_belongs_to_a_known_group() {
         for tool in all_tools() {
             assert!(GROUPS.iter().any(|group| group.id == tool.group), "{}", tool.name);
+            assert!(!tool.label.trim().is_empty(), "{} 缺少中文名称", tool.name);
         }
     }
 

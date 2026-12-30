@@ -44,6 +44,13 @@ fn doctor_fails_then_reads_initialized_project() {
     let info: Value = serde_json::from_slice(&doctor.stdout).unwrap();
     assert_eq!(info["ok"], true);
     assert_eq!(info["readOnly"], true);
+    let project_group = info["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|group| group["id"] == "project")
+        .unwrap();
+    assert_eq!(project_group["toolLabels"]["get_server_info"], "服务信息");
 
     let mut child = Command::new(env!("CARGO_BIN_EXE_autokit-mcp"))
         .arg("--data-root")
