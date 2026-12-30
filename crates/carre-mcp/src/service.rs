@@ -9,7 +9,10 @@ use carre_core::platform::PlatformCapabilities;
 use serde_json::{json, Value};
 
 use crate::tools::{self, GROUPS};
-use crate::{harness_tools, library_tools, page_tools, settings, write_tools, SERVER_NAME, SERVER_VERSION};
+use crate::{
+    harness_tools, library_tools, page_tools, power_tools, settings, write_tools, SERVER_NAME,
+    SERVER_VERSION,
+};
 
 #[derive(Debug, Clone)]
 pub struct ServiceError {
@@ -99,10 +102,14 @@ impl Service {
         let groups: Vec<Value> = GROUPS
             .iter()
             .map(|group| {
-                let names: Vec<&str> = visible
+                let group_tools: Vec<&tools::ToolDef> = visible
                     .iter()
                     .filter(|tool| tool.group == group.id)
-                    .map(|tool| tool.name)
+                    .collect();
+                let names: Vec<&str> = group_tools.iter().map(|tool| tool.name).collect();
+                let labels: serde_json::Map<String, Value> = group_tools
+                    .iter()
+                    .map(|tool| (tool.name.to_string(), Value::String(tool.label.to_string())))
                     .collect();
                 let available = if group.requires_data_tools {
                     self.caps.data_tools
@@ -118,6 +125,7 @@ impl Service {
                     "requiresDataTools": group.requires_data_tools,
                     "requiresWrite": group.requires_write,
                     "tools": names,
+                    "toolLabels": labels,
                 })
             })
             .collect();
@@ -142,6 +150,13 @@ impl Service {
     }
 
     pub fn call_tool(&self, name: &str, args: &Value) -> Result<Value, ServiceError> {
+        let started = std::time::Instant::now();
+        let result = self.dispatch_tool(name, args);
+        crate::mcp_log::record_call(name, args, &result, started.elapsed().as_millis());
+        result
+    }
+
+    fn dispatch_tool(&self, name: &str, args: &Value) -> Result<Value, ServiceError> {
         let writes_enabled = self.writes_enabled();
         if !tools::tool_allowed(&self.caps, writes_enabled, name) {
             let known = tools::all_tools().iter().any(|tool| tool.name == name);
@@ -185,7 +200,22 @@ impl Service {
                 .unwrap_or_else(|e| e.into_inner());
             return write_tools::call(name, args, &mut state);
         }
-        if name.starts_with("search_") || name.starts_with("list_code_books") || name.starts_with("get_code_book") {
+        if matches!(
+            name,
+            "get_power_allocation" | "get_ground_allocation"
+        ) {
+            return power_tools::call(name, args);
+        }
+        if name.starts_with("search_")
+            || matches!(
+                name,
+                "lookup_standard_part"
+                    | "list_symbols"
+                    | "get_symbol"
+                    | "list_code_books"
+                    | "get_code_book"
+            )
+        {
             return library_tools::call(name, args);
         }
         harness_tools::call(name, args)

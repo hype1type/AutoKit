@@ -101,6 +101,17 @@ fn connector_code_uses_harness_code_and_two_digit_sequence() {
     assert_eq!(connector_code("EN", &[]), "EN01");
     // 线束号没填也给一个能看的编号，不产出单独的数字
     assert_eq!(connector_code("", &[]), "HX01");
+    // 线束代号本身以数字结尾（HX-0101）时，序号不能把线束号尾部数字也算进去
+    let numeric_tail = vec![Connector {
+        code: "HX-010101".to_string(),
+        ..Connector::default()
+    }];
+    assert_eq!(connector_code("HX-0101", &numeric_tail), "HX-010102");
+    let numeric_legacy = vec![Connector {
+        code: "HX-0101.C03".to_string(),
+        ..Connector::default()
+    }];
+    assert_eq!(connector_code("HX-0101", &numeric_legacy), "HX-010104");
 }
 
 // ───────────────────────────── 三态 ─────────────────────────────

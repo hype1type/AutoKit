@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 桌面端（stdio）与 Android（loopback HTTP）接入卡：纯展示 + emit，不持有状态。 */
+/** 桌面端（stdio / 可选局域网 HTTP）与 Android（HTTP）接入卡：纯展示 + emit，不持有状态。 */
 import { computed } from 'vue'
 
 import type { McpStatus } from '../../api/mcp'
@@ -9,6 +9,7 @@ import {
   type McpClientTemplateDef
 } from '../../ui/mcpConfig'
 import AppSelect from '../common/AppSelect.vue'
+import McpHttpServiceRows from './McpHttpServiceRows.vue'
 import SettingGroup from './SettingGroup.vue'
 import SettingRow from './SettingRow.vue'
 
@@ -17,7 +18,7 @@ const props = defineProps<{
   template: McpClientTemplate
   templateInfo: McpClientTemplateDef
   windowsConfig: string
-  androidConfig: string
+  httpConfig: string
   tokenText: string
   tokenVisible: boolean
   serviceBusy: boolean
@@ -41,10 +42,10 @@ function onTemplate(value: string): void {
 </script>
 
 <template>
-  <!-- ------------------------------ Windows / 桌面端 ------------------------------ -->
-  <SettingGroup
-    v-if="desktop"
-    title="桌面端接入（stdio）"
+  <template v-if="desktop">
+    <!-- ------------------------------ Windows / 桌面端 ------------------------------ -->
+    <SettingGroup
+      title="桌面端接入（stdio）"
     desc="复制配置到 MCP 客户端，由客户端直接启动同目录的 autokit-mcp 程序；不需要在本应用里开启监听端口。"
   >
     <template #icon>
@@ -100,16 +101,38 @@ function onTemplate(value: string): void {
       </div>
     </SettingRow>
 
-    <template #foot>
-      自检命令：<code>autokit-mcp --doctor --data-root "&lt;数据根目录&gt;"</code>；stdout 只输出 JSON-RPC，日志走 stderr。
-    </template>
-  </SettingGroup>
+      <template #foot>
+        自检命令：<code>autokit-mcp --doctor --data-root "&lt;数据根目录&gt;"</code>；stdout 只输出 JSON-RPC，日志走 stderr。
+      </template>
+    </SettingGroup>
 
-  <!-- ------------------------------ Android 本机服务 ------------------------------ -->
+    <SettingGroup
+      title="局域网 MCP 服务（可选）"
+      desc="不启用时，桌面端仍通过上面的 stdio 配置由客户端直接启动 autokit-mcp；需要让同一局域网内的其他设备通过 HTTP 调用时，可在此开启应用内服务。"
+    >
+      <McpHttpServiceRows
+        :status="status"
+        :http-config="httpConfig"
+        :token-text="tokenText"
+        :token-visible="tokenVisible"
+        :service-busy="serviceBusy"
+        :loading="loading"
+        @update:token-visible="emit('update:tokenVisible', $event)"
+        @toggle-service="emit('toggle-service')"
+        @regenerate-token="emit('regenerate-token')"
+        @copy="(value, okText) => emit('copy', value, okText)"
+      />
+      <template #foot>
+        局域网访问使用 Bearer Token 鉴权；Windows 首次开启时如弹出防火墙提示，请允许专用网络访问，否则其他设备会连接超时。
+      </template>
+    </SettingGroup>
+  </template>
+
+  <!-- ------------------------------ Android HTTP 服务 ------------------------------ -->
   <SettingGroup
-    v-else-if="android"
-    title="Android 本机服务（loopback HTTP）"
-    desc="在应用内开启 MCP Streamable HTTP 服务，只绑定 127.0.0.1 的随机端口，不带局域网访问；是否允许写入由上方受控写入开关决定。"
+    v-if="android"
+    title="Android MCP 服务（HTTP）"
+    desc="在应用内开启 MCP Streamable HTTP 服务，绑定随机端口并同时提供本机回环地址和局域网地址；同一局域网设备可通过局域网地址调用，是否允许写入由上方受控写入开关决定。"
   >
     <template #icon>
       <svg viewBox="0 0 16 16">
@@ -118,61 +141,21 @@ function onTemplate(value: string): void {
       </svg>
     </template>
 
-    <SettingRow
-      label="本机 MCP 服务"
-      desc="服务仅在本应用运行期间有效；退出应用、系统回收或从最近任务划掉后都会停止，下次启动默认关闭。"
-    >
-      <template #tag>
-        <span class="mcp-tag" :class="status?.running ? 'ok' : 'muted'">
-          {{ status?.running ? '运行中' : '未启用' }}
-        </span>
-      </template>
-      <button
-        class="mcp-btn"
-        :class="{ danger: status?.running, primary: !status?.running }"
-        type="button"
-        :disabled="serviceBusy || loading"
-        @click="emit('toggle-service')"
-      >
-        {{ serviceBusy ? '处理中…' : status?.running ? '停止服务' : '启用本机服务' }}
-      </button>
-    </SettingRow>
-
-    <SettingRow label="服务地址" desc="只监听本机回环地址，同一设备的 MCP 客户端才能连接。">
-      <div class="mcp-inline">
-        <code class="mcp-path selectable">{{ status?.url || '启用后显示' }}</code>
-        <button class="mcp-btn small" type="button" :disabled="!status?.url" @click="emit('copy', status?.url, '已复制服务地址')">
-          复制
-        </button>
-      </div>
-    </SettingRow>
-
-    <SettingRow label="访问 Token" desc="客户端请求需要带 Authorization: Bearer <token>；重新生成后旧 Token 立即失效。">
-      <div class="mcp-inline wrap">
-        <code class="mcp-path selectable">{{ tokenText }}</code>
-        <button class="mcp-btn small" type="button" :disabled="!status?.token" @click="emit('update:tokenVisible', !tokenVisible)">
-          {{ tokenVisible ? '隐藏' : '显示' }}
-        </button>
-        <button class="mcp-btn small" type="button" :disabled="!status?.token" @click="emit('copy', status?.token, '已复制访问 Token')">
-          复制
-        </button>
-        <button class="mcp-btn small" type="button" :disabled="!status?.running || serviceBusy" @click="emit('regenerate-token')">
-          重新生成
-        </button>
-      </div>
-    </SettingRow>
-
-    <SettingRow block label="客户端配置 JSON" desc="合并到支持 Streamable HTTP 的 MCP 客户端配置中；若客户端不支持 headers 字段，请按其文档配置 Bearer Token。">
-      <div class="mcp-code-wrap">
-        <button class="mcp-btn small copy-abs" type="button" :disabled="!status?.running" @click="emit('copy', androidConfig, '已复制 Android MCP 配置')">
-          复制
-        </button>
-        <pre class="mcp-code selectable">{{ androidConfig }}</pre>
-      </div>
-    </SettingRow>
+    <McpHttpServiceRows
+      :status="status"
+      :http-config="httpConfig"
+      :token-text="tokenText"
+      :token-visible="tokenVisible"
+      :service-busy="serviceBusy"
+      :loading="loading"
+      @update:token-visible="emit('update:tokenVisible', $event)"
+      @toggle-service="emit('toggle-service')"
+      @regenerate-token="emit('regenerate-token')"
+      @copy="(value, okText) => emit('copy', value, okText)"
+    />
 
     <template #foot>
-      Android 端不出现 Windows 专属的数据模板 / 数据页工具；服务不申请局域网权限，不对外网或同网段设备开放。
+      Android 端不出现 Windows 专属的数据模板 / 数据页工具；局域网调用需授予系统「附近的设备」本地网络权限，并在路由器 / 防火墙允许同网段访问。
     </template>
   </SettingGroup>
 </template>

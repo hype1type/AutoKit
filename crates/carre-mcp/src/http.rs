@@ -1,6 +1,7 @@
-//! 本机 loopback HTTP MCP 服务（Android 应用内使用）。
+//! 应用内 HTTP MCP 服务（Android 应用内 / Windows 桌面局域网可选服务）。
 //!
-//! 只绑定 `127.0.0.1:<随机端口>`，每个请求都校验 `Authorization: Bearer <token>`，
+//! 绑定 `0.0.0.0:<随机端口>`，同一设备可通过 loopback 地址访问，同一局域网设备
+//! 可通过本机局域网 IPv4 地址访问；每个请求都校验 `Authorization: Bearer <token>`，
 //! 存在 `Origin` 头时只允许本机 / Tauri 来源，避免浏览器网页借 DNS rebinding 调用。
 //! 传输层是 Streamable HTTP 的 JSON 响应子集：`POST /mcp` 收单条 JSON-RPC，
 //! 请求返回 `200 application/json`，通知返回 `202 Accepted`。
@@ -28,7 +29,10 @@ const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 #[serde(rename_all = "camelCase")]
 pub struct HostInfo {
     pub port: u16,
+    /// 本机回环地址，供同一设备上的客户端使用。
     pub url: String,
+    /// 局域网地址（http://<本机局域网 IPv4>:<port>/mcp），无法检测时为 None。
+    pub lan_url: Option<String>,
     pub token: String,
 }
 
@@ -41,11 +45,11 @@ pub struct Host {
 
 impl Host {
     pub fn start(caps: PlatformCapabilities) -> Result<Self, String> {
-        let listener = TcpListener::bind(("127.0.0.1", 0))
-            .map_err(|e| format!("绑定本机 MCP 端口失败：{e}"))?;
+        let listener = TcpListener::bind(("0.0.0.0", 0))
+            .map_err(|e| format!("绑定 MCP 端口失败：{e}"))?;
         let port = listener
             .local_addr()
-            .map_err(|e| format!("读取本机 MCP 端口失败：{e}"))?
+            .map_err(|e| format!("读取 MCP 端口失败：{e}"))?
             .port();
         listener
             .set_nonblocking(true)
@@ -75,7 +79,7 @@ impl Host {
                     }
                 }
             })
-            .map_err(|e| format!("启动本机 MCP 监听线程失败：{e}"))?;
+            .map_err(|e| format!("启动 MCP 监听线程失败：{e}"))?;
         Ok(Self {
             port,
             token: token_state,
@@ -90,9 +94,12 @@ impl Host {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
+        let lan_url = carre_core::sync::local_ip()
+            .map(|ip| format!("http://{ip}:{}/mcp", self.port));
         HostInfo {
             port: self.port,
             url: format!("http://127.0.0.1:{}/mcp", self.port),
+            lan_url,
             token,
         }
     }

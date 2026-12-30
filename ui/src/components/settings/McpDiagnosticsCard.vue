@@ -1,8 +1,18 @@
 <script setup lang="ts">
 /** 可用能力清单 + 自检诊断卡：按平台展示工具分组、自检项与近期日志。 */
-import type { McpCheckResult, McpStatus } from '../../api/mcp'
+import type { McpCheckResult, McpStatus, McpToolGroup } from '../../api/mcp'
 import SettingGroup from './SettingGroup.vue'
 import SettingRow from './SettingRow.vue'
+
+function formatTool(group: McpToolGroup, name: string): string {
+  const label = group.toolLabels?.[name]
+  return label ? `${label}（${name}）` : name
+}
+
+function groupToolsDesc(group: McpToolGroup): string {
+  if (group.tools.length) return group.tools.map((name) => formatTool(group, name)).join('、')
+  return group.requiresWrite ? '在「MCP 接入状态」开启受控写入后可用' : '当前平台不提供这组工具'
+}
 
 defineProps<{
   status: McpStatus | null
@@ -35,7 +45,7 @@ const emit = defineEmits<{
       v-for="group in status?.groups ?? []"
       :key="group.id"
       :label="group.label"
-      :desc="group.tools.length ? group.tools.join('、') : group.requiresWrite ? '在「MCP 接入状态」开启受控写入后可用' : '当前平台不提供这组工具'"
+      :desc="groupToolsDesc(group)"
     >
       <template #tag>
         <span class="mcp-tag" :class="group.available ? 'ok' : 'muted'">

@@ -1,8 +1,9 @@
-//! MCP 接入设置页命令：状态、自检、Android 应用内本机服务启停与 token 轮换。
+//! MCP 接入设置页命令：状态、自检、应用内 HTTP 服务启停与 token 轮换。
 //!
-//! Windows 端不启动进程内 HTTP 服务，而是给客户端生成指向同目录 `autokit-mcp.exe`
-//! 的 stdio 配置；Android 端用 `carre_mcp::http::Host` 在 `127.0.0.1` 随机端口
-//! 提供 Streamable HTTP，token 与生命周期只保存在当前进程内（重启后默认关闭）。
+//! Windows 端默认给客户端生成指向同目录 `autokit-mcp.exe` 的 stdio 配置，也可以
+//! 在应用内额外开启局域网 HTTP 服务；Android 端用 `carre_mcp::http::Host` 在
+//! `0.0.0.0` 随机端口提供 Streamable HTTP（同一设备走 loopback，同网段设备走局域网地址），
+//! token 与生命周期只保存在当前进程内（重启后默认关闭）。
 //! 受控写入默认关闭，可在设置页开启；开关落在 `<数据根>/carre/config/mcp/settings.json`。
 
 use carre_core::platform::{PlatformCapabilities, PlatformKind};
@@ -21,6 +22,8 @@ pub struct McpToolGroupDto {
     pub requires_data_tools: bool,
     pub requires_write: bool,
     pub tools: Vec<String>,
+    /// 工具名 → 中文名称，供设置页能力清单展示。
+    pub tool_labels: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Serialize)]
@@ -42,6 +45,7 @@ pub struct McpStatus {
     pub db_message: Option<String>,
     pub running: bool,
     pub url: Option<String>,
+    pub lan_url: Option<String>,
     pub token: Option<String>,
     pub port: Option<u16>,
 }
@@ -109,6 +113,17 @@ fn status_for<R: Runtime>(app: &AppHandle<R>, state: &AppState) -> McpStatus {
                                 .collect()
                         })
                         .unwrap_or_default(),
+                    tool_labels: row["toolLabels"]
+                        .as_object()
+                        .map(|labels| {
+                            labels
+                                .iter()
+                                .filter_map(|(name, label)| {
+                                    label.as_str().map(|text| (name.clone(), text.to_string()))
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default(),
                 })
                 .collect()
         })
@@ -118,7 +133,7 @@ fn status_for<R: Runtime>(app: &AppHandle<R>, state: &AppState) -> McpStatus {
         .as_deref()
         .map(|path| std::path::Path::new(path).is_file())
         .unwrap_or(false);
-    let (running, url, token, port) = {
+    let (running, url, lan_url, token, port) = {
         let guard = state.mcp_host.lock().unwrap_or_else(|e| e.into_inner());
         match guard.as_ref() {
             Some(host) => {
@@ -126,11 +141,12 @@ fn status_for<R: Runtime>(app: &AppHandle<R>, state: &AppState) -> McpStatus {
                 (
                     true,
                     Some(info.url),
+                    info.lan_url,
                     Some(info.token),
                     Some(info.port),
                 )
             }
-            None => (false, None, None, None),
+            None => (false, None, None, None, None),
         }
     };
     let db_check = carre_core::db::check_ready_readonly();
@@ -152,8 +168,26 @@ fn status_for<R: Runtime>(app: &AppHandle<R>, state: &AppState) -> McpStatus {
         db_message: db_check.err(),
         running,
         url,
+        lan_url,
         token,
         port,
+    }
+}
+
+fn service_detail(status: &McpStatus) -> String {
+    if !status.running {
+        return "未启用".to_string();
+    }
+    match status.lan_url.as_deref() {
+        Some(lan) => format!(
+            "运行中：{}（本机） / {}（局域网）",
+            status.url.as_deref().unwrap_or("—"),
+            lan
+        ),
+        None => format!(
+            "运行中：{}（未检测到局域网 IPv4 地址）",
+            status.url.as_deref().unwrap_or("—")
+        ),
     }
 }
 
@@ -197,20 +231,15 @@ pub fn mcp_check<R: Runtime>(app: AppHandle<R>, state: tauri::State<'_, AppState
     });
     match status.platform {
         PlatformKind::Android => {
-            let detail = if status.running {
-                status
-                    .url
-                    .clone()
-                    .map(|url| format!("运行中：{url}"))
-                    .unwrap_or_else(|| "运行中".to_string())
-            } else {
-                "未启用（需要在下方开启本机 MCP 服务）".to_string()
-            };
             items.push(McpCheckItem {
                 id: "service".to_string(),
-                label: "本机 MCP 服务".to_string(),
+                label: "MCP HTTP 服务".to_string(),
                 ok: true,
-                detail,
+                detail: if status.running {
+                    service_detail(&status)
+                } else {
+                    "未启用（需要在下方开启 MCP 服务）".to_string()
+                },
             });
         }
         _ => {
@@ -224,6 +253,16 @@ pub fn mcp_check<R: Runtime>(app: AppHandle<R>, state: tauri::State<'_, AppState
                 label: "MCP 程序".to_string(),
                 ok: status.binary_exists,
                 detail,
+            });
+            items.push(McpCheckItem {
+                id: "service".to_string(),
+                label: "局域网 MCP 服务".to_string(),
+                ok: true,
+                detail: if status.running {
+                    service_detail(&status)
+                } else {
+                    "未启用（stdio 客户端可直接启动程序；需要局域网调用时再开启）".to_string()
+                },
             });
         }
     }
@@ -246,11 +285,17 @@ pub fn mcp_check<R: Runtime>(app: AppHandle<R>, state: tauri::State<'_, AppState
 
 #[tauri::command]
 pub async fn mcp_start<R: Runtime>(app: AppHandle<R>) -> CmdResult<McpStatus> {
-    if PlatformKind::current() == PlatformKind::Windows {
-        return Err(
-            "Windows 端请让 MCP 客户端直接启动同目录的 autokit-mcp.exe（stdio），不需要开启进程内 HTTP 服务"
-                .to_string(),
-        );
+    #[cfg(target_os = "android")]
+    {
+        if !crate::mobile::local_network_granted(&app).await? {
+            let granted = crate::mobile::request_local_network(&app).await?;
+            if !granted {
+                return Err(
+                    "Android 17 需要允许「附近的设备」权限才能开放局域网 MCP：请在系统设置 → 应用 → 汽车工具箱 → 权限 中开启"
+                        .to_string(),
+                );
+            }
+        }
     }
     let handle = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
@@ -263,11 +308,15 @@ pub async fn mcp_start<R: Runtime>(app: AppHandle<R>) -> CmdResult<McpStatus> {
         let host = carre_mcp::http::Host::start(caps)?;
         let info = host.info();
         *guard = Some(host);
-        crate::log_info!("本机 MCP 服务已开启：{}", info.url);
+        crate::log_info!(
+            "MCP 服务已开启：{}（本机） / {}（局域网）",
+            info.url,
+            info.lan_url.as_deref().unwrap_or("未检测到局域网地址")
+        );
         Ok(())
     })
     .await
-    .map_err(|e| format!("开启本机 MCP 服务线程异常：{e}"))?;
+    .map_err(|e| format!("开启 MCP 服务线程异常：{e}"))?;
     result?;
     let state = app.state::<AppState>();
     Ok(status_for(&app, &state))
@@ -285,12 +334,12 @@ pub async fn mcp_stop<R: Runtime>(app: AppHandle<R>) -> CmdResult<McpStatus> {
             .take();
         if let Some(host) = old {
             host.stop();
-            crate::log_info!("本机 MCP 服务已停止");
+            crate::log_info!("MCP 服务已停止");
         }
         Ok(())
     })
     .await
-    .map_err(|e| format!("停止本机 MCP 服务线程异常：{e}"))?;
+    .map_err(|e| format!("停止 MCP 服务线程异常：{e}"))?;
     result?;
     let state = app.state::<AppState>();
     Ok(status_for(&app, &state))
@@ -316,10 +365,10 @@ pub fn mcp_regenerate_token<R: Runtime>(app: AppHandle<R>) -> CmdResult<McpStatu
         let state = app.state::<AppState>();
         let guard = state.mcp_host.lock().unwrap_or_else(|e| e.into_inner());
         let Some(host) = guard.as_ref() else {
-            return Err("本机 MCP 服务尚未启用，先开启服务再重新生成 Token".to_string());
+            return Err("MCP 服务尚未启用，先开启服务再重新生成 Token".to_string());
         };
         host.rotate_token();
-        crate::log_info!("本机 MCP 服务 Token 已重新生成");
+        crate::log_info!("MCP 服务 Token 已重新生成");
     }
     let state = app.state::<AppState>();
     Ok(status_for(&app, &state))

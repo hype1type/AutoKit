@@ -127,7 +127,7 @@ pub struct AppState {
     tree_context: Mutex<TreeCtx>,
     /// 局域网双端同步的共享端句柄（开启共享时持有快照 + 监听线程）。
     pub sync_host: Mutex<Option<carre_core::sync::Host>>,
-    /// Android 应用内本机 MCP loopback HTTP 服务句柄（关闭 / 退出时释放）。
+    /// 应用内 MCP HTTP 服务句柄（Android / Windows 局域网调用；关闭 / 退出时释放）。
     pub mcp_host: Mutex<Option<carre_mcp::http::Host>>,
 }
 

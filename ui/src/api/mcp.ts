@@ -9,6 +9,7 @@ export interface McpToolGroup {
   requiresDataTools: boolean
   requiresWrite: boolean
   tools: string[]
+  toolLabels: Record<string, string>
 }
 
 export interface McpStatus {
@@ -28,6 +29,7 @@ export interface McpStatus {
   dbMessage: string | null
   running: boolean
   url: string | null
+  lanUrl: string | null
   token: string | null
   port: number | null
 }

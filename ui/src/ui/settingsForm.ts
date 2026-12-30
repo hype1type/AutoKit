@@ -101,7 +101,7 @@ export const TABS: readonly TabDef[] = [
     label: 'MCP 接入',
     navDesc: 'MCP Server、受控写入与自检',
     pageDesc:
-      '让外部 AI 客户端查询线束、器件、电源、节点与资料库；默认只读，可在页内开启受控写入（先预览计划、再提交，可撤销）。Windows 使用独立 stdio 程序，Android 使用应用内本机 loopback HTTP 服务。'
+      '让外部 AI 客户端查询线束、器件、电源、节点与资料库；默认只读，可在页内开启受控写入（先预览计划、再提交，可撤销）。Windows 支持独立 stdio 程序及应用内局域网 HTTP 服务；Android 使用应用内 HTTP 服务（支持本机与局域网）。'
   },
   {
     value: 'clean',

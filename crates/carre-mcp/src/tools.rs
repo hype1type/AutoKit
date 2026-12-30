@@ -41,7 +41,7 @@ pub const GROUPS: &[ToolGroup] = &[
     },
     ToolGroup {
         id: "libraries",
-        label: "标准件、电器库与代号册",
+        label: "标准件、电器库、符号库与代号册",
         requires_data_tools: false,
         requires_write: false,
     },
@@ -62,6 +62,8 @@ pub const GROUPS: &[ToolGroup] = &[
 #[derive(Debug, Clone)]
 pub struct ToolDef {
     pub name: &'static str,
+    /// 设置页能力清单使用的中文名称；工具协议里仍以 `name` 作为唯一标识。
+    pub label: &'static str,
     pub group: &'static str,
     pub description: &'static str,
     pub schema: Value,
@@ -132,35 +134,89 @@ fn optional_text(desc: &str) -> Value {
     })
 }
 
+/// 在已有 properties 对象上追加字段（写工具共享孔位 / 导线字段，不重复抄 schema）。
+fn with_props(base: Value, extra: Value) -> Value {
+    let mut map = match base {
+        Value::Object(map) => map,
+        other => return other,
+    };
+    if let Value::Object(extra) = extra {
+        for (key, value) in extra {
+            map.entry(key).or_insert(value);
+        }
+    }
+    Value::Object(map)
+}
+
+fn pin_patch_props() -> Value {
+    json!({
+        "state": { "type": "string", "enum": ["已用", "空置", "预留"], "description": "可选：孔状态" },
+        "signal": optional_text("可选：信号名（如 KL30 / CAN_H）；null 清空"),
+        "code": optional_text("可选：规范代号；null 清空"),
+        "desc": optional_text("可选：功能描述；修改后描述来源记为「手动」，null 清空"),
+        "kind": optional_text("可选：孔类型（如 电源 / 接地 / 信号）；null 清空"),
+        "dir": optional_text("可选：方向；null 清空"),
+        "currentMa": { "type": ["integer", "null"], "minimum": 0, "maximum": 4294967295u64, "description": "可选：额定电流（mA）；null 清空" },
+        "wireMm2": { "type": ["number", "null"], "minimum": 0, "maximum": 1000, "description": "可选：线径要求（mm²，0.35 这类小数）；null 清空" },
+        "terminalSeries": optional_text("可选：端子系列（2.8 / 4.8 / 6.3）；null 清空"),
+        "fuse": optional_text("可选：供电保险丝 id（如 f-0001）；状态为已用时校验存在性；null 清空"),
+        "fuseTerminal": { "type": ["string", "null"], "enum": ["IN", "OUT", "", null], "description": "可选：保险丝虚拟端子 IN / OUT；null 清空" },
+        "ground": optional_text("可选：接地点 id（如 gp-0001）；状态为已用时校验存在性；null 清空"),
+        "deviceId": optional_text("可选：绑定的器件 id；null 清空"),
+        "devicePort": optional_text("可选：器件功能端口 id；null 清空"),
+        "remark": optional_text("可选：备注；null 清空"),
+    })
+}
+
+fn with_pin_patch(base: Value) -> Value {
+    with_props(base, pin_patch_props())
+}
+
+fn wire_endpoint_props() -> Value {
+    json!({
+        "fromConnectorId": optional_text("可选：起点接插件 id；null 清空"),
+        "fromPin": optional_text("可选：起点孔号；null 清空"),
+        "fromNode": optional_text("可选：起点节点/外部端点；null 清空"),
+        "toConnectorId": optional_text("可选：终点接插件 id；null 清空"),
+        "toPin": optional_text("可选：终点孔号；null 清空"),
+        "toNode": optional_text("可选：终点节点/外部端点；null 清空"),
+    })
+}
+
 
 pub fn all_tools() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "get_server_info",
+            label: "服务信息",
             group: "project",
             description: "返回 AutoKit MCP 服务信息：平台、只读状态、数据根、schema 版本和当前可用能力。",
             schema: obj(&[], json!({})),
         },
         ToolDef {
             name: "list_projects",
+            label: "项目列表",
             group: "project",
             description: "列出所有线束项目（项目 id、代号、名称、备注、建立日期）。",
             schema: obj(&[], json!({})),
         },
         ToolDef {
             name: "get_project_summary",
+            label: "项目概览",
             group: "project",
             description: "读取单个项目的概览：线束数量、器件数量、电源对象数量和线束清单摘要。",
             schema: obj(&["projectId"], json!({ "projectId": project_id() })),
         },
         ToolDef {
             name: "list_harnesses",
+            label: "线束列表",
             group: "project",
             description: "列出项目下的线束（id、线束号、名称、接插件数、备注）。",
             schema: obj(&["projectId"], json!({ "projectId": project_id() })),
         },
         ToolDef {
             name: "get_harness_overview",
+            label: "线束概览",
             group: "project",
             description: "读取单条线束的完整概览：接插件数、孔位完成度、导线统计与问题摘要，并列出节点/器件/电源计数。",
             schema: obj(
@@ -170,6 +226,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "check_harness",
+            label: "线束校验",
             group: "project",
             description: "校验单条线束并返回结构化问题列表：完成度缺项、导线端点/线号/长度问题、电源引用问题。",
             schema: obj(
@@ -179,6 +236,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_connectors",
+            label: "接插件列表",
             group: "harness",
             description: "列出线束内的接插件及孔位数、型号、角色、配对件和已用孔数。",
             schema: obj(
@@ -188,6 +246,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_pins",
+            label: "孔位列表",
             group: "harness",
             description: "列出孔位（可按 connectorId / 状态 / 信号关键词筛选），带用于连接端点查询的孔位、信号、线径与器件绑定。",
             schema: obj(
@@ -205,22 +264,43 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_wires",
+            label: "导线查询",
             group: "harness",
-            description: "列出线束的物理导线（线号、两端接插件孔/并接点、线径、颜色、长度与来源），支持分页和按线号或接插件筛选。",
+            description: "查询线束的物理导线（线号、两端接插件孔/并接点、线径、颜色、长度与来源），支持分页、关键词（线号/线色/备注/接插件编号名称/端点信号/节点/外部端点）以及接插件、节点、信号、线色、长度来源筛选。查单根完整详情用 get_wire_detail。",
             schema: obj(
                 &["projectId", "harnessId"],
                 json!({
                     "projectId": project_id(),
                     "harnessId": harness_id(),
-                    "keyword": s("可选：按线号 / 颜色 / 备注关键词筛选"),
-                    "connectorId": s("可选：只看起点或终点接到这个接插件的导线"),
+                    "keyword": s("可选：关键词模糊筛选（线号 / 颜色 / 备注 / 起终点接插件编号名称 / 端点信号 / 节点 / 外部端点）"),
+                    "connectorId": s("可选：只看起点或终点接到这个接插件的导线（支持接插件 id 或编号）"),
+                    "nodeId": s("可选：只看起点或终点落在这个节点（并接点 / 走向节点）上的导线"),
+                    "signal": s("可选：按端点孔的信号名 / 代号 / 功能描述模糊筛选"),
+                    "color": s("可选：按线色筛选（主色或条色，如 红 / 红白）"),
+                    "lengthSource": s("可选：长度来源筛选（实测 / 计算 / 估算 / 未填）"),
                     "limit": opt_limit(),
                     "offset": opt_offset(),
                 })
             ),
         },
         ToolDef {
+            name: "get_wire_detail",
+            label: "导线详情",
+            group: "harness",
+            description: "读取单根物理导线的完整信息：导线属性、起终点解析（接插件与孔位/信号/器件绑定、并接点或走向节点、搭铁/保险丝/器件端口外部端点）、经过的分支段。wireId 与 wireNo 至少提供一个。",
+            schema: obj(
+                &["projectId", "harnessId"],
+                json!({
+                    "projectId": project_id(),
+                    "harnessId": harness_id(),
+                    "wireId": s("可选：导线 id（如 w-0001）；与 wireNo 至少提供一个"),
+                    "wireNo": s("可选：线号（如 W0001）；与 wireId 至少提供一个"),
+                })
+            ),
+        },
+        ToolDef {
             name: "get_wire_bom",
+            label: "导线物料清单",
             group: "harness",
             description: "按孔位、导线与固定点/包覆/附件推导线束物料清单（BOM），返回物料行和缺项提示。",
             schema: obj(
@@ -230,12 +310,14 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_devices",
+            label: "器件列表",
             group: "electrical",
             description: "列出项目内的器件（id、位号、名称、类别、系统、位置、类别摘要）。",
             schema: obj(&["projectId"], json!({ "projectId": project_id() })),
         },
         ToolDef {
             name: "get_device_detail",
+            label: "器件详情",
             group: "electrical",
             description: "读取单个器件的完整信息：基础属性、功能端口定义、绑定的接插件孔位位置。",
             schema: obj(
@@ -245,18 +327,47 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_logical_wires",
+            label: "逻辑导线列表",
             group: "electrical",
             description: "列出项目内原理图显式逻辑导线（器件端口之间的逻辑连接）。",
             schema: obj(&["projectId"], json!({ "projectId": project_id() })),
         },
         ToolDef {
             name: "get_power_summary",
+            label: "电源概览",
             group: "electrical",
-            description: "读取项目电源分配与接地：保险丝、配电盒/馈电、接地点以及电源引用问题列表。",
+            description: "读取项目电源与接地原始清单（保险丝、配电盒/馈电、接地点以及电源引用问题列表）；需要每条保险丝下挂了哪些孔、负载与上游链路用 get_power_allocation，需要每个搭铁点压了哪些孔用 get_ground_allocation。",
             schema: obj(&["projectId"], json!({ "projectId": project_id() })),
         },
         ToolDef {
+            name: "get_power_allocation",
+            label: "电源分配",
+            group: "electrical",
+            description: "跨线束汇总电源分配：每条保险丝下游挂载孔位成员、负载合计（mA）、额定、是否过载、上游链路、所属配电盒/馈电，配电盒馈电列表、未指定保险丝的电源孔以及问题/提示。可按 fuse（id 或编号）只看一条保险丝。",
+            schema: obj(
+                &["projectId"],
+                json!({
+                    "projectId": project_id(),
+                    "fuse": s("可选：只看某条保险丝（id 或编号，如 f-0001 / F02）"),
+                })
+            ),
+        },
+        ToolDef {
+            name: "get_ground_allocation",
+            label: "接地分配",
+            group: "electrical",
+            description: "跨线束汇总接地：每个搭铁点压接的孔位成员、成员数、按固定形式（螺栓/螺纹孔/穿孔螺栓/快插/接地夹/编织带）算出的容量与是否超限、电流合计，以及未指定搭铁点的接地孔。可按 ground（id 或编号）只看一个搭铁点。",
+            schema: obj(
+                &["projectId"],
+                json!({
+                    "projectId": project_id(),
+                    "ground": s("可选：只看某个搭铁点（id 或编号，如 gp-0001 / G1）"),
+                })
+            ),
+        },
+        ToolDef {
             name: "list_nodes",
+            label: "节点列表",
             group: "nodes",
             description: "列出线束走向树的全部节点与分支段（节点类型、名称、关联接插件、下级节点、分支段长度）。",
             schema: obj(
@@ -266,6 +377,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "get_node_detail",
+            label: "节点详情",
             group: "nodes",
             description: "读取单个走向节点的详情：属性、上级/下级节点、关联分支段及长度。",
             schema: obj(
@@ -279,18 +391,60 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "search_standard_parts",
+            label: "搜索标准件",
             group: "libraries",
-            description: "按关键词搜索标准件目录（编号、名称、标准、备注、页次），只读查询。",
+            description: "搜索标准件目录（编号、名称、标准、备注、页次）。query 是单段编号/型号时按标准件编号规则解析：取目录最长前缀、拆企业/特征/品种/规格/性能/表面处理等字段、挂规格明细并解析公称直径，结果附带 lookup（同 lookup_standard_part）。",
             schema: obj(
                 &["query"],
                 json!({
-                    "query": s("搜索关键词（编号或名称）"),
+                    "query": s("搜索关键词（编号 / 完整型号 / 名称 / 标准号），如 Q2580825F61、Q32012 或 螺栓"),
                     "limit": opt_limit(),
+                    "offset": opt_offset(),
                 })
             ),
         },
         ToolDef {
+            name: "lookup_standard_part",
+            label: "标准件编号查询",
+            group: "libraries",
+            description: "按标准件编号规则解析一条编号或完整型号：解析出的目录编号与目录条目（是否命中）、自动公称直径、逐字段解析结果（企业代号/特征代号/品种/尺寸规格/机械性能/表面处理/分型等）、规格视图与核对结果。",
+            schema: obj(
+                &["code"],
+                json!({
+                    "code": s("标准件编号或完整型号，如 Q2580825F61、HGQ32012T13F61"),
+                })
+            ),
+        },
+        ToolDef {
+            name: "list_symbols",
+            label: "符号库列表",
+            group: "libraries",
+            description: "查询标准符号库（GB/T 4728 / IEC 60617 / DIN 72552 内置摘编 + 项目自定义符号，自定义同 id 覆盖内置）。支持关键词（名称/英文名/id/分类/标准/说明/关键词）、分类、状态、来源筛选；返回符号摘要，查端子与图形用 get_symbol。",
+            schema: obj(
+                &[],
+                json!({
+                    "query": s("可选：搜索名称 / 英文名 / id / 关键词 / 标准号 / 说明"),
+                    "category": s("可选：按分类筛选，如 保护器件 / 接地与电源 / 控制与开关 / 负载执行 / 控制单元 / 传感器 / 电子元件 / 连接器件 / 通信与总线 / 图纸辅助 / 自定义"),
+                    "status": s("可选：按状态筛选（启用 / 待审核 / 草稿 / 已停用）"),
+                    "source": { "type": "string", "enum": ["内置", "自定义"], "description": "可选：按来源筛选" },
+                    "limit": opt_limit(),
+                    "offset": opt_offset(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "get_symbol",
+            label: "符号详情",
+            group: "libraries",
+            description: "读取单个符号的完整定义：属性、关键词、端子列表（代号/功能名/默认去向）与图形数据（内置为 24×24 SVG 片段，自定义为 template 与 elements 图元）。id 先用 list_symbols 查。",
+            schema: obj(
+                &["id"],
+                json!({ "id": s("符号 id（如 connector、fuse、relay、custom-...）") })
+            ),
+        },
+        ToolDef {
             name: "search_electric_parts",
+            label: "搜索电器件",
             group: "libraries",
             description: "按关键词搜索电器件库（护套/端子/防水栓/盲堵），可按类型过滤，只读查询。",
             schema: obj(
@@ -304,6 +458,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_code_books",
+            label: "代号册列表",
             group: "libraries",
             description: "列出代号册：kind = terminal（端子代号） / harness（线束代号） / connector（接插件代号）。",
             schema: obj(
@@ -315,6 +470,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "get_code_book",
+            label: "代号册详情",
             group: "libraries",
             description: "读取一册代号册的完整条目：kind 同 list_code_books，id 从列表结果获取。",
             schema: obj(
@@ -327,12 +483,14 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_templates",
+            label: "模板列表",
             group: "data",
             description: "（Windows 数据工具）列出数据模板摘要（名称、标题、块数、是否有表、是否锁定、错误信息）。",
             schema: obj(&[], json!({})),
         },
         ToolDef {
             name: "get_template",
+            label: "模板详情",
             group: "data",
             description: "（Windows 数据工具）读取单个数据模板的完整定义（块、表列等）。",
             schema: obj(
@@ -342,12 +500,14 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_pages",
+            label: "数据页列表",
             group: "data",
             description: "（Windows 数据工具）列出工具数据页摘要（页名、标题、模板、条目数、修改时间）。",
             schema: obj(&[], json!({})),
         },
         ToolDef {
             name: "get_page",
+            label: "数据页详情",
             group: "data",
             description: "（Windows 数据工具）读取一个数据页的元信息与条目摘要（不返回完整块值，条目详情用 get_page_entry）。",
             schema: obj(
@@ -361,6 +521,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_page_entries",
+            label: "数据页条目列表",
             group: "data",
             description: "（Windows 数据工具）列出一个数据页的条目摘要（id、标题、更新时间、有值的块数）。",
             schema: obj(
@@ -375,6 +536,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "get_page_entry",
+            label: "数据页条目详情",
             group: "data",
             description: "（Windows 数据工具）读取数据页里单条目的全部块值与表数据。",
             schema: obj(
@@ -388,6 +550,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         // ---- 受控写入（默认关闭）----
         ToolDef {
             name: "plan_create_harness",
+            label: "预演新建线束",
             group: "write",
             description: "预演新建线束：校验项目与线束号后返回 change plan（不直接写入）；确认后调用 apply_change_plan 提交。",
             schema: obj(
@@ -403,6 +566,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "plan_update_harness",
+            label: "预演修改线束",
             group: "write",
             description: "预演修改线束基础信息（线束号 / 名称 / 备注，只改传入字段），返回 change plan；确认后用 apply_change_plan 提交。",
             schema: obj(
@@ -419,6 +583,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "plan_add_tree_node",
+            label: "预演新增节点",
             group: "write",
             description: "预演在走向树中新增一个节点及其父分支段（原子一体：不会留下孤立节点）。仅支持分支点 / 过孔 / 固定点，返回 change plan。",
             schema: obj(
@@ -440,6 +605,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "plan_update_tree_node",
+            label: "预演修改节点",
             group: "write",
             description: "预演修改走向节点名称或备注（不修改节点类型与连接关系），返回 change plan。",
             schema: obj(
@@ -456,6 +622,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "plan_update_tree_segment",
+            label: "预演修改分支段",
             group: "write",
             description: "预演修改分支段长度 / 长度来源 / 方向 / 包扎方式（走向距离修改入口），返回 change plan 与校验、导线统计影响；不会自动改写已有导线长度，按走向计算的导线需在界面重新应用。",
             schema: obj(
@@ -473,7 +640,132 @@ pub fn all_tools() -> Vec<ToolDef> {
             ),
         },
         ToolDef {
+            name: "plan_create_connector",
+            label: "预演新增接插件",
+            group: "write",
+            description: "预演新增一个接插件并按孔数初始化孔位表（标准配置、1..N 号空置孔）；code 留空自动生成，返回 change plan。",
+            schema: obj(
+                &["projectId", "harnessId", "name", "cavities"],
+                json!({
+                    "projectId": project_id(),
+                    "harnessId": harness_id(),
+                    "name": s("接插件名称（如 蓄电池插头）"),
+                    "code": s("可选：接插件编号（如 HX-010101）；留空按线束代号自动生成两位序号"),
+                    "model": s("可选：护套型号/件号；空 = 未绑定型号"),
+                    "role": { "type": "string", "enum": ["", "插头", "插座", "无线"], "description": "公母/角色；空 = 未填" },
+                    "cavities": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "孔数（1..1000），会据此生成孔位表" },
+                    "deviceId": s("可选：所属器件 id（先用 list_devices 查）；空 = 对接件/悬空端"),
+                    "remark": s("可选：备注"),
+                    "sheets": { "type": "array", "items": { "type": "string" }, "description": "可选：所在图页，格式「图号/页次」" },
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_update_connector",
+            label: "预演修改接插件",
+            group: "write",
+            description: "预演修改接插件字段（编号 / 名称 / 型号 / 角色 / 孔数 / 所属器件 / 备注 / 图页）。改孔数会同步扩缩孔位表；缩孔若裁到有内容或导线引用的孔会被拒绝。",
+            schema: obj(
+                &["projectId", "harnessId", "connectorId"],
+                json!({
+                    "projectId": project_id(),
+                    "harnessId": harness_id(),
+                    "connectorId": s("接插件 id（如 c-0001，先用 list_connectors 查）"),
+                    "code": optional_text("可选：新的接插件编号（不能为空）"),
+                    "name": optional_text("可选：新的名称；null 清空"),
+                    "model": optional_text("可选：新的护套型号；null 清空"),
+                    "role": { "type": ["string", "null"], "enum": ["", "插头", "插座", "无线", null], "description": "可选：角色；空或 null 清空" },
+                    "cavities": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "可选：新的孔数；会同步扩缩孔位表" },
+                    "deviceId": optional_text("可选：所属器件 id；null 清空"),
+                    "remark": optional_text("可选：备注；null 清空"),
+                    "sheets": { "type": ["array", "null"], "items": { "type": "string" }, "description": "可选：整份图页列表；null 或 [] 清空" },
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_add_pin",
+            label: "预演新增孔位",
+            group: "write",
+            description: "预演在接插件已有孔数范围内新增一个孔位并填写字段；若该接插件还没有孔位表会先按孔数初始化整表。孔号必须等于 1..cavities，已存在请改用 plan_update_pin。",
+            schema: obj(
+                &["projectId", "harnessId", "connectorId", "pin"],
+                with_pin_patch(json!({
+                    "projectId": project_id(),
+                    "harnessId": harness_id(),
+                    "connectorId": s("接插件 id（先用 list_connectors 查）"),
+                    "pin": s("孔号（1..cavities 的整数，如 \"1\"）"),
+                    "note": change_note(),
+                }))
+            ),
+        },
+        ToolDef {
+            name: "plan_update_pin",
+            label: "预演修改孔位",
+            group: "write",
+            description: "预演修改接插件某个孔位的字段（只改传入字段）；状态仅限 已用 / 空置 / 预留，保险丝/接地/器件端口引用会校验。",
+            schema: obj(
+                &["projectId", "harnessId", "connectorId", "pin"],
+                with_pin_patch(json!({
+                    "projectId": project_id(),
+                    "harnessId": harness_id(),
+                    "connectorId": s("接插件 id（先用 list_connectors 查）"),
+                    "pin": s("孔号（如 \"1\"，先用 list_pins 查）"),
+                    "note": change_note(),
+                }))
+            ),
+        },
+        ToolDef {
+            name: "plan_create_wire",
+            label: "预演新增导线",
+            group: "write",
+            description: "预演新增一根导线（wireNo 留空自动生成 W0001 形式线号）。端点支持接插件孔（fromConnectorId+fromPin）或节点/外部端点（fromNode：并接点 id、gnd:搭铁点id、port:器件id:端口id、fuse:保险丝id:IN/OUT），一个端点只能一种落点。",
+            schema: obj(
+                &["projectId", "harnessId"],
+                with_props(json!({
+                        "projectId": project_id(),
+                        "harnessId": harness_id(),
+                        "wireNo": s("可选：线号；留空自动生成"),
+                        "wireMm2": { "type": ["number", "null"], "minimum": 0, "maximum": 1000, "description": "可选：线径（mm²，0.35 这类小数；null = 未填）" },
+                        "color": optional_text("可选：主色代号"),
+                        "color2": optional_text("可选：条色代号"),
+                        "lengthMm": nullable_len(),
+                        "lengthSource": length_src(),
+                        "group": optional_text("可选：线组"),
+                        "segments": { "type": ["array", "null"], "items": { "type": "string" }, "description": "可选：经过的分支段 id 列表（需存在于当前线束走向树）" },
+                        "remark": optional_text("可选：备注"),
+                        "note": change_note(),
+                    }), wire_endpoint_props())
+            ),
+        },
+        ToolDef {
+            name: "plan_update_wire",
+            label: "预演修改导线",
+            group: "write",
+            description: "预演修改导线字段（只改传入字段）。改端点时一个端点仍只能一种落点：从接插件孔改成节点时，把接插件字段传 null 清空；从节点改成接插件孔时，把对应的 node 字段传 null 清空。清空长度可用 lengthMm:null（lengthSource 会一并清空）。",
+            schema: obj(
+                &["projectId", "harnessId", "wireId"],
+                with_props(json!({
+                        "projectId": project_id(),
+                        "harnessId": harness_id(),
+                        "wireId": s("导线 id（如 w-0001，先用 list_wires 查）"),
+                        "wireNo": optional_text("可选：新的线号（不能为空）"),
+                        "wireMm2": { "type": ["number", "null"], "minimum": 0, "maximum": 1000, "description": "可选：线径（mm²）；null 清空" },
+                        "color": optional_text("可选：主色代号；null 清空"),
+                        "color2": optional_text("可选：条色代号；null 清空"),
+                        "lengthMm": nullable_len(),
+                        "lengthSource": length_src(),
+                        "group": optional_text("可选：线组；null 清空"),
+                        "segments": { "type": ["array", "null"], "items": { "type": "string" }, "description": "可选：整份经过分支段 id 列表；null 或 [] 清空" },
+                        "remark": optional_text("可选：备注；null 清空"),
+                        "note": change_note(),
+                    }), wire_endpoint_props())
+            ),
+        },
+        ToolDef {
             name: "apply_change_plan",
+            label: "提交变更计划",
             group: "write",
             description: "提交一次已预览的变更计划：在锁内重读、检查数据指纹防止过期、重新校验后写入，并记录可撤销的变更集。",
             schema: obj(
@@ -483,6 +775,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_change_sets",
+            label: "变更记录列表",
             group: "write",
             description: "列出最近通过 MCP 写入的变更集（可按 projectId / harnessId 筛选），包含摘要、时间和是否已撤销。",
             schema: obj(
@@ -497,6 +790,7 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "undo_change_set",
+            label: "撤销变更集",
             group: "write",
             description: "撤销一次 MCP 变更：先确认当前数据仍是该次写入后的状态，再恢复到写入前快照；有冲突会拒绝覆盖。",
             schema: obj(
@@ -558,6 +852,7 @@ mod tests {
     fn every_tool_belongs_to_a_known_group() {
         for tool in all_tools() {
             assert!(GROUPS.iter().any(|group| group.id == tool.group), "{}", tool.name);
+            assert!(!tool.label.trim().is_empty(), "{} 缺少中文名称", tool.name);
         }
     }
 
@@ -565,15 +860,27 @@ mod tests {
     fn write_tools_hidden_until_writes_enabled() {
         let windows = PlatformCapabilities::for_platform(PlatformKind::Windows);
         let off = visible_tools(&windows, false);
-        assert_eq!(off.len(), 26);
+        assert_eq!(off.len(), 32);
         assert!(!tool_allowed(&windows, false, "apply_change_plan"));
         let on = visible_tools(&windows, true);
-        assert_eq!(on.len(), 34);
+        assert_eq!(on.len(), 46);
         assert!(tool_allowed(&windows, true, "apply_change_plan"));
         assert!(tool_allowed(&windows, true, "plan_update_tree_segment"));
-        assert_eq!(all_tools().len(), 34);
+        assert_eq!(all_tools().len(), 46);
         let android = PlatformCapabilities::for_platform(PlatformKind::Android);
-        assert_eq!(visible_tools(&android, false).len(), 20);
-        assert_eq!(visible_tools(&android, true).len(), 28);
+        assert_eq!(visible_tools(&android, false).len(), 26);
+        assert_eq!(visible_tools(&android, true).len(), 40);
+        for name in [
+            "plan_create_connector",
+            "plan_update_connector",
+            "plan_add_pin",
+            "plan_update_pin",
+            "plan_create_wire",
+            "plan_update_wire",
+        ] {
+            assert!(tool_allowed(&windows, true, name));
+            assert!(tool_allowed(&android, true, name));
+            assert!(!tool_allowed(&windows, false, name));
+        }
     }
 }

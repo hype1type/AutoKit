@@ -143,6 +143,44 @@
   -webkit-user-select: text;
 }
 
+.mcp-addr-stack {
+  align-items: flex-start;
+  width: 100%;
+  max-width: none;
+}
+
+.mcp-addr-stack .mcp-inline {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.mcp-addr-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+.mcp-token-line {
+  justify-content: flex-start;
+  width: 100%;
+}
+
+.mcp-path.mcp-token {
+  max-width: min(320px, 42vw);
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  word-break: normal;
+}
+
 .mcp-code-wrap {
   position: relative;
   width: 100%;

@@ -61,14 +61,18 @@ export function buildWindowsMcpConfig(status: McpStatus | null | undefined): str
   )
 }
 
-/** Android：生成连接本机 loopback Streamable HTTP 服务的配置片段。 */
-export function buildAndroidMcpConfig(url: string | null | undefined, token: string | null | undefined): string {
+/** 生成连接应用内 Streamable HTTP 服务的配置片段。 */
+export function buildHttpMcpConfig(
+  url: string | null | undefined,
+  token: string | null | undefined,
+  serverKey = 'autokit'
+): string {
   const endpoint = url?.trim() || 'http://127.0.0.1:<port>/mcp'
   const bearer = token?.trim() || '<启用服务后生成的 token>'
   return JSON.stringify(
     {
       mcpServers: {
-        'autokit-android': {
+        [serverKey]: {
           type: 'http',
           url: endpoint,
           headers: {
@@ -80,6 +84,11 @@ export function buildAndroidMcpConfig(url: string | null | undefined, token: str
     null,
     2
   )
+}
+
+/** Android：保留旧调用名，生成 loopback/局域网 Streamable HTTP 配置片段。 */
+export function buildAndroidMcpConfig(url: string | null | undefined, token: string | null | undefined): string {
+  return buildHttpMcpConfig(url, token, 'autokit-android')
 }
 
 export function maskToken(token: string | null | undefined): string {
@@ -104,7 +113,8 @@ export function buildMcpDiagnosis(
   lines.push(`数据库只读检查: ${status?.dbReady ? '通过' : `失败 - ${status?.dbMessage ?? '未知原因'}`}`)
   lines.push(`MCP 程序: ${status?.binaryPath ?? '—'} (${status?.binaryExists ? '存在' : '不存在'})`)
   lines.push(`可用工具数: ${status?.toolCount ?? 0}`)
-  lines.push(`本机服务: ${status?.running ? `运行中 ${status?.url ?? ''}` : '未启用'}`)
+  lines.push(`MCP 服务: ${status?.running ? `运行中 ${status?.url ?? ''}` : '未启用'}`)
+  lines.push(`局域网地址: ${status?.lanUrl ?? '—'}`)
   if (check?.items?.length) {
     lines.push('')
     lines.push('自检结果:')

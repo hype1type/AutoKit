@@ -305,6 +305,14 @@ pub fn splice_uses(nodes: &[Node], wires: &[Wire], connectors: &[Connector]) -> 
 
 /// 并接点自身的硬门（挡保存）。
 pub fn splice_problems(nodes: &[Node]) -> Vec<String> {
+    splice_problem_items(nodes)
+        .into_iter()
+        .map(|problem| problem.message)
+        .collect()
+}
+
+/// 与 [`splice_problems`] 同一套规则，额外带按并接点 id 生成的稳定 `key`。
+pub fn splice_problem_items(nodes: &[Node]) -> Vec<HarnessProblem> {
     let mut problems = Vec::new();
     let mut seen: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
 
@@ -316,8 +324,13 @@ pub fn splice_problems(nodes: &[Node]) -> Vec<String> {
         }
         let key = name.to_lowercase();
         if let Some(first) = seen.get(&key) {
-            problems.push(format!(
-                "并接点名称 {name} 用了两次（另一个是 {first}）：图上两个一样的名字分不出是哪一个"
+            let mut ids = [first.as_str(), node.id.as_str()];
+            ids.sort_unstable();
+            problems.push(HarnessProblem::new(
+                format!("splice-name-dup|{}|{}", ids[0], ids[1]),
+                format!(
+                    "并接点名称 {name} 用了两次（另一个是 {first}）：图上两个一样的名字分不出是哪一个"
+                ),
             ));
         } else {
             seen.insert(key, node.id.clone());
@@ -339,6 +352,29 @@ pub fn wire_end_problems(
     devices: &[Device],
     fuses: &[Fuse],
 ) -> Vec<String> {
+    let key = {
+        let id = wire.id.trim();
+        if id.is_empty() {
+            wire.no.trim().to_string()
+        } else {
+            id.to_string()
+        }
+    };
+    wire_end_problem_items_keyed(wire, &key, nodes, grounds, devices, fuses)
+        .into_iter()
+        .map(|problem| problem.message)
+        .collect()
+}
+
+/// 与 [`wire_end_problems`] 同一套规则，`wire_key` 由调用方传入稳定导线标识。
+pub(crate) fn wire_end_problem_items_keyed(
+    wire: &Wire,
+    wire_key: &str,
+    nodes: &[Node],
+    grounds: &[GroundPoint],
+    devices: &[Device],
+    fuses: &[Fuse],
+) -> Vec<HarnessProblem> {
     let mut problems = Vec::new();
     let name = if wire.no.trim().is_empty() {
         String::new()
@@ -352,12 +388,15 @@ pub fn wire_end_problems(
             text
         }
     };
-    for (from, side) in [(true, "起点"), (false, "终点")] {
+    for (from, side, side_key) in [(true, "起点", "from"), (false, "终点", "to")] {
         let end = wire_end(wire, from);
         if end.is_conflict() {
-            problems.push(format!(
-                "{}{side}同时指了节点和接插件孔：一个端点只能有一个落点",
-                label(name.clone())
+            problems.push(HarnessProblem::new(
+                format!("wire-end|{wire_key}|{side_key}|conflict"),
+                format!(
+                    "{}{side}同时指了节点和接插件孔：一个端点只能有一个落点",
+                    label(name.clone())
+                ),
             ));
             continue;
         }
@@ -368,14 +407,20 @@ pub fn wire_end_problems(
         // `gnd:` 后面空着（只手打了前缀）也当没填：指不到具体螺栓就是接不上
         if node.starts_with(GND_PREFIX) {
             match end.ground_id() {
-                None => problems.push(format!(
-                    "{}{side}写了搭铁点前缀却没写是哪一个（`gnd:gp-0001` 这种）",
-                    label(name.clone())
+                None => problems.push(HarnessProblem::new(
+                    format!("wire-end|{wire_key}|{side_key}|gnd-empty"),
+                    format!(
+                        "{}{side}写了搭铁点前缀却没写是哪一个（`gnd:gp-0001` 这种）",
+                        label(name.clone())
+                    ),
                 )),
                 Some(id) if !grounds.iter().any(|item| item.id.trim() == id) => {
-                    problems.push(format!(
-                        "{}{side}指向的搭铁点 {id} 不存在（可能被删了）",
-                        label(name.clone())
+                    problems.push(HarnessProblem::new(
+                        format!("wire-end|{wire_key}|{side_key}|gnd-missing|{id}"),
+                        format!(
+                            "{}{side}指向的搭铁点 {id} 不存在（可能被删了）",
+                            label(name.clone())
+                        ),
                     ))
                 }
                 Some(_) => {}
@@ -384,22 +429,33 @@ pub fn wire_end_problems(
         }
         if node.starts_with(PORT_PREFIX) {
             match end.device_port() {
-                None => problems.push(format!(
-                    "{}{side}的器件端口格式不对（应写 `port:器件id:端口id`）",
-                    label(name.clone())
+                None => problems.push(HarnessProblem::new(
+                    format!("wire-end|{wire_key}|{side_key}|port-format"),
+                    format!(
+                        "{}{side}的器件端口格式不对（应写 `port:器件id:端口id`）",
+                        label(name.clone())
+                    ),
                 )),
                 Some((device_id, port_id)) => match devices.iter().find(|item| item.id.trim() == device_id) {
-                    None => problems.push(format!(
-                        "{}{side}指向的器件 {device_id} 不存在（可能被删了）",
-                        label(name.clone())
+                    None => problems.push(HarnessProblem::new(
+                        format!("wire-end|{wire_key}|{side_key}|port-device-missing|{device_id}"),
+                        format!(
+                            "{}{side}指向的器件 {device_id} 不存在（可能被删了）",
+                            label(name.clone())
+                        ),
                     )),
                     Some(device)
                         if !device.functional.ports.iter().any(|port| port.id.trim() == port_id) =>
                     {
-                        problems.push(format!(
-                            "{}{side}指向 {} 上不存在的端口 {port_id}",
-                            label(name.clone()),
-                            if device.tag.trim().is_empty() { device_id } else { device.tag.trim() }
+                        problems.push(HarnessProblem::new(
+                            format!(
+                                "wire-end|{wire_key}|{side_key}|port-missing|{device_id}|{port_id}"
+                            ),
+                            format!(
+                                "{}{side}指向 {} 上不存在的端口 {port_id}",
+                                label(name.clone()),
+                                if device.tag.trim().is_empty() { device_id } else { device.tag.trim() }
+                            ),
                         ))
                     }
                     Some(_) => {}
@@ -409,14 +465,20 @@ pub fn wire_end_problems(
         }
         if node.starts_with(FUSE_PREFIX) {
             match end.fuse_terminal() {
-                None => problems.push(format!(
-                    "{}{side}的保险丝端子格式不对（应写 `fuse:保险丝id:IN` 或 `fuse:保险丝id:OUT`）",
-                    label(name.clone())
+                None => problems.push(HarnessProblem::new(
+                    format!("wire-end|{wire_key}|{side_key}|fuse-format"),
+                    format!(
+                        "{}{side}的保险丝端子格式不对（应写 `fuse:保险丝id:IN` 或 `fuse:保险丝id:OUT`）",
+                        label(name.clone())
+                    ),
                 )),
                 Some((fuse_id, _)) if !fuses.iter().any(|item| item.id.trim() == fuse_id) => {
-                    problems.push(format!(
-                        "{}{side}指向的保险丝 {fuse_id} 不存在（可能被删了）",
-                        label(name.clone())
+                    problems.push(HarnessProblem::new(
+                        format!("wire-end|{wire_key}|{side_key}|fuse-missing|{fuse_id}"),
+                        format!(
+                            "{}{side}指向的保险丝 {fuse_id} 不存在（可能被删了）",
+                            label(name.clone())
+                        ),
                     ))
                 }
                 Some(_) => {}
@@ -424,13 +486,19 @@ pub fn wire_end_problems(
             continue;
         }
         match find_splice(nodes, &end.node) {
-            None => problems.push(format!(
-                "{}{side}指向的并接点不存在（可能被删了）",
-                label(name.clone())
+            None => problems.push(HarnessProblem::new(
+                format!("wire-end|{wire_key}|{side_key}|splice-missing|{}", end.node.trim()),
+                format!(
+                    "{}{side}指向的并接点不存在（可能被删了）",
+                    label(name.clone())
+                ),
             )),
-            Some(node) if node.name.trim().is_empty() => problems.push(format!(
-                "{}{side}连在没起名的并接点上：先在导线表里给它一个名字",
-                label(name.clone())
+            Some(node) if node.name.trim().is_empty() => problems.push(HarnessProblem::new(
+                format!("wire-end|{wire_key}|{side_key}|splice-unnamed|{}", node.id.trim()),
+                format!(
+                    "{}{side}连在没起名的并接点上：先在导线表里给它一个名字",
+                    label(name.clone())
+                ),
             )),
             Some(_) => {}
         }
