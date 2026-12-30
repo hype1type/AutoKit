@@ -42,10 +42,12 @@ pub fn start<R: Runtime>(app: AppHandle<R>) {
             if text == last {
                 continue;
             }
-            last = text;
             let Ok(doc) = serde_json::from_str::<Value>(&text) else {
+                // 写入方用原子替换，正常不会读到半截文件；万一读坏也只等下次变化，不重放。
+                last = text;
                 continue;
             };
+            last = text;
             let doc_seq = doc.get("seq").and_then(Value::as_u64).unwrap_or(0);
             let events = doc
                 .get("events")
