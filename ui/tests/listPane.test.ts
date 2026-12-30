@@ -1,7 +1,7 @@
 /**
  * 工具页左侧目录栏的收起 / 展开。
  *
- * 三个页面（线束清单 / 电器库 / 反查）用的是同一个组件，所以这里钉住了就等于三处都钉住：
+ * 三个页面（线束清单 / 接插件库 / 反查）用的是同一个组件，所以这里钉住了就等于三处都钉住：
  * 展开时有标题和条数、收起后只剩一条窄边、窄边点得回来、Ctrl+B 与按钮等价。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -77,7 +77,7 @@ describe('目录栏', () => {
     expect(wrapper.find('.rows').exists()).toBe(true)
   })
 
-  it('各页各记各的：收起线束不影响电器件', async () => {
+  it('各页各记各的：收起线束不影响接插件物料', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)
     const store = useAppStore()

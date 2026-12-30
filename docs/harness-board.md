@@ -2420,7 +2420,7 @@ CN5/CN6/CN7 三台一根线都没有、并接点 J1 空着、`经过分支` 全�
 ### 46.5 端子系列改成可搜索下拉
 
 原来 `端子系列` 是自由 `el-input`（placeholder `6.3`）。现在换成 `el-select`
-（`filterable` + `allow-create`），候选来自电器库里 `类别=端子` 的 `series` 去重 ——
+（`filterable` + `allow-create`），候选来自接插件库里 `类别=端子` 的 `series` 去重 ——
 写库外的系列仍然允许：新端子还没入库时也得能填。
 
 候选由 `HarnessView.vue` 在 `onMounted` 里读一次库传下来（和 `fuses` / `grounds` 同一个传法）；

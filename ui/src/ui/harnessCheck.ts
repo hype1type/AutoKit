@@ -103,7 +103,7 @@ export interface CheckInput {
   splices?: SpliceRow[]
   tree?: TreeDoc | null
   /**
-   * 电器库里的端子件。压接范围（`wireLo/wireHi`）与额定电流都在件上，
+   * 接插件库里的端子件。压接范围（`wireLo/wireHi`）与额定电流都在件上，
    * 不在孔上 —— 孔只写系列（`6.3`）。没传 = 这条束没法判压接，不报。
    */
   terminals?: PartRow[]

@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
-<title>电器库 · 目录 UI 优化</title>
+<title>接插件库 · 目录 UI 优化</title>
 <style>
   :root {
     --bg: #f5f6f8;
@@ -226,7 +226,7 @@
 <body>
 <div class="wrap">
 
-  <h1>电器库 · 目录（左侧清单）UI 优化</h1>
+  <h1>接插件库 · 目录（左侧清单）UI 优化</h1>
   <p class="lede">
     下面所有内容都用<b>库里真实的 9 条数据</b>渲染，宽度是真实的 380px，字号与令牌取自
     <code>ui/src/styles/base.css</code>。左边「现在」那一栏不是画的示意图，是把
@@ -239,7 +239,7 @@
     <code>.row</code> 是<b>全局</b>工具类，带 <code>display:flex</code>。组件自己的 <code>.row</code>
     没写 <code>display</code>，压不掉它 —— 于是本该上下两行（件号行 / 名称行）成了同一行里的两段，
     件号、类别章、名称、摘要四样抢 358px。<code>base.css</code> 里那句注释「两行会被并成一行（线束目录踩过）」
-    说的就是这件事，这次电器库又踩了一遍。
+    说的就是这件事，这次接插件库又踩了一遍。
   </p>
 
   <div class="cmp">
@@ -247,7 +247,7 @@
       <div class="cap"><span class="t">现在</span><span class="bad" id="now-stat">—</span></div>
       <div class="pane now">
         <div class="pane-head">
-          <span class="pane-title">电器件</span><span class="pane-count">9</span>
+          <span class="pane-title">接插件物料</span><span class="pane-count">9</span>
           <span class="fill"></span><span class="fold">«</span>
         </div>
         <div class="list" id="now-list"></div>
@@ -258,7 +258,7 @@
       <div class="cap"><span class="t">优化后</span><span class="good" id="after-stat">—</span></div>
       <div class="pane after">
         <div class="pane-head">
-          <span class="pane-title">电器件</span><span class="pane-count">9</span>
+          <span class="pane-title">接插件物料</span><span class="pane-count">9</span>
           <span class="fill"></span><span class="fold">«</span>
         </div>
         <div class="seg" id="seg"></div>
@@ -336,7 +336,7 @@
     <div class="body">
       <section class="pane list-pane after">
         <div class="pane-head">
-          <span class="pane-title">电器件</span><span class="pane-count">9</span>
+          <span class="pane-title">接插件物料</span><span class="pane-count">9</span>
           <span class="fill"></span><span class="fold">«</span>
         </div>
         <div class="seg" id="seg2"></div>

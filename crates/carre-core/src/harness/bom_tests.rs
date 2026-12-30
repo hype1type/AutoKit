@@ -156,7 +156,7 @@ fn unknown_or_wrong_kind_model_is_reported() {
     assert!(
         bom.gaps
             .iter()
-            .any(|gap| gap.contains("电器库里没有 DJ9999")),
+            .any(|gap| gap.contains("接插件库里没有 DJ9999")),
         "{:?}",
         bom.gaps
     );

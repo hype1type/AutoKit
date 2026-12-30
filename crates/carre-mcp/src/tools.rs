@@ -41,7 +41,7 @@ pub const GROUPS: &[ToolGroup] = &[
     },
     ToolGroup {
         id: "libraries",
-        label: "标准件、电器库、符号库与代号册",
+        label: "标准件、接插件库、符号库与代号册",
         requires_data_tools: false,
         requires_write: false,
     },
@@ -578,9 +578,9 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "search_electric_parts",
-            label: "搜索电器件",
+            label: "搜索接插件物料",
             group: "libraries",
-            description: "按关键词搜索电器件库（护套/端子/防水栓/盲堵），可按类型过滤，只读查询。",
+            description: "按关键词搜索接插件库（护套/端子/防水栓/盲堵），可按类型过滤，只读查询。",
             schema: obj(
                 &["query"],
                 json!({
@@ -1148,9 +1148,9 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "plan_save_electric_part",
-            label: "预演新增或修改电器件",
+            label: "预演新增或修改接插件物料",
             group: "write",
-            description: "预演新增或修改电器库条目（code 为件号，按大小写不敏感匹配：已存在则只改传入字段，不存在则新建）。新增必须传 kind 与 group；护套必须填 cavities > 0；线径范围下限不能大于上限。线径为 mm²×100 的整数（0.35mm² = 35）。",
+            description: "预演新增或修改接插件库条目（code 为件号，按大小写不敏感匹配：已存在则只改传入字段，不存在则新建）。新增必须传 kind 与 group；护套必须填 cavities > 0；线径范围下限不能大于上限。线径为 mm²×100 的整数（0.35mm² = 35）。",
             schema: obj(
                 &["code"],
                 json!({
@@ -1173,9 +1173,9 @@ pub fn all_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "plan_delete_electric_part",
-            label: "预演删除电器件",
+            label: "预演删除接插件物料",
             group: "write",
-            description: "预演删除电器库中的指定件号。",
+            description: "预演删除接插件库中的指定件号。",
             schema: obj(
                 &["code"],
                 json!({

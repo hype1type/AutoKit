@@ -106,7 +106,7 @@ pub struct AppState {
     catalog: RwLock<Arc<Catalog>>,
     /// 规格快照（同上）。
     specs: RwLock<Arc<SpecBook>>,
-    /// 电器库快照（同上）。
+    /// 接插件库快照（同上）。
     ///
     /// 这里持有一份快照而不是每次调 `Electric::load_default()`：选型器是**边打字边查**
     /// （搜件号、列候选），每次读盘+解析几百条 JSON 在输入框里就是肉眼可见的顿。

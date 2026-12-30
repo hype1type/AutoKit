@@ -301,7 +301,7 @@ html.is-android[data-theme='dark'] select option {
   color: var(--color-text);
 }
 
-/* Element Plus 下拉框（器件 / 电器库 / 线束清单 / 电源 / 图纸工具栏等大量页面都在用）：
+/* Element Plus 下拉框（器件 / 接插件库 / 线束清单 / 电源 / 图纸工具栏等大量页面都在用）：
  * 统一成和原生 select 一致的浅色圆角胶囊 + 紧凑字号，弹层也一起收拾，
  * 避免同一台平板上几种下拉风格混在一起。数据页 D 方案的自定义下划线样式
  * 优先级更高，不受这里影响。 */

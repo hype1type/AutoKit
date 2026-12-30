@@ -130,7 +130,7 @@ const ALLOWED: &[&str] = &[
     "missing_list_text",
     "bom_read",
     "bom_open_dir",
-    // ---- 电气：线束 / 电器库 / 器件 / 电源 / 图纸（只读查询）----
+    // ---- 电气：线束 / 接插件库 / 器件 / 电源 / 图纸（只读查询）----
     "harness_list",
     "harness_load",
     "harness_history",

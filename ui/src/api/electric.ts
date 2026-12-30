@@ -1,5 +1,5 @@
 /**
- * 电器库接口（对应 carre-tauri 的 commands/electric.rs）。
+ * 接插件库接口（对应 carre-tauri 的 commands/electric.rs）。
  *
  * **适配判据不在这里**：系列匹配、覆盖优先、最窄线径区间优先，全在
  * `carre_core::electric` 里跑。前端只把后端算出来的候选画出来 —— 这段逻辑一旦
@@ -11,7 +11,7 @@ import { call } from './ipc'
 /** 类别。与 core 的 `PartKind::as_str()` 一一对应。 */
 export type PartKind = '护套' | '端子' | '防水栓' | '盲堵' | '其它'
 
-/** 一条电器件。线径是 `mm² × 100` 的整数（75 = 0.75 mm²）。 */
+/** 一条接插件物料。线径是 `mm² × 100` 的整数（75 = 0.75 mm²）。 */
 export interface PartRow {
   code: string
   name: string

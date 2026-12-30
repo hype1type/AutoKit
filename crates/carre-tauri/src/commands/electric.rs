@@ -1,4 +1,4 @@
-//! 电器库：护套 / 端子 / 防水栓 / 盲堵的增删改查与适配查询。
+//! 接插件库：护套 / 端子 / 防水栓 / 盲堵的增删改查与适配查询。
 //!
 //! 每个 `#[tauri::command]` 都只是「取 State → 调同名内部函数」的两行壳，
 //! 内部函数吃 `&AppState`，这样单测不用构造 Tauri 的 `State`（与 `commands/catalog.rs` 一致）。
@@ -18,7 +18,7 @@ use carre_core::electric::{apply_guess, guess_lines, guess_part, ElectricPart, G
 use crate::error::{invalid, CmdResult};
 use crate::state::AppState;
 
-/// 一条电器件，序列化给界面。
+/// 一条接插件物料，序列化给界面。
 ///
 /// 线径用 `mm² × 100` 的整数（跟 core 一致）：`75` = 0.75 mm²。
 /// 换算和显示单位是前端的事，后端不传字符串形式的数值 —— 传字符串就一定有人

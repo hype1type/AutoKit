@@ -107,7 +107,7 @@ const shareAddress = computed(() => props.host?.addresses[0] ?? '')
     </div>
 
     <template #foot>
-      共享的是 <code>carre/data/</code> 内容数据：页面、模板、线束项目、标准件 / 电器件库、规格图片等；
+      共享的是 <code>carre/data/</code> 内容数据：页面、模板、线束项目、标准件 / 接插件库、规格图片等；
       <code>carre/config/</code>（注册信息、界面偏好、外部程序路径）与日志不会跨设备。
     </template>
   </SettingGroup>

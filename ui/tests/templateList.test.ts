@@ -116,7 +116,7 @@ describe('TemplateList', () => {
   it('名字与副标题同一行，且不能叫 .row（全局工具类会改排版）', () => {
     const wrapper = mountList()
     // `styles/base.css` 有全局 `.row { display:flex; align-items:center }`，
-    // 电器库目录就是因为叫 `.row` 被并成一行。这里以前叫 `.tpl-text` 但是竖排两行
+    // 接插件库目录就是因为叫 `.row` 被并成一行。这里以前叫 `.tpl-text` 但是竖排两行
     // （行高 48px，15 个模板要滚 1.4 屏），现在改成 `.entry-main` 横排一行。
     const main = wrapper.find('.entry .entry-main')
     expect(main.exists()).toBe(true)

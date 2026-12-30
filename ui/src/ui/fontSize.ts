@@ -50,7 +50,7 @@ export const FONT_PAGES: FontPageDef[] = [
   { key: 'wires', label: '导线', group: '电气' },
   { key: 'schematic', label: '图纸', group: '电气' },
   { key: 'devices', label: '器件', group: '电气' },
-  { key: 'electric', label: '电器库', group: '电气' },
+  { key: 'electric', label: '接插件库', group: '电气' },
   { key: 'symbols', label: '符号库', group: '电气' },
   { key: 'index', label: '反查', group: '电气' },
   { key: 'power', label: '电源接地', group: '电气' },

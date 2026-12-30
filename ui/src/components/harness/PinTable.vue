@@ -57,7 +57,7 @@ const props = defineProps<{
   /** 有未保存的改动（页脚上写一句，别让人以为已经落了盘）。 */
   dirty?: boolean
   /**
-   * 电器库里能选的端子系列（去重后的 `series`，如 `6.3` / `1.5`）。
+   * 接插件库里能选的端子系列（去重后的 `series`，如 `6.3` / `1.5`）。
    *
    * 只作候选：这一格仍允许写库外的系列（新端子还没录入库时也得能填）。
    */
@@ -428,7 +428,7 @@ function toneOf(state: string): string {
               <Mm2Input :model-value="pin.wire" @update:model-value="(value: number | null) => onWire(pin, value)" />
             </td>
             <td class="c-term">
-              <!-- 候选来自电器库的端子系列；库外的系列也允许直接写（`allow-create`） -->
+              <!-- 候选来自接插件库的端子系列；库外的系列也允许直接写（`allow-create`） -->
               <el-select
                 v-model="pin.terminal"
                 size="small"
@@ -441,7 +441,7 @@ function toneOf(state: string): string {
               >
                 <el-option v-for="item in props.series ?? []" :key="item" :label="item" :value="item" />
                 <template #empty>
-                  <span class="pick-empty">电器库里还没有端子系列：直接输入也行</span>
+                  <span class="pick-empty">接插件库里还没有端子系列：直接输入也行</span>
                 </template>
               </el-select>
             </td>

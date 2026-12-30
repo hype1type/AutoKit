@@ -234,6 +234,6 @@ pub(crate) fn import_legacy(conn: &mut Connection) -> Result<String, String> {
             .map_err(|e| crate::db::db_err("提交项目导入失败", e))?;
     }
     Ok(format!(
-        "标准件 {catalog_count} 条、电器件 {electric_count} 条、项目 {projects} 个、线束 {harnesses} 条"
+        "标准件 {catalog_count} 条、接插件物料 {electric_count} 条、项目 {projects} 个、线束 {harnesses} 条"
     ))
 }

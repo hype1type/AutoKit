@@ -313,7 +313,7 @@ const GROUPS = [
   ]},
   { title: '电气', items: [
     { id: 'harness',   t: '线束清单',   ic: '束', need: true, count: 'h' },
-    { id: 'electric',  t: '电器库',     ic: '电' },
+    { id: 'electric',  t: '接插件库',     ic: '电' },
     { id: 'index',     t: '反查',       ic: '图', need: true },
     { id: 'schematic', t: '回路图',     ic: '路', need: true },
     { id: 'power',     t: '电源接地',   ic: '电', need: true, count: 'f' }
@@ -410,7 +410,7 @@ function renderMain() {
   const p = cur()
   const m = document.getElementById('main')
   const item = GROUPS.flatMap(g => g.items).find(x => x.id === S.tool)
-  /* 需要项目的页面在没项目时只能给引导；不需要项目的（电器库、标准件…）照常显示 */
+  /* 需要项目的页面在没项目时只能给引导；不需要项目的（接插件库、标准件…）照常显示 */
   if (!p && (!item || item.need)) {
     m.innerHTML = welcome()
     return
@@ -482,7 +482,7 @@ function renderMain() {
       '<td class="num" style="width:110px;color:#6b7280">' + q.used + ' 处</td></tr>'
     ).join('')
     m.innerHTML =
-      '<div class="page-head"><h1>电器库</h1>' +
+      '<div class="page-head"><h1>接插件库</h1>' +
         '<span class="ctx">' + (cur() ? esc(cur().code) + ' · 全局库' : '全局库 · 不随项目切换') + '</span>' +
         '<span class="grow"></span><input class="search" placeholder="型号 / 系列">' +
         '<button class="btn primary">＋ 录入</button></div>' +
@@ -501,12 +501,12 @@ function welcome() {
     '<h2>先选一个项目</h2>' +
     '<div class="lead">线束、器件、电源分配都归某个项目，各自放在一个目录里。<br>没有选中项目时，这些页面是关着的。</div>' +
     '<div class="glist">' +
-      '<div class="grow2"><span class="gk">不受影响</span><span class="gv"><b>电器库</b>、<b>标准件目录</b>、<b>编号查询</b> —— 采购件是跨项目共用的，随时能进</span></div>' +
+      '<div class="grow2"><span class="gk">不受影响</span><span class="gv"><b>接插件库</b>、<b>标准件目录</b>、<b>编号查询</b> —— 采购件是跨项目共用的，随时能进</span></div>' +
       '<div class="grow2"><span class="gk">最近打开</span><span class="gv">P01 仪表线束（演示）· 3 分钟前 · 6 条线束</span></div>' +
     '</div>' +
     '<div class="acts"><button class="btn primary" onclick="openProject(\'p-0001\')">打开 P01</button>' +
     '<button class="btn" onclick="newProject()">新建项目</button>' +
-    '<button class="btn" onclick="setTool(\'electric\')">先看电器库</button></div>' +
+    '<button class="btn" onclick="setTool(\'electric\')">先看接插件库</button></div>' +
   '</div></div>'
 }
 

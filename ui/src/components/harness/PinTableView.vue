@@ -22,7 +22,7 @@ const props = defineProps<{
   connectors: ConnectorRow[]
   splices: SpliceRow[]
   pinSets: PinSetRow[]
-  /** 护套在电器库里的那一条：性别 / 孔数从这里来。 */
+  /** 护套在接插件库里的那一条：性别 / 孔数从这里来。 */
   housing?: PartRow | null
 }>()
 

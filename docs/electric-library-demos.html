@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>CarRe · 电器库界面优化方案</title>
+<title>CarRe · 接插件库界面优化方案</title>
 <style>
 :root{
   color-scheme: light;
@@ -290,7 +290,7 @@ button{cursor:pointer}
   <div class="brand">
     <div class="logo">CR</div>
     <div>
-      <div class="brand-title">CarRe · 电器库界面优化方案</div>
+      <div class="brand-title">CarRe · 接插件库界面优化方案</div>
       <div class="brand-sub">3 个可交互 Demo · 搜索 / 切换类别 / 点击条目体验联动</div>
     </div>
   </div>
@@ -321,20 +321,20 @@ button{cursor:pointer}
       <section class="a-wrap" data-frame="a">
         <div class="a-top">
           <div class="a-top-title">
-            <h2>电器库</h2>
+            <h2>接插件库</h2>
             <span>厂家件 · 护套 / 端子 / 防水栓 / 盲堵</span>
           </div>
           <span class="push"></span>
           <button class="btn sm" data-toast="批量导入：演示占位"><svg class="i" viewBox="0 0 16 16"><path d="M8 10V3m0 0L5.5 5.5M8 3l2.5 2.5M3 10.5V13h10v-2.5"/></svg>批量导入</button>
           <button class="btn sm" data-toast="批量补齐：演示占位">批量补齐</button>
-          <button class="btn sm" data-toast="新增电器件：演示占位"><svg class="i" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>新增</button>
+          <button class="btn sm" data-toast="新增接插件物料：演示占位"><svg class="i" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>新增</button>
           <button class="btn sm primary" data-toast="保存：演示占位">保存</button>
           <button class="btn sm ghost" data-toast="删除：演示占位">删除</button>
         </div>
         <div class="a-body">
           <aside class="a-rail">
             <div class="a-rail-head">
-              <b>电器件</b>
+              <b>接插件物料</b>
               <span id="a-total"></span>
             </div>
             <div class="search" style="margin:0 9px 8px">
@@ -353,7 +353,7 @@ button{cursor:pointer}
       <section class="b-wrap" data-frame="b" hidden>
         <div class="b-top">
           <div class="b-top-title">
-            <h2>电器库</h2>
+            <h2>接插件库</h2>
             <span class="pill muted">厂家件</span>
           </div>
           <div class="search">
@@ -364,7 +364,7 @@ button{cursor:pointer}
           <span class="push"></span>
           <button class="btn sm" data-toast="批量导入：演示占位">批量导入</button>
           <button class="btn sm" data-toast="批量补齐：演示占位">批量补齐</button>
-          <button class="btn sm primary" data-toast="新增电器件：演示占位"><svg class="i" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>新增</button>
+          <button class="btn sm primary" data-toast="新增接插件物料：演示占位"><svg class="i" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>新增</button>
         </div>
         <div class="b-body">
           <aside class="b-cats" id="b-cats"></aside>
@@ -385,7 +385,7 @@ button{cursor:pointer}
       <section class="c-wrap" data-frame="c" hidden>
         <div class="c-top">
           <div class="c-title">
-            <h2>电器库</h2>
+            <h2>接插件库</h2>
             <p>厂家件主数据 · 批量维护视图</p>
           </div>
           <div class="c-kpis" id="c-kpis"></div>
@@ -399,7 +399,7 @@ button{cursor:pointer}
           <div class="chips" id="c-cats"></div>
           <button class="btn sm" data-toast="批量导入：演示占位">批量导入</button>
           <button class="btn sm" data-toast="批量补齐：演示占位">批量补齐</button>
-          <button class="btn sm primary" data-toast="新增电器件：演示占位"><svg class="i" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>新增</button>
+          <button class="btn sm primary" data-toast="新增接插件物料：演示占位"><svg class="i" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>新增</button>
         </div>
         <div class="c-table-wrap">
           <table class="c-table">
@@ -607,7 +607,7 @@ function renderA() {
 
   let listHtml = '';
   if (!rows.length) {
-    listHtml = `<div class="empty-box"><b>没有匹配的电器件</b>换个关键词，或清空搜索与类别筛选</div>`;
+    listHtml = `<div class="empty-box"><b>没有匹配的接插件物料</b>换个关键词，或清空搜索与类别筛选</div>`;
   } else if (state.kind) {
     listHtml = rows.map((item) => aItemHtml(item)).join('');
   } else {
@@ -622,7 +622,7 @@ function renderA() {
 
   const detail = document.querySelector('#a-detail');
   if (!part) {
-    detail.innerHTML = `<div class="empty-box" style="padding:80px 20px"><b>没有选中的电器件</b>从左侧挑选一条，或清空筛选条件</div>`;
+    detail.innerHTML = `<div class="empty-box" style="padding:80px 20px"><b>没有选中的接插件物料</b>从左侧挑选一条，或清空筛选条件</div>`;
     return;
   }
   const stats = aStats(part);
@@ -815,12 +815,12 @@ function renderB() {
       当前筛选 <b class="mono" style="color:var(--text)">${rows.length}</b> 个件
     </div>`;
 
-  document.querySelector('#b-summary-title').textContent = state.kind || '全部电器件';
+  document.querySelector('#b-summary-title').textContent = state.kind || '全部接插件物料';
   document.querySelector('#b-summary-sub').textContent = `${rows.length} 个件${state.series ? ` · 系列 ${state.series}` : ''}${state.query ? ` · 搜索“${state.query}”` : ''}`;
 
   const grid = document.querySelector('#b-grid');
   if (!rows.length) {
-    grid.innerHTML = `<div class="empty-box" style="grid-column:1/-1;padding:70px 20px"><b>没有匹配的电器件</b>换个关键词，或清空左侧筛选</div>`;
+    grid.innerHTML = `<div class="empty-box" style="grid-column:1/-1;padding:70px 20px"><b>没有匹配的接插件物料</b>换个关键词，或清空左侧筛选</div>`;
   } else {
     grid.innerHTML = rows.map((item) => {
       const status = statusOf(item);
@@ -850,7 +850,7 @@ function renderB() {
 function renderBInspector(part) {
   const host = document.querySelector('#b-inspector');
   if (!part) {
-    host.innerHTML = `<div class="empty-box" style="padding:80px 16px"><b>未选中电器件</b>从中间卡片墙选一条查看详情</div>`;
+    host.innerHTML = `<div class="empty-box" style="padding:80px 16px"><b>未选中接插件物料</b>从中间卡片墙选一条查看详情</div>`;
     return;
   }
   const status = statusOf(part);
@@ -950,7 +950,7 @@ function renderC() {
 
   const tbody = document.querySelector('#c-rows');
   if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="7"><div class="empty-box"><b>没有匹配的电器件</b>换个关键词，或清空类别筛选</div></td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7"><div class="empty-box"><b>没有匹配的接插件物料</b>换个关键词，或清空类别筛选</div></td></tr>`;
   } else {
     tbody.innerHTML = rows.map((item) => {
       const status = statusOf(item);
@@ -971,7 +971,7 @@ function renderC() {
 function renderCDock(part) {
   const dock = document.querySelector('#c-dock');
   if (!part) {
-    dock.innerHTML = `<div class="empty-box" style="grid-column:1/-1;padding:70px 16px"><b>未选中电器件</b>点击表格任意一行，在底部快速查看和编辑</div>`;
+    dock.innerHTML = `<div class="empty-box" style="grid-column:1/-1;padding:70px 16px"><b>未选中接插件物料</b>点击表格任意一行，在底部快速查看和编辑</div>`;
     return;
   }
   const status = statusOf(part);

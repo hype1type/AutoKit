@@ -15,7 +15,7 @@
 
 ## 同步范围
 
-- **会同步**：`<数据目录>/data/` 的全部三类目录 —— `db/autokit.db`、`json/`（页面、模板、线束项目 JSON、脚本/宏等）、`library/`（标准件/电器件库、规格分片与图片等）。清单里的相对路径也按新布局（`db/`、`json/`、`library/`）。
+- **会同步**：`<数据目录>/data/` 的全部三类目录 —— `db/autokit.db`、`json/`（页面、模板、线束项目 JSON、脚本/宏等）、`library/`（标准件/接插件库、规格分片与图片等）。清单里的相对路径也按新布局（`db/`、`json/`、`library/`）。
 - **不会同步**：`carre/config/`（授权、界面偏好、外部程序路径、数据根配置）、日志、`backups/`、`.trash/`、`sync/`、`ai.json`、以及 `.tmp` / `.importing` / SQLite `-wal` / `-shm` / `-journal` 临时文件。
 - **`.trash` 不是同步来的**：两端各自的 `data/.trash/` 都不进清单；覆盖同步写入本机前，会把本机独有的旧文件按原相对路径挪进本机 `data/.trash/sync-overwrite-<时间>/`（增量同步只在「目录要被文件替换」时移入 `sync-incremental-<时间>/`）。Windows 与 Android 的「回收站 → 同步覆盖」都能看到这些快照：行首箭头展开可看具体文件相对路径（接口最多列前 100 份）；小于 1 KB 的大小按 B 显示、不再四舍五入成 `0 KB`；空目录快照不显示。还原只补回当前不存在的路径，同名文件跳过不覆盖；也可以彻底删除 / 清空这一栏。
 - 共享端生成快照前会先 `wal_checkpoint(TRUNCATE)` 把 WAL 并回主库。

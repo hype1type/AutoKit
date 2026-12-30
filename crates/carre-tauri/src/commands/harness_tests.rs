@@ -686,7 +686,7 @@ fn restore_wires_goes_back_to_snapshot() {
 
 // ───────────────────────────── 物料 BOM ─────────────────────────────
 
-/// 一套够用的电器库：防水护套 + 覆盖 1.5 mm² 的端子 / 防水栓 + 盲堵。
+/// 一套够用的接插件库：防水护套 + 覆盖 1.5 mm² 的端子 / 防水栓 + 盲堵。
 ///
 /// BOM 要用的 `Electric` 是**传进去**的（不走 AppState），所以这里直接造一份，
 /// 不碰 `carre/data/electric.json` —— 用例不该改用户的库。
@@ -781,7 +781,7 @@ fn bom_reports_missing_pin_tables() {
     );
 }
 
-/// 型号不在电器库里：物料全算不出来，但要说清是哪一条、哪个件号。
+/// 型号不在接插件库里：物料全算不出来，但要说清是哪一条、哪个件号。
 #[test]
 fn bom_reports_unknown_model() {
     let _guard = root();
@@ -792,7 +792,7 @@ fn bom_reports_unknown_model() {
     let out = bom(PROJECT, &saved.id, &test_library()).expect("算 BOM");
     assert!(out.materials.is_empty());
     assert!(
-        out.gaps.iter().any(|gap| gap.contains("电器库里没有")),
+        out.gaps.iter().any(|gap| gap.contains("接插件库里没有")),
         "{:?}",
         out.gaps
     );

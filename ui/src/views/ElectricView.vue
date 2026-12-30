@@ -1,12 +1,12 @@
 <script setup lang="ts">
 /**
- * 电器库：护套 / 端子 / 防水栓 / 盲堵。
+ * 接插件库：护套 / 端子 / 防水栓 / 盲堵。
  *
  * **和「标准件目录」是两个库，不是两套界面**：边界是「厂家件」vs「国标件」
  * （Q910、P101 那种编号体系在标准件库，DJ 接插件在这边）。混在一个库里会出现
  * 两边都建同一条，所以数据分开；界面只共用布局习惯，不共用组件 —— `CatalogList`
  * 的 props 带着「缺图 / 三个槽位 / 选型夹」这些标准件目录专有的东西，硬套过来
- * 会让电器库带上一堆不存在的概念。
+ * 会让接插件库带上一堆不存在的概念。
  *
  * 页面布局是方案 B：左边类别/系列导览，中间卡片墙，右边固定检查器。
  * 视图只持有状态与业务动作（`draft` 唯一一份）；三块都只画 + emit。
@@ -110,7 +110,7 @@ const visibleRows = computed(() => {
 
 const boardTitle = computed(() => {
   const pieces: string[] = []
-  pieces.push(kindFilter.value || '全部电器件')
+  pieces.push(kindFilter.value || '全部接插件物料')
   if (groupFilter.value) pieces.push(`分组 ${groupFilter.value}`)
   if (seriesFilter.value) pieces.push(`系列 ${seriesFilter.value}`)
   return pieces.join(' · ')
@@ -129,13 +129,13 @@ const boardSubtitle = computed(() => {
 /**
  * 空列表那一句话要分三种情况。
  *
- * 「库里还没有电器件」在筛了「防水栓」而这一档是 0 的时候是错的 —— 库里有 9 条，
+ * 「库里还没有接插件物料」在筛了「防水栓」而这一档是 0 的时候是错的 —— 库里有 9 条，
  * 只是没有防水栓。照着那句话去点「新增」，人会以为库是空的。
  */
 const emptyText = computed(() =>
   keyword.value.trim() || kindFilter.value || groupFilter.value || seriesFilter.value
     ? '这一档没有件：换个分组、类别或系列，或清掉搜索词'
-    : '库里还没有电器件：点「新增」录一条，或直接把件号填进 carre/data/electric.json'
+    : '库里还没有接插件物料：点「新增」录一条，或直接把件号填进 carre/data/electric.json'
 )
 
 async function load(): Promise<void> {
@@ -155,7 +155,7 @@ async function load(): Promise<void> {
     // 首次进来 / 删完当前这条后，把第一条顶上来，右侧检查器不至于空着
     if (!active.value && !isNew.value && list.length) apply(list[0])
   } catch (err) {
-    toastError(err, '读电器库')
+    toastError(err, '读接插件库')
   }
 }
 
@@ -174,7 +174,7 @@ async function select(code: string): Promise<void> {
       const hits = await listElectric(code)
       found = hits.find((row) => row.code === code)
     } catch (err) {
-      toastError(err, '读电器件')
+      toastError(err, '读接插件物料')
       return
     }
   }
@@ -289,7 +289,7 @@ async function save(): Promise<void> {
   }
   const problem = validatePart(part)
   if (problem) {
-    toastError(problem, '保存电器件')
+    toastError(problem, '保存接插件物料')
     return
   }
   busy.value = true
@@ -299,17 +299,17 @@ async function save(): Promise<void> {
     apply(saved)
     toastOk(`已保存 ${saved.code}`)
   } catch (err) {
-    toastError(err, '保存电器件')
+    toastError(err, '保存接插件物料')
   } finally {
     busy.value = false
   }
 }
 
 /**
- * 删一条电器件。
+ * 删一条接插件物料。
  *
  * 先查型号被哪些接插件引用了：物料清单按型号反查护套，件删了那边就少算一组，
- * 而且报的是一句「电器库里没有 X」—— 只有在这一个地方才说得清是谁在用。
+ * 而且报的是一句「接插件库里没有 X」—— 只有在这一个地方才说得清是谁在用。
  */
 async function remove(): Promise<void> {
   if (!active.value) return
@@ -317,8 +317,8 @@ async function remove(): Promise<void> {
   const impact = await harnessImpact('part', code).catch(() => null)
   const warned = needsImpactConfirm(impact)
   const message = warned
-    ? `${impactMessage(impact!, '删除电器件')}\n\n已经引用它的孔位不会跟着改。`
-    : `删除电器件「${code}」？已经引用它的孔位不会跟着改。`
+    ? `${impactMessage(impact!, '删除接插件物料')}\n\n已经引用它的孔位不会跟着改。`
+    : `删除接插件物料「${code}」？已经引用它的孔位不会跟着改。`
   if (
     !(await confirmAction(message, {
       danger: true,
@@ -341,7 +341,7 @@ async function remove(): Promise<void> {
     await load()
     toastOk('已删除')
   } catch (err) {
-    toastError(err, '删除电器件')
+    toastError(err, '删除接插件物料')
   }
 }
 
@@ -473,7 +473,7 @@ watch(
     </div>
 
     <div class="body">
-      <ListPane tool-id="electric" title="电器库" :count="visibleRows.length">
+      <ListPane tool-id="electric" title="接插件库" :count="visibleRows.length">
         <PartList
           :rows="rows"
           :kind-filter="kindFilter"

@@ -25,7 +25,7 @@ async function onClear() {
     ? '清空前会自动把旧数据整份移入备份，之后可在「备份与还原」里一键恢复。'
     : '清空前会自动把旧数据整份移入备份目录，不会直接删除。'
   const ok = await confirmAction(
-    `将清空当前全部业务数据：\n· 数据页与模板\n· 线束项目、器件与图纸\n· 标准件库修改、电器件库、代号册\n· 规格图片、检查表、脚本与宏\n\n保留：注册信息、界面设置、标准件基础对照表。\n${backupHint}`,
+    `将清空当前全部业务数据：\n· 数据页与模板\n· 线束项目、器件与图纸\n· 标准件库修改、接插件库、代号册\n· 规格图片、检查表、脚本与宏\n\n保留：注册信息、界面设置、标准件基础对照表。\n${backupHint}`,
     { title: '清空数据', danger: true, confirmText: '确认清空', preformatted: true }
   )
   if (!ok) return

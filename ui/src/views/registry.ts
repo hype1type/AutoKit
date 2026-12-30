@@ -33,7 +33,7 @@ export interface ToolDef {
    *
    * 电气数据挂在项目下、项目之间物理隔离，所以「没有项目」不是空表格，
    * 而是「还没打开任何一套数据」—— 这时侧栏灰掉、主区显示引导。
-   * 电器库 / 接插件解析不标：它们查的是采购件（护套、端子），跨项目共用。
+   * 接插件库 / 接插件解析不标：它们查的是采购件（护套、端子），跨项目共用。
    */
   needsProject?: boolean
 }
@@ -162,14 +162,14 @@ const builtinTools: ToolDef[] = [
     // 端子 / 护套 / 防水栓 / 盲堵。**独立于标准件目录**：边界是「厂家件」vs「国标件」，
     // 混在一起会出现两边都建同一条的情况。
     id: 'electric',
-    title: '电器库',
+    title: '接插件库',
     icon: '电',
     group: GROUP_ELEC,
     component: defineAsyncComponent(() => import('./ElectricView.vue'))
   },
   {
     // 原理图符号库：内置 GB/T 4728 摘编 + 用户绘制的自定义符号（存 data/symbol_library.json）。
-    // 跨项目共用（和电器库一样），不标 needsProject。
+    // 跨项目共用（和接插件库一样），不标 needsProject。
     id: 'symbols',
     title: '符号库',
     icon: '符',

@@ -335,7 +335,7 @@ fn mcp_data_write_covers_devices_power_libraries_and_undo() {
     undo(&service, deleted["changeSetId"].as_str().unwrap()).unwrap();
     assert!(SymbolLibrary::load_default().get("mcp-test-fuse").is_some());
 
-    // 5) 电器库：新增 / 修改 / 删除 / 撤销
+    // 5) 接插件库：新增 / 修改 / 删除 / 撤销
     let plan = tool(
         &service,
         "plan_save_electric_part",

@@ -261,7 +261,7 @@ fn audit_references_order_identity_and_delete_warnings() {
     let applied = apply(&service, &plan).unwrap();
     assert_eq!(applied["result"]["fuse"]["code"], "FNEW");
 
-    // 电器件删除：被接插件型号引用时应在 warnings 里提示
+    // 接插件物料删除：被接插件型号引用时应在 warnings 里提示
     let plan = tool(
         &service,
         "plan_create_connector",
@@ -290,7 +290,7 @@ fn audit_references_order_identity_and_delete_warnings() {
     let warnings = plan["validation"]["warnings"].as_array().unwrap();
     assert!(
         warnings.iter().any(|item| item.as_str().unwrap_or("").contains("引用")),
-        "删除被接插件引用的电器件应给出 warning：{plan}"
+        "删除被接插件引用的接插件物料应给出 warning：{plan}"
     );
 
     // 自定义符号被器件引用时，删除预演也应提示

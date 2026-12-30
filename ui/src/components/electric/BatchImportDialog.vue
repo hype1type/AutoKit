@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 批量导入电器件：粘一段件号清单，一行一条，先看解析结果再写库。
+ * 批量导入接插件物料：粘一段件号清单，一行一条，先看解析结果再写库。
  *
  * 为什么先预览再写：这一步是往用户的库里灌数据，写错了要一条条删回去。
  * 预览走的是**同一个函数、同一个 `dry_run` 开关**，所以「看到的」和「写进去的」
@@ -126,7 +126,7 @@ function tagType(status: string): 'success' | 'warning' | 'danger' | 'info' {
 <template>
   <el-dialog
     :model-value="props.modelValue"
-    title="批量导入电器件"
+    title="批量导入接插件物料"
     width="780px"
     append-to-body
     @update:model-value="(open: boolean) => emit('update:modelValue', open)"

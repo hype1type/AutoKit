@@ -368,7 +368,7 @@ fn legacy_json_is_imported_once_and_round_trips_through_db() {
         .to_string(),
     )
     .expect("写分组覆盖");
-    // 电器件库
+    // 接插件库
     std::fs::write(
         crate::paths::electric_file(),
         serde_json::json!({
@@ -384,7 +384,7 @@ fn legacy_json_is_imported_once_and_round_trips_through_db() {
         })
         .to_string(),
     )
-    .expect("写电器件库");
+    .expect("写接插件库");
 
     // 旧布局项目 + 一条带孔位和导线的线束
     let project = Project {
@@ -462,7 +462,7 @@ fn legacy_json_is_imported_once_and_round_trips_through_db() {
 
     let first = crate::db::init().expect("首次初始化");
     assert!(first.contains("标准件 1 条"), "{first}");
-    assert!(first.contains("电器件 1 条"), "{first}");
+    assert!(first.contains("接插件物料 1 条"), "{first}");
     assert!(first.contains("项目 1 个、线束 1 条"), "{first}");
     assert!(crate::db::db_file().is_file());
     // 再初始化一次不能重复导入
@@ -496,7 +496,7 @@ fn legacy_json_is_imported_once_and_round_trips_through_db() {
     );
     extra.name = "端子".to_string();
     electric.upsert(extra);
-    electric.save().expect("DB 模式存电器库");
+    electric.save().expect("DB 模式存接插件库");
     let electric = crate::electric::Electric::load_default();
     assert_eq!(electric.len(), 2);
     assert!(electric.get("CAP-001").is_some());

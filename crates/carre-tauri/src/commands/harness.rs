@@ -7,7 +7,7 @@
 //! 全在 `carre_core::harness` 里。这一层只翻译参数、把结果序列化。
 //!
 //! 线束**不进 AppState 快照**：它按需从磁盘读（一束一目录、孔位分片），
-//! 不像电器库那样「边打字边查」。列表页读 `index.json`，打开详情才读 meta。
+//! 不像接插件库那样「边打字边查」。列表页读 `index.json`，打开详情才读 meta。
 
 mod extras;
 mod harness_group_rows;
@@ -380,7 +380,7 @@ pub fn save_pins(project: &str, harness_id: &str, mut set: PinSetRow) -> CmdResu
     Ok(row)
 }
 
-/// 物料清单（从孔位表 + 导线 + 电器库现算）。
+/// 物料清单（从孔位表 + 导线 + 接插件库现算）。
 pub fn bom(project: &str, harness_id: &str, electric: &Electric) -> CmdResult<BomRow> {
     let harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
     Ok(collect_bom(&harness, electric))
@@ -1071,7 +1071,7 @@ pub fn index(project: &str) -> CmdResult<IndexDocRow> {
 
 /// 删之前：谁在用着它。
 ///
-/// `kind` 是 `connector` / `device` / `harness` / `part`（电器库件）。接插件和线束
+/// `kind` 是 `connector` / `device` / `harness` / `part`（接插件库条目）。接插件和线束
 /// 必须带 `harness_id`：接插件 id 只在一束里唯一，不带线束到底查哪一条得靠猜。
 ///
 /// **只查询、不拦截**：删不删由人定，这一层只把「删了会怎样」说清。

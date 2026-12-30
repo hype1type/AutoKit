@@ -94,7 +94,7 @@ pub fn run() {
                 log_info!("线束已按项目归档：{}（{}）", created.label(), created.id);
             }
             // 数据库初始化必须在项目归档之后、AppState 读取数据之前：
-            // 首次启动会把旧 JSON（标准件 / 电器件 / 线束项目）一次性导入 SQLite。
+            // 首次启动会把旧 JSON（标准件 / 接插件物料 / 线束项目）一次性导入 SQLite。
             match carre_core::db::init() {
                 Ok(summary) => log_info!("{summary}"),
                 Err(err) => {

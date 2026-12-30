@@ -176,7 +176,7 @@
   --diff-add: var(--color-diff-add);
   --diff-add-bg: var(--color-diff-add-bg);
 
-  /* 兼容：电器库类别章 */
+  /* 兼容：接插件库类别章 */
   --kind-shield-fg: #3b58a5;
   --kind-shield-bg: #e8edf9;
   --kind-term-fg: #00796b;

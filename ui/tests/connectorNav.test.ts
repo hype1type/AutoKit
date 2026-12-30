@@ -220,7 +220,7 @@ describe('加接插件', () => {
     expect(wrapper.find('.add-ops .el-button').attributes('disabled')).toBeDefined()
   })
 
-  it('电器库没有护套：仍可按孔数建占位接插件，并说清之后可绑定', async () => {
+  it('接插件库没有护套：仍可按孔数建占位接插件，并说清之后可绑定', async () => {
     const { wrapper } = mountNav([], 0, [])
     await wrapper.find('.add').trigger('click')
 

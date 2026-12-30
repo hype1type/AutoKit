@@ -3,7 +3,7 @@
  *
  * 钉住三件事：**精确命中排最前**（搜线号不该先给三十条规格）、**每一类都要有
  * 去处**（点一行必须跳到具体位置，不能只切个视图）、**快照少一类也不塌**
- * （电器库读不出来时目录照搜）。
+ * （接插件库读不出来时目录照搜）。
  */
 
 import { describe, expect, it } from 'vitest'
@@ -57,7 +57,7 @@ function entry(over: Partial<IndexEntryRow> = {}): IndexEntryRow {
   }
 }
 
-describe('电器件的搜索串与摘要', () => {
+describe('接插件物料的搜索串与摘要', () => {
   it('件号 / 名称 / 类别 / 系列 / 备注 / 适配都进搜索串', () => {
     const text = electricText(
       part({ code: 'DJ621', name: '端子', series: '2.8', remark: '镀金', fits: ['DJ7021'] })
@@ -88,11 +88,11 @@ describe('本地过滤', () => {
     expect(harnessHits([entry()], [])).toEqual([])
   })
 
-  it('电器件按件号命中，行里带上类别前缀', () => {
+  it('接插件物料按件号命中，行里带上类别前缀', () => {
     const hits = electricHits([part(), part({ code: 'DJ621', kind: '端子' })], parseQuery('dj621'))
     expect(hits).toHaveLength(1)
     expect(hits[0].entry).toBe('DJ621')
-    expect(hits[0].field).toBe('电器·端子')
+    expect(hits[0].field).toBe('接插件·端子')
   })
 
   it('空格=且（两个词都要在）', () => {
@@ -155,7 +155,7 @@ describe('合并与排序', () => {
     expect(hits.at(-1)?.kind).toBe('page')
   })
 
-  it('同一档里按类别排：目录 → 电器 → 线束 → 数据页', () => {
+  it('同一档里按类别排：目录 → 接插件 → 线束 → 数据页', () => {
     const hits = mergeHits(
       [
         [{ ...catalogHit('A1', '甲'), kind: 'page' as const }],
@@ -193,7 +193,7 @@ describe('去处', () => {
     expect(hitTarget(wire)).toEqual({ tool: 'index', search: 'W0001' })
   })
 
-  it('电器件：电器库选中件号', () => {
+  it('接插件物料：接插件库选中件号', () => {
     const hit = electricHits([part()], parseQuery('DJ7021'))[0]
     expect(hitTarget(hit)).toEqual({ tool: 'electric', code: 'DJ7021-6.3-21' })
   })
@@ -213,7 +213,8 @@ describe('去处', () => {
   it('标签：线束类用子类名（接插件 / 导线 / 图纸 / 器件）', () => {
     const hit = harnessHits([entry({ kind: '导线', search: 'w0001' })], parseQuery('w0001'))[0]
     expect(hitLabel(hit)).toBe('导线')
-    expect(hitLabel(electricHits([part()], parseQuery('DJ'))[0])).toBe('电器')
+    expect(hitLabel(electricHits([part()], parseQuery('DJ'))[0]))
+      .toBe('接插件')
   })
 
   it('状态栏说清跳到了哪', () => {

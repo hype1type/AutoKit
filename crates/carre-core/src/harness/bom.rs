@@ -9,7 +9,7 @@
 //! ## 展开规则
 //!
 //! ```text
-//! 一个接插件（型号指向电器库里的一个护套）
+//! 一个接插件（型号指向接插件库里的一个护套）
 //!   ├─ 护套 × 1
 //!   └─ 每个孔
 //!        ├─ 已用 → 端子 × 1（按孔的线径 + 端子系列挑）
@@ -106,7 +106,7 @@ fn add(
     }
 }
 
-/// 由「接插件 + 各自的孔位表 + 导线 + 电器库」算一份 BOM。
+/// 由「接插件 + 各自的孔位表 + 导线 + 接插件库」算一份 BOM。
 ///
 /// 不收 `Harness` 本体：单测要能不建目录就算出一份，而 BOM 只关心这四样东西。
 pub fn bom_of(
@@ -483,7 +483,7 @@ fn connector_label(connector: &Connector) -> String {
     }
 }
 
-/// 从电器库找这个接插件对应的护套。找不到就把原因记进 `gaps`（不许静默跳过）。
+/// 从接插件库找这个接插件对应的护套。找不到就把原因记进 `gaps`（不许静默跳过）。
 fn look_up<'a>(
     electric: &'a Electric,
     connector: &Connector,
@@ -499,14 +499,14 @@ fn look_up<'a>(
         Some(part) if part.kind == PartKind::Sheath => Some(part),
         Some(part) => {
             gaps.push(format!(
-                "{label}：型号 {model} 在电器库里是{}，不是护套 —— 端子 / 防水栓 / 盲堵都没算",
+                "{label}：型号 {model} 在接插件库里是{}，不是护套 —— 端子 / 防水栓 / 盲堵都没算",
                 part.kind.as_str()
             ));
             None
         }
         None => {
             gaps.push(format!(
-                "{label}：电器库里没有 {model} —— 先把这条录进去，或改接插件型号"
+                "{label}：接插件库里没有 {model} —— 先把这条录进去，或改接插件型号"
             ));
             None
         }

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /**
- * 跨库搜索（Ctrl+Shift+F）：标准件目录 / 数据页 / 电器库 / 线束，一个框。
+ * 跨库搜索（Ctrl+Shift+F）：标准件目录 / 数据页 / 接插件库 / 线束，一个框。
  *
  * 两个来源、两种时机：
  *  - **目录 + 数据页**走 `find_all`：321 个编号现算是毫秒级，不缓存也就没有陈旧问题；
- *  - **电器库 + 线束**在打开对话框时各取一次快照，之后本地过滤。线束索引要读盘
+ *  - **接插件库 + 线束**在打开对话框时各取一次快照，之后本地过滤。线束索引要读盘
  *    （导线分片），每次敲字都到后端重建一遍就是几百毫秒一次延迟（§17 第 6 条）。
  *
  * 词法两边一致（`ui/query.ts`）才能拼在一起；合并 / 排序 / 跳转的规则全在
@@ -177,7 +177,7 @@ function onKeydown(event: KeyboardEvent) {
         :prefix-icon="Search"
         @keydown="onKeydown"
       />
-      <span class="hint">标准件 · 数据页 · 电器库 · 线束　↑↓ 选择 · Enter 跳转 · Esc 关闭</span>
+      <span class="hint">标准件 · 数据页 · 接插件库 · 线束　↑↓ 选择 · Enter 跳转 · Esc 关闭</span>
     </div>
 
     <div class="hits scroll">
@@ -203,7 +203,7 @@ function onKeydown(event: KeyboardEvent) {
         没有匹配的东西。换个词试试，或者用空格分隔多个条件（全部命中才算）。
       </div>
       <div v-if="!keyword.trim()" class="hint empty">
-        输入关键词开始搜索：标准件编号、产品名称、采用标准、电器库件号、接插件编号、线号、
+        输入关键词开始搜索：标准件编号、产品名称、采用标准、接插件库中的件号、接插件编号、线号、
         图号、器件位号、数据页内容都能搜到。
       </div>
     </div>

@@ -111,7 +111,7 @@ export const useAppStore = defineStore('app', {
     /**
      * 侧栏宽度档位（`full` / `mini` / `hidden`）。
      *
-     * 三档而不是「折叠 bool」：电气那几页（回路图 / 线束表 / 电器库表）最吃横向
+     * 三档而不是「折叠 bool」：电气那几页（回路图 / 线束表 / 接插件库表）最吃横向
      * 空间，`mini` 仍占 56px。全隐藏是给它们用的，但恢复得靠左边缘把手或 Ctrl+\。
      */
     sidebarMode: 'full' as SidebarMode,
@@ -139,8 +139,8 @@ export const useAppStore = defineStore('app', {
      * 各工具页左侧「目录栏」收起来了（按工具 id 记：`harness` / `electric` / `index` …）。
      *
      * 和 `entryListMini` 分开：那个是数据页的条目栏（一份），这里是每个工具自己的一块
-     * 目录（线束清单 / 电器件 / 图纸）。三处共用同一个键、各自记各自的，
-     * 分开记是因为「查线束时收起」不代表「查电器件时也想收起」。
+     * 目录（线束清单 / 接插件物料 / 图纸）。三处共用同一个键、各自记各自的，
+     * 分开记是因为「查线束时收起」不代表「查接插件物料时也想收起」。
      */
     paneFolded: {} as Record<string, boolean>,
     /** 后端连通（ping 通且 app_info 拿到）。 */

@@ -6,7 +6,7 @@
  * 就是为了躲这个才把索引一次给全量。所以：
  *
  * - 目录 / 数据页：走 `find_all`（321 个编号现算是毫秒级，不动它）；
- * - 电器库 / 线束：打开对话框时各取一次快照，之后在本地过滤。
+ * - 接插件库 / 线束：打开对话框时各取一次快照，之后在本地过滤。
  *
  * 两边都用同一套词法（`query.ts`：空格=且、中文逗号=或），所以结果能拼在一起。
  * 拼的时候**精确命中排最前**：搜 `W0001` 时想要的是一根线，不是「名字里带 W0001
@@ -55,7 +55,7 @@ export function fromFind(hit: FindHit): CrossHit {
   }
 }
 
-/** 电器件的搜索串：件号 / 名称 / 分组 / 类别 / 系列 / 备注 / 显式适配。 */
+/** 接插件物料的搜索串：件号 / 名称 / 分组 / 类别 / 系列 / 备注 / 显式适配。 */
 export function electricText(part: PartRow): string {
   return [part.code, part.name, part.group, part.kind, part.series, part.remark, part.fits.join(' ')]
     .filter((piece) => piece && piece.trim())
@@ -71,7 +71,7 @@ export function wireRange(lo: number | null, hi: number | null): string {
   return ''
 }
 
-/** 一行电器件的摘要（结果表的「详情」那列）。 */
+/** 一行接插件物料的摘要（结果表的「详情」那列）。 */
 export function partLine(part: PartRow): string {
   const pieces = [part.kind, part.series, part.cavities ? `${part.cavities} 孔` : '']
   const wire = wireRange(part.wireLo, part.wireHi)
@@ -80,7 +80,7 @@ export function partLine(part: PartRow): string {
   return pieces.filter(Boolean).join(' · ')
 }
 
-/** 电器库命中的行。 */
+/** 接插件库命中的行。 */
 export function electricHits(parts: PartRow[], groups: string[][]): CrossHit[] {
   if (!groups.length) return []
   return parts
@@ -91,7 +91,7 @@ export function electricHits(parts: PartRow[], groups: string[][]): CrossHit[] {
       page: '',
       entry: part.code,
       title: part.name || part.code,
-      field: `电器·${part.kind}`,
+      field: `接插件·${part.kind}`,
       line: partLine(part)
     }))
 }
@@ -114,7 +114,7 @@ export function harnessHits(entries: IndexEntryRow[], groups: string[][]): Cross
     }))
 }
 
-/** 类别顺序：越靠前越「像答案」（搜编号时目录/电器比数据页正文更像）。 */
+/** 类别顺序：越靠前越「像答案」（搜编号时目录/接插件比数据页正文更像）。 */
 const KIND_ORDER: Record<CrossKind, number> = { catalog: 0, electric: 1, harness: 2, page: 3 }
 
 /**
@@ -163,7 +163,7 @@ export function mergeHits(
 export function hitLabel(hit: CrossHit): string {
   if (hit.kind === 'catalog') return '目录'
   if (hit.kind === 'page') return '数据页'
-  if (hit.kind === 'electric') return '电器'
+  if (hit.kind === 'electric') return '接插件'
   return hit.sub || '线束'
 }
 
@@ -184,7 +184,7 @@ export interface HitTarget {
  * - 接插件：线束视图，**并选中它**（跳过去没选中等于没跳）；
  * - 导线 / 图纸 / 器件：反查页并把关键词填成它 —— 这三类都没有「单条详情」，
  *   硬跳线束会让落到第一条接插件上，人以为数据错了；
- * - 电器件：电器库选中那个件号。
+ * - 接插件物料：接插件库选中那个件号。
  */
 export function hitTarget(hit: CrossHit): HitTarget | null {
   if (hit.kind === 'catalog') return { tool: 'catalog', code: hit.entry }
@@ -202,7 +202,7 @@ export function hitTarget(hit: CrossHit): HitTarget | null {
 export function hitStatus(hit: CrossHit): string {
   if (hit.kind === 'catalog') return `已跳到标准件目录：${hit.entry}`
   if (hit.kind === 'page') return `已跳到数据页「${hit.page}」：${hit.title}`
-  if (hit.kind === 'electric') return `已跳到电器库：${hit.entry}`
+  if (hit.kind === 'electric') return `已跳到接插件库：${hit.entry}`
   if (hit.sub === '接插件') return `已打开线束并选中 ${hit.title}`
   return `已在反查页筛「${hit.title}」`
 }

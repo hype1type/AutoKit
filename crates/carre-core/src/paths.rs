@@ -274,10 +274,10 @@ pub fn page_groups_file() -> PathBuf {
     library_dir().join("page_groups.json")
 }
 
-/// 电器库（可写）：厂家件 —— 护套 / 端子 / 防水栓 / 盲堵。
+/// 接插件库（可写）：厂家件 —— 护套 / 端子 / 防水栓 / 盲堵。
 ///
 /// 刻意与 `standard_parts.json` 分开：标准件是国标/行标件、按编号前缀查，
-/// 电器件是厂家件、按「系列 + 线径」查适配关系，两种用法混一张表会互相拖累。
+/// 接插件物料是厂家件、按「系列 + 线径」查适配关系，两种用法混一张表会互相拖累。
 pub fn electric_file() -> PathBuf {
     library_dir().join("electric.json")
 }

@@ -1,4 +1,4 @@
-//! 受控写入第三批：器件 / 电源分配与接地 / 代号册 / 符号库 / 电器库。
+//! 受控写入第三批：器件 / 电源分配与接地 / 代号册 / 符号库 / 接插件库。
 //!
 //! 这些对象不是按线束整束存盘，而是项目级或应用级数据，所以撤销不能复用
 //! `Harness::restore_harness_version`：每条变更在 `changes.json` 里保存目标对象的
@@ -1936,7 +1936,7 @@ fn plan_delete_symbol(args: &Value, state: &mut WriteState) -> Result<Value, Ser
     ))
 }
 
-// ───────────────────────────── 电器库 ─────────────────────────────
+// ───────────────────────────── 接插件库 ─────────────────────────────
 
 fn electric_fp(value: Option<&Value>) -> String {
     json_hash(value.unwrap_or(&Value::Null))
@@ -2064,9 +2064,9 @@ fn plan_save_electric_part(args: &Value, state: &mut WriteState) -> Result<Value
     let before_val = existing.as_ref().map(to_value).unwrap_or(Value::Null);
     let after_val = to_value(&part);
     let summary = if create {
-        format!("新增电器件 {}「{}」", part.code, part.name)
+        format!("新增接插件物料 {}「{}」", part.code, part.name)
     } else {
-        format!("修改电器件 {}「{}」的 {}", part.code, part.name, changed.join(" / "))
+        format!("修改接插件物料 {}「{}」的 {}", part.code, part.name, changed.join(" / "))
     };
     let prepared = prepared(
         electric_fp(existing.as_ref().map(to_value).as_ref()),
@@ -2091,7 +2091,7 @@ fn plan_delete_electric_part(args: &Value, state: &mut WriteState) -> Result<Val
     let existing = Electric::load_default()
         .get(&code)
         .cloned()
-        .ok_or_else(|| ServiceError::not_found(format!("电器库中没有件号 {code}")))?;
+        .ok_or_else(|| ServiceError::not_found(format!("接插件库中没有件号 {code}")))?;
     let mut warnings = Vec::new();
     let mut all_harnesses = Vec::new();
     for project in harness::load_projects() {
@@ -2111,7 +2111,7 @@ fn plan_delete_electric_part(args: &Value, state: &mut WriteState) -> Result<Val
             .map(|item| item.place.clone())
             .collect();
         warnings.push(format!(
-            "还有 {} 处接插件/孔位引用了这个型号（{}）；删除后这些引用会变成「电器库里没有这个件号」，物料清单也会缺一组护套",
+            "还有 {} 处接插件/孔位引用了这个型号（{}）；删除后这些引用会变成「接插件库里没有这个件号」，物料清单也会缺一组护套",
             impact.items.len(),
             brief_refs(&places)
         ));
@@ -2120,7 +2120,7 @@ fn plan_delete_electric_part(args: &Value, state: &mut WriteState) -> Result<Val
     let prepared = prepared(
         electric_fp(Some(&before_val)),
         electric_fp(None),
-        format!("删除电器件 {}「{}」", existing.code, existing.name),
+        format!("删除接插件物料 {}「{}」", existing.code, existing.name),
         json!({ "scope": "electric", "code": existing.code, "before": before_val, "after": null }),
         json!({ "code": existing.code, "deleted": true }),
         warnings,
@@ -2616,20 +2616,20 @@ fn commit_electric(plan: &PendingPlan, op: &DataOp) -> Result<Value, ServiceErro
             let fp = electric_fp(existing_val.as_ref());
             if fp != plan.before_fingerprint {
                 return Err(stale(format!(
-                    "电器件 {} 在预览后发生了变化，请重新生成计划",
+                    "接插件物料 {} 在预览后发生了变化，请重新生成计划",
                     part.code
                 )));
             }
             if *create && existing.is_some() {
-                return Err(stale(format!("电器件 {} 已存在，请重新生成计划", part.code)));
+                return Err(stale(format!("接插件物料 {} 已存在，请重新生成计划", part.code)));
             }
             if !*create && existing.is_none() {
-                return Err(stale(format!("电器件 {} 已不存在，请重新生成计划", part.code)));
+                return Err(stale(format!("接插件物料 {} 已不存在，请重新生成计划", part.code)));
             }
             let mut next = library.clone();
             next.upsert(part.clone());
             next.save()
-                .map_err(|err| ServiceError::internal(format!("保存电器库失败：{err}")))?;
+                .map_err(|err| ServiceError::internal(format!("保存接插件库失败：{err}")))?;
             let after_val = to_value(part);
             apply_record(
                 plan,
@@ -2646,17 +2646,17 @@ fn commit_electric(plan: &PendingPlan, op: &DataOp) -> Result<Value, ServiceErro
             let fp = electric_fp(existing_val.as_ref());
             if fp != plan.before_fingerprint {
                 return Err(stale(format!(
-                    "电器件 {code} 在预览后发生了变化，请重新生成计划"
+                    "接插件物料 {code} 在预览后发生了变化，请重新生成计划"
                 )));
             }
             let before = existing_val
-                .ok_or_else(|| stale(format!("电器件 {code} 已不存在，请重新生成计划")))?;
+                .ok_or_else(|| stale(format!("接插件物料 {code} 已不存在，请重新生成计划")))?;
             let mut next = library.clone();
             if !next.remove(code) {
-                return Err(stale(format!("电器件 {code} 已不存在，请重新生成计划")));
+                return Err(stale(format!("接插件物料 {code} 已不存在，请重新生成计划")));
             }
             next.save()
-                .map_err(|err| ServiceError::internal(format!("保存电器库失败：{err}")))?;
+                .map_err(|err| ServiceError::internal(format!("保存接插件库失败：{err}")))?;
             apply_record(
                 plan,
                 "electric",
@@ -2666,7 +2666,7 @@ fn commit_electric(plan: &PendingPlan, op: &DataOp) -> Result<Value, ServiceErro
                 json!({ "code": code, "deleted": true }),
             )
         }
-        _ => Err(ServiceError::internal("电器库提交收到非电器库操作")),
+        _ => Err(ServiceError::internal("接插件库提交收到非接插件库操作")),
     }
 }
 
@@ -2855,13 +2855,13 @@ fn undo_electric(record: &ChangeRecord) -> Result<(), ServiceError> {
         .target
         .get("code")
         .and_then(Value::as_str)
-        .ok_or_else(|| ServiceError::internal("电器库变更记录缺少 code"))?
+        .ok_or_else(|| ServiceError::internal("接插件库变更记录缺少 code"))?
         .to_string();
     let library = Electric::load_default();
     let current = library.get(&code).map(to_value).unwrap_or(Value::Null);
     if current != record.after {
         return Err(conflict(
-            "这个电器件在这次变更之后又有修改，不能直接撤销；请重新预览后修改",
+            "这个接插件物料在这次变更之后又有修改，不能直接撤销；请重新预览后修改",
         ));
     }
     let mut next = library.clone();
@@ -2869,11 +2869,11 @@ fn undo_electric(record: &ChangeRecord) -> Result<(), ServiceError> {
         next.remove(&code);
     } else {
         let before: ElectricPart = serde_json::from_value(record.before.clone())
-            .map_err(|err| conflict(format!("电器件写入前快照损坏：{err}")))?;
+            .map_err(|err| conflict(format!("接插件物料写入前快照损坏：{err}")))?;
         next.upsert(before);
     }
     next.save()
-        .map_err(|err| conflict(format!("恢复电器库失败：{err}")))?;
+        .map_err(|err| conflict(format!("恢复接插件库失败：{err}")))?;
     Ok(())
 }
 

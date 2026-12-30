@@ -1,4 +1,4 @@
-//! 电器库：厂家件（护套 / 端子 / 防水栓 / 盲堵）。
+//! 接插件库：厂家件（护套 / 端子 / 防水栓 / 盲堵）。
 //!
 //! 数据文件：`carre/data/electric.json`（可写 —— 用户在界面上新增、修改）。
 //! 读取容错与 `catalog` 一致：文件缺失 / 损坏 / 条目畸形一律退化为空库，绝不 panic。
@@ -6,7 +6,7 @@
 //! ## 为什么单独一个库，不并进 `standard_parts.json`
 //!
 //! 标准件目录是「国标/行标件，按编号前缀查」：键是 `Q910`，检索靠前缀匹配，
-//! 一个编号对一张图纸。电器件是「厂家件，按适配关系选」：键是 `DJ7021-6.3-21`，
+//! 一个编号对一张图纸。接插件物料是「厂家件，按适配关系选」：键是 `DJ7021-6.3-21`，
 //! 用户问的是「这个护套能配哪些端子、每根线用哪种防水栓」。
 //!
 //! 两种用法混一张表会互相拖累：前缀匹配被厂家件号拖慢、类别筛选互相污染，
@@ -108,19 +108,19 @@ impl<'de> Deserialize<'de> for PartKind {
         let raw = String::deserialize(deserializer)?;
         let kind = PartKind::parse(&raw);
         if kind.as_str() == "其它" && raw.trim() != "其它" {
-            return Err(serde::de::Error::custom(format!("不认识的电器类别：{raw}")));
+            return Err(serde::de::Error::custom(format!("不认识的接插件类别：{raw}")));
         }
         Ok(kind)
     }
 }
 
-/// 老库没有「分组」字段：当前电器库只有 DG 一套，读进来按 DG 归档。
+/// 老库没有「分组」字段：当前接插件库只有 DG 一套，读进来按 DG 归档。
 ///
 /// 以后新增「安普 / 其他」分组时由录入时显式填写；这里只负责把历史数据
 /// 平滑迁过来，避免老条目全变成「未分组」而被分组筛选藏掉。
 pub const LEGACY_GROUP: &str = "DG";
 
-/// 电器库里的一条。
+/// 接插件库里的一条。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ElectricPart {
@@ -270,7 +270,7 @@ impl ElectricPart {
     }
 }
 
-/// 一个电器的「适配关系」：库里所有条目 + 内存索引。
+/// 一个接插件物料的「适配关系」：库里所有条目 + 内存索引。
 #[derive(Debug, Clone, Default)]
 pub struct Electric {
     pub path: PathBuf,
@@ -371,7 +371,7 @@ impl Electric {
     }
 
     /// 搜索：空格分隔多个词，全部命中才算匹配（与 `Catalog::search` 同一套规则，
-    /// 操作习惯要一致 —— 在标准件页怎么搜，在电器页还是怎么搜）。
+    /// 操作习惯要一致 —— 在标准件页怎么搜，在接插件库页还是怎么搜）。
     pub fn search(&self, keyword: &str) -> Vec<&ElectricPart> {
         let terms: Vec<String> = keyword
             .split_whitespace()
@@ -519,7 +519,7 @@ impl Electric {
             self.parts.values().map(|part| part.to_json()).collect();
         doc.insert("条目".into(), serde_json::Value::Array(items));
         let text = serde_json::to_string_pretty(&serde_json::Value::Object(doc))
-            .map_err(|e| format!("序列化电器库失败：{e}"))?;
+            .map_err(|e| format!("序列化接插件库失败：{e}"))?;
         crate::catalog::write_atomic(&target, text.as_bytes())
     }
 }

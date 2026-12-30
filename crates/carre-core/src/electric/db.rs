@@ -1,4 +1,4 @@
-//! 电器件库的 SQLite 读写（`electric_part`）。
+//! 接插件库的 SQLite 读写（`electric_part`）。
 
 use rusqlite::{params, Connection};
 
@@ -30,7 +30,7 @@ fn load_from_conn(conn: &mut Connection) -> Result<Electric, String> {
                     wire_lo, wire_hi, rated_current_ma, sealing, fits_json, remark
              FROM electric_part ORDER BY code",
         )
-        .map_err(|e| crate::db::db_err("读取电器件库失败", e))?;
+        .map_err(|e| crate::db::db_err("读取接插件库失败", e))?;
     let rows = stmt
         .query_map([], |row| {
             let kind: String = row.get(2)?;
@@ -51,18 +51,18 @@ fn load_from_conn(conn: &mut Connection) -> Result<Electric, String> {
                 remark: row.get(12)?,
             })
         })
-        .map_err(|e| crate::db::db_err("读取电器件库失败", e))?;
+        .map_err(|e| crate::db::db_err("读取接插件库失败", e))?;
     for row in rows {
-        let part = row.map_err(|e| crate::db::db_err("读取电器件失败", e))?;
+        let part = row.map_err(|e| crate::db::db_err("读取接插件物料失败", e))?;
         electric.parts.insert(norm_key(&part.code), part);
     }
     Ok(electric)
 }
 
-/// 用一份完整电器库覆盖数据库内容。
+/// 用一份完整接插件库覆盖数据库内容。
 pub(crate) fn replace_electric(conn: &Connection, electric: &Electric) -> Result<(), String> {
     conn.execute("DELETE FROM electric_part", [])
-        .map_err(|e| crate::db::db_err("清空电器件库失败", e))?;
+        .map_err(|e| crate::db::db_err("清空接插件库失败", e))?;
     let now = crate::db::now_ts();
     for part in electric.parts.values() {
         let fits = serde_json::to_string(&part.fits)
@@ -89,10 +89,10 @@ pub(crate) fn replace_electric(conn: &Connection, electric: &Electric) -> Result
                 now
             ],
         )
-        .map_err(|e| crate::db::db_err("写入电器件失败", e))?;
+        .map_err(|e| crate::db::db_err("写入接插件物料失败", e))?;
     }
     let meta_text = serde_json::to_string(&electric.meta)
-        .map_err(|e| format!("序列化电器库元信息失败：{e}"))?;
+        .map_err(|e| format!("序列化接插件库元信息失败：{e}"))?;
     crate::db::meta_set(conn, "electric_meta", &meta_text)?;
     Ok(())
 }
@@ -101,10 +101,10 @@ pub(super) fn save_default(electric: &Electric) -> Result<(), String> {
     crate::db::with_conn(|conn| {
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-            .map_err(|e| crate::db::db_err("开始保存电器库事务失败", e))?;
-        // 覆盖式保存：电器件数量少，整体替换避免增删改逐条分支不一致。
+            .map_err(|e| crate::db::db_err("开始保存接插件库事务失败", e))?;
+        // 覆盖式保存：接插件物料数量少，整体替换避免增删改逐条分支不一致。
         tx.execute("DELETE FROM electric_part", [])
-            .map_err(|e| crate::db::db_err("清空电器件库失败", e))?;
+            .map_err(|e| crate::db::db_err("清空接插件库失败", e))?;
         let now = crate::db::now_ts();
         for part in electric.parts.values() {
             let fits = serde_json::to_string(&part.fits)
@@ -131,13 +131,13 @@ pub(super) fn save_default(electric: &Electric) -> Result<(), String> {
                     now
                 ],
             )
-            .map_err(|e| crate::db::db_err("写入电器件失败", e))?;
+            .map_err(|e| crate::db::db_err("写入接插件物料失败", e))?;
         }
         let meta_text = serde_json::to_string(&electric.meta)
-            .map_err(|e| format!("序列化电器库元信息失败：{e}"))?;
+            .map_err(|e| format!("序列化接插件库元信息失败：{e}"))?;
         crate::db::meta_set(&tx, "electric_meta", &meta_text)?;
         tx.commit()
-            .map_err(|e| crate::db::db_err("提交电器库保存失败", e))?;
+            .map_err(|e| crate::db::db_err("提交接插件库保存失败", e))?;
         Ok(())
     })
 }

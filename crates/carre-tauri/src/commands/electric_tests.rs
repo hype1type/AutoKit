@@ -8,7 +8,7 @@
 
 use super::*;
 
-/// 电器库是**一份文件**：每个用例都是「clone 整库 → 改 → 整份写盘」，
+/// 接插件库是**一份文件**：每个用例都是「clone 整库 → 改 → 整份写盘」，
 /// 并行跑时后写的会把前一个用例刚加的条目冲掉（`fill_all` 这类遍历全库的尤其明显）。
 /// 所以这一组用例串行执行 —— 与 `harness_tests.rs` 的 `root()` 同一套办法。
 static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
