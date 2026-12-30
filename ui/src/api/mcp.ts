@@ -7,12 +7,14 @@ export interface McpToolGroup {
   label: string
   available: boolean
   requiresDataTools: boolean
+  requiresWrite: boolean
   tools: string[]
 }
 
 export interface McpStatus {
   platform: 'windows' | 'android' | 'other'
   readOnly: boolean
+  writeEnabled: boolean
   version: string
   toolCount: number
   groups: McpToolGroup[]
@@ -51,3 +53,6 @@ export const mcpStart = () => call<McpStatus>('mcp_start')
 export const mcpStop = () => call<McpStatus>('mcp_stop')
 
 export const mcpRegenerateToken = () => call<McpStatus>('mcp_regenerate_token')
+
+export const mcpSetWriteEnabled = (enabled: boolean) =>
+  call<McpStatus>('mcp_set_write_enabled', { enabled })

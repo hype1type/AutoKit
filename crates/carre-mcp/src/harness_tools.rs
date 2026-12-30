@@ -309,7 +309,7 @@ fn list_wires(args: &Value) -> Result<Value, ServiceError> {
     Ok(page)
 }
 
-fn checks_json(harness: &Harness, tables: &HarnessTables, devices: &[Device], power: &PowerSet) -> Value {
+pub(crate) fn checks_json(harness: &Harness, tables: &HarnessTables, devices: &[Device], power: &PowerSet) -> Value {
     let sets: Vec<PinSet> = tables.pins.values().cloned().collect();
     let progress = progress_of(&harness.connectors, &sets);
     let stats = wire_stats(
@@ -411,6 +411,15 @@ fn checks_json(harness: &Harness, tables: &HarnessTables, devices: &[Device], po
             "gapCount": bom.gaps.len(),
         }
     })
+}
+
+/// 对一份内存中的线束执行完整校验（含孔位、导线、电源、BOM 与走向树），
+/// 给 MCP 变更计划做写入前/写入后对比。
+pub(crate) fn checks_for(project_id: &str, harness: &Harness) -> Value {
+    let tables = harness.load_tables();
+    let devices = load_devices(project_id);
+    let power = load_power(project_id);
+    checks_json(harness, &tables, &devices, &power)
 }
 
 fn get_harness_overview(args: &Value) -> Result<Value, ServiceError> {

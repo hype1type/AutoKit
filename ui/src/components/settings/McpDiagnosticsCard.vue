@@ -21,7 +21,7 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <SettingGroup title="可用能力清单" desc="按平台过滤后的工具分组；灰色分组表示当前平台不提供。">
+  <SettingGroup title="可用能力清单" desc="按平台和能力开关过滤后的工具分组；灰色分组表示当前平台不提供或受控写入未开启。">
     <template #icon>
       <svg viewBox="0 0 16 16">
         <rect x="2.4" y="2.6" width="4.6" height="4.6" rx="1" fill="none" stroke="currentColor" stroke-width="1.35" />
@@ -35,11 +35,11 @@ const emit = defineEmits<{
       v-for="group in status?.groups ?? []"
       :key="group.id"
       :label="group.label"
-      :desc="group.tools.length ? group.tools.join('、') : '当前平台不提供这组工具'"
+      :desc="group.tools.length ? group.tools.join('、') : group.requiresWrite ? '在「MCP 接入状态」开启受控写入后可用' : '当前平台不提供这组工具'"
     >
       <template #tag>
         <span class="mcp-tag" :class="group.available ? 'ok' : 'muted'">
-          {{ group.available ? `${group.tools.length} 个工具` : '当前平台不提供' }}
+          {{ group.available ? `${group.tools.length} 个工具` : group.requiresWrite ? '未开启' : '当前平台不提供' }}
         </span>
       </template>
     </SettingRow>

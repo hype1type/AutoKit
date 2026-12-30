@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * MCP 接入设置页：AutoKit 作为只读 MCP Server。
+ * MCP 接入设置页：AutoKit 作为 MCP Server，默认只读，可开启受控写入。
  *
  * 本组件只持有页面状态与动作；桌面 / Android 接入卡与能力诊断卡拆成子组件，
  * 避免设置页继续膨胀，也方便以后单独调整某一端。
@@ -11,6 +11,7 @@ import { copyText } from '../../api/clipboard'
 import {
   mcpCheck,
   mcpRegenerateToken,
+  mcpSetWriteEnabled,
   mcpStart,
   mcpStatus,
   mcpStop,
@@ -100,6 +101,28 @@ async function copy(value: string | null | undefined, okText: string): Promise<v
   }
 }
 
+async function toggleWriteEnabled(): Promise<void> {
+  if (!status.value || serviceBusy.value) return
+  const next = !status.value.writeEnabled
+  if (next) {
+    const ok = await confirmAction(
+      '开启后，MCP 客户端可预览并提交第一批受控写入（线束信息、节点与走向距离）；每次写入仍需要先生成计划再提交，并可通过变更集撤销。继续？',
+      { title: '开启受控写入', confirmText: '开启写入' }
+    )
+    if (!ok) return
+  }
+  serviceBusy.value = true
+  try {
+    status.value = await mcpSetWriteEnabled(next)
+    toastOk(next ? '受控写入已开启' : '已关闭受控写入，恢复只读模式')
+    await refreshCheck(false)
+  } catch (err) {
+    toastError(err, next ? '开启受控写入失败' : '关闭受控写入失败')
+  } finally {
+    serviceBusy.value = false
+  }
+}
+
 async function toggleService(): Promise<void> {
   if (!status.value || serviceBusy.value) return
   serviceBusy.value = true
@@ -168,7 +191,7 @@ onMounted(() => {
 <template>
   <SettingGroup
     title="MCP 接入状态"
-    desc="AutoKit 先作为只读 MCP Server，让外部 AI 客户端查询线束、器件、电源、节点与资料库；不提供写入、删除、SQL 或脚本执行。"
+    desc="AutoKit 作为 MCP Server，让外部 AI 客户端查询线束、器件、电源、节点与资料库；默认只读，可在下方开启第一批受控写入（需要预览计划并确认提交）。不提供 SQL 或脚本执行。"
   >
     <template #icon>
       <svg viewBox="0 0 16 16">
@@ -187,13 +210,37 @@ onMounted(() => {
 
     <SettingRow label="当前平台" desc="不同平台使用不同的接入方式与工具范围。">
       <template #tag>
-        <span class="mcp-tag accent">只读模式</span>
+        <span class="mcp-tag" :class="status?.writeEnabled ? 'warn' : 'accent'">
+          {{ status?.writeEnabled ? '受控写入' : '只读模式' }}
+        </span>
       </template>
       <span class="mcp-value">{{ mcpPlatformLabel(status?.platform) }}</span>
     </SettingRow>
 
     <SettingRow label="可用工具" desc="工具按平台能力过滤；Android 端不会列出 Windows 专属工具。">
-      <span class="mcp-value strong">{{ status?.toolCount ?? 0 }} 个只读工具</span>
+      <span class="mcp-value strong">
+        {{ status?.toolCount ?? 0 }} 个{{ status?.writeEnabled ? '工具（含受控写入）' : '只读工具' }}
+      </span>
+    </SettingRow>
+
+    <SettingRow
+      label="受控写入"
+      desc="默认关闭。开启后仅暴露第一批写入工具：线束基础信息、走向节点与分支段长度；每次修改先预览计划、再提交，并记录可撤销变更集。"
+    >
+      <template #tag>
+        <span class="mcp-tag" :class="status?.writeEnabled ? 'warn' : 'muted'">
+          {{ status?.writeEnabled ? '已开启' : '已关闭' }}
+        </span>
+      </template>
+      <button
+        class="mcp-btn"
+        :class="{ danger: status?.writeEnabled }"
+        type="button"
+        :disabled="serviceBusy || !status"
+        @click="toggleWriteEnabled"
+      >
+        {{ status?.writeEnabled ? '关闭受控写入' : '开启受控写入' }}
+      </button>
     </SettingRow>
 
     <SettingRow label="数据库只读检查" desc="只读入口不会建表、升级 schema 或导入旧 JSON；未初始化时请先打开一次汽车工具箱。">
@@ -206,7 +253,7 @@ onMounted(() => {
     </SettingRow>
 
     <template #foot>
-      客户端发起的是本机查询：Windows 通过独立 stdio 进程，Android 通过应用内 127.0.0.1 loopback HTTP。关闭应用后服务不会常驻。
+      客户端发起的是本机查询或受控写入：Windows 通过独立 stdio 进程，Android 通过应用内 127.0.0.1 loopback HTTP。关闭应用后服务不会常驻。
     </template>
   </SettingGroup>
 

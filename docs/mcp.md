@@ -1,31 +1,39 @@
-# MCP 接入（第一版）
+# MCP 接入
 
-AutoKit 第一版作为**只读 MCP Server**：外部 AI 客户端可以查询线束、器件、电源、节点、
-标准件/电器库/代号册与 Windows 专属数据模板/数据页，不能写入、删除、执行 SQL 或脚本。
+AutoKit 作为 **MCP Server**：默认只读，外部 AI 客户端可以查询线束、器件、电源、节点、
+标准件/电器库/代号册与 Windows 专属数据模板/数据页。用户可以在「设置 → MCP 接入」
+手动开启**受控写入（第一批）**：先预览变更计划、再提交，并支持变更集撤销；不提供 SQL 或脚本执行。
 
 ## 架构
 
 | 层 | 位置 | 职责 |
 |---|---|---|
-| 共享 MCP 服务 | `crates/carre-mcp/` | 工具清单与 schema、平台过滤、只读查询 DTO、JSON-RPC 分发、stdio 与 loopback HTTP |
+| 共享 MCP 服务 | `crates/carre-mcp/` | 工具清单与 schema、平台过滤、只读查询 DTO、受控写入计划/变更集、JSON-RPC 分发、stdio 与 loopback HTTP |
 | 领域读取 | `crates/carre-core/` | 既有 `harness` / `catalog` / `electric` / `terminal` / `harness_code` / `connector_code` / `page` / `template` 读取接口 |
 | Windows 入口 | `autokit-mcp`（`crates/carre-mcp/src/bin/autokit-mcp.rs`） | 独立 stdio 进程；由 MCP 客户端直接拉起 |
 | Android 入口 | `crates/carre-tauri/src/commands/mcp.rs` | 应用内 `127.0.0.1:<随机端口>` loopback HTTP（Streamable HTTP 的 JSON 响应子集） |
 | 设置页 | `ui/src/components/settings/McpPane.vue` 等 | 「设置 → MCP 接入」页签：状态、接入配置、能力清单、自检诊断 |
 
-MCP 层不直接访问 SQLite 或文件，也不提供 `invoke_command(name, args)` 透传；业务读取复用
-`carre-core`。core 类型多数没有 `Serialize`，由 `carre-mcp` 手工映射成稳定的 camelCase JSON。
+MCP 层不提供 `invoke_command(name, args)` 透传；业务读取与受控写入全部复用 `carre-core`。
+MCP 层直接读写的只有 `<数据根>/carre/config/mcp/settings.json`（写入开关）与 `changes.json`（变更记录）；线束等业务数据全部经由 `carre-core` 接口读写。
+core 类型多数没有 `Serialize`，由 `carre-mcp` 手工映射成稳定的 camelCase JSON。
 
 ## 只读保障
 
-- 所有工具标注 `readOnlyHint: true`、`destructiveHint: false`。
+- 默认 `allowWrites=false`：`write` 分组工具不出现在 `tools/list`，直接调用返回
+  `CAPABILITY_UNAVAILABLE`。开关保存在 `<数据根>/carre/config/mcp/settings.json`，应用内服务与
+  Windows `autokit-mcp.exe` 读同一个文件。写入还要求本机注册状态有效（与业务命令的只读闸门一致），
+  未注册或注册码无效时即使开关文件为 `true` 也按只读处理。
+- 只读工具及 `plan_*`、`list_change_sets` 标注 `readOnlyHint: true`；真正写数据的
+  `apply_change_plan`、`undo_change_set` 标注 `readOnlyHint: false`、`destructiveHint: true`；
+  `write` 分组工具 `idempotentHint: false`。
 - 每次数据工具调用前执行 `carre_core::db::check_ready_readonly()`：用 `SQLITE_OPEN_READ_ONLY`
   检查 `user_version` 与一次性导入标记（`legacy_imported` 等）。任何一项不满足直接返回
   `DATA_NOT_READY`，不会建库、建表、升级 schema 或触发旧 JSON 导入。
 - 数据页 / 模板工具只调 `list_templates` / `load_template` / `list_pages` / `load_page`，
   不调会补 ID / 回写页面的界面辅助函数。
 - 不暴露 raw SQL、shell、任意文件路径、附件二进制、脚本 / CATIA 宏执行；CATIA / Python /
-  打印等桌面集成第一版不暴露。
+  打印等桌面集成暂不暴露。
 
 ## 平台差异
 
@@ -68,6 +76,28 @@ MCP 层不直接访问 SQLite 或文件，也不提供 `invoke_command(name, arg
 - Token 可在页面重新生成（旧 Token 立即失效）和复制；服务只在本应用进程内有效，
   退出应用后停止，下次启动默认关闭。不申请局域网权限，不监听 `0.0.0.0`。
 
+## 受控写入（第一批）
+
+开启写入后新增 8 个工具（`write` 分组）：
+
+| 工具 | 作用 |
+|---|---|
+| `plan_create_harness` | 在已有项目下新建线束，校验线束号唯一；不传 `code` 时自动生成不重复的 `HX-xxxx` |
+| `plan_update_harness` | 修改线束号 / 名称 / 备注（只改传入字段） |
+| `plan_add_tree_node` | 在指定父节点下新增分支点 / 过孔 / 固定点，并原子新增父分支段（需要已有父节点；空走向树需先在界面铺一版结构） |
+| `plan_update_tree_node` | 修改节点名称 / 备注 |
+| `plan_update_tree_segment` | 修改分支段长度、长度来源、方向、包扎方式（不自动改写已有导线长度；界面会提示按走向计算的导线过期） |
+| `apply_change_plan` | 提交计划：锁内重读、比对内容指纹防过期、重新校验、保存并记录变更集 |
+| `list_change_sets` | 列出最近 MCP 变更记录（可按项目/线束筛选） |
+| `undo_change_set` | 撤销变更集：校验当前数据仍是写入后状态，冲突时拒绝覆盖 |
+
+`plan_*` 只返回内存计划（10 分钟过期），包含 `diff`、校验结果、导线统计/完成度/BOM 影响；
+有阻塞错误时返回 `VALIDATION_FAILED`，不生成可提交计划。提交成功后复用整束历史快照，
+撤销会恢复到写入前版本。变更记录持久化在 `<数据根>/carre/config/mcp/changes.json`（最多保留 200 条）。
+Windows 独立进程直接通过 `carre-core` 的 SQLite 事务写入；若 AutoKit 界面同时打开，
+写入完成后需刷新界面。同一数据根建议只运行一个执行写入的 MCP 进程（计划缓存和变更记录按进程写入）。
+开关与变更记录位于 `carre/config/`，会随整库备份一起保留；它们是本机配置，不参与双端同步。
+
 ## 工具清单
 
 | 分组 | 工具 |
@@ -78,6 +108,7 @@ MCP 层不直接访问 SQLite 或文件，也不提供 `invoke_command(name, arg
 | 节点与走向 | `list_nodes`、`get_node_detail` |
 | 标准件、电器库与代号册 | `search_standard_parts`、`search_electric_parts`、`list_code_books`、`get_code_book` |
 | 工具模板与数据页（Windows） | `list_templates`、`get_template`、`list_pages`、`get_page`、`list_page_entries`、`get_page_entry` |
+| 受控写入（默认关闭） | `plan_create_harness`、`plan_update_harness`、`plan_add_tree_node`、`plan_update_tree_node`、`plan_update_tree_segment`、`apply_change_plan`、`list_change_sets`、`undo_change_set` |
 
 列表类工具支持 `limit`（默认 100，最大 500）与 `offset`，返回 `{ total, offset, limit, hasMore, nextOffset, items }`。
 业务错误通过 MCP 工具结果 `isError: true` + `structuredContent.error: { code, message }` 返回；
@@ -89,12 +120,13 @@ MCP 层不直接访问 SQLite 或文件，也不提供 `invoke_command(name, arg
 - `autokit://projects`
 - `autokit://projects/{projectId}/summary`
 
-## 第一版边界（留到第二阶段）
+## 暂未开放
 
-- 写入 / 修改类工具、访问模式切换与工具组开关；
-- 调用记录、项目范围限制、Windows 与 Android 独立的工具组配置；
-- 草稿并发冲突与 revision 校验、批量事务、回收站；
-- CATIA / COM / Python / 打印等桌面集成工具组（默认关闭）；
+- 接插件 / 孔位 / 导线 / 器件 / 电源 / 工艺附件的写入工具；
+- 删除线束、移动节点等影响面较大的结构操作，以及批量修改；
+- Windows 写入统一经由运行中的 AutoKit 主进程执行（当前独立进程直接写 SQLite，界面需刷新）；
+- 项目级权限范围限制与 Windows / Android 独立工具组配置；
+- CATIA / COM / Python / 打印等桌面集成工具组；
 - 跨端 MCP 工具模板共享（Windows 工具模板当前只提供只读查询）。
 
 ## 排查

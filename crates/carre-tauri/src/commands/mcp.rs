@@ -2,7 +2,8 @@
 //!
 //! Windows 端不启动进程内 HTTP 服务，而是给客户端生成指向同目录 `autokit-mcp.exe`
 //! 的 stdio 配置；Android 端用 `carre_mcp::http::Host` 在 `127.0.0.1` 随机端口
-//! 提供只读 Streamable HTTP，token 与生命周期只保存在当前进程内（重启后默认关闭）。
+//! 提供 Streamable HTTP，token 与生命周期只保存在当前进程内（重启后默认关闭）。
+//! 受控写入默认关闭，可在设置页开启；开关落在 `<数据根>/carre/config/mcp/settings.json`。
 
 use carre_core::platform::{PlatformCapabilities, PlatformKind};
 use serde::Serialize;
@@ -18,6 +19,7 @@ pub struct McpToolGroupDto {
     pub label: String,
     pub available: bool,
     pub requires_data_tools: bool,
+    pub requires_write: bool,
     pub tools: Vec<String>,
 }
 
@@ -26,6 +28,7 @@ pub struct McpToolGroupDto {
 pub struct McpStatus {
     pub platform: PlatformKind,
     pub read_only: bool,
+    pub write_enabled: bool,
     pub version: String,
     pub tool_count: usize,
     pub groups: Vec<McpToolGroupDto>,
@@ -96,6 +99,7 @@ fn status_for<R: Runtime>(app: &AppHandle<R>, state: &AppState) -> McpStatus {
                     label: row["label"].as_str().unwrap_or_default().to_string(),
                     available: row["available"].as_bool().unwrap_or(false),
                     requires_data_tools: row["requiresDataTools"].as_bool().unwrap_or(false),
+                    requires_write: row["requiresWrite"].as_bool().unwrap_or(false),
                     tools: row["tools"]
                         .as_array()
                         .map(|items| {
@@ -130,9 +134,11 @@ fn status_for<R: Runtime>(app: &AppHandle<R>, state: &AppState) -> McpStatus {
         }
     };
     let db_check = carre_core::db::check_ready_readonly();
+    let write_enabled = info["writeEnabled"].as_bool().unwrap_or(false);
     McpStatus {
         platform: caps.platform,
-        read_only: carre_mcp::READ_ONLY,
+        read_only: !write_enabled,
+        write_enabled,
         version: env!("CARGO_PKG_VERSION").to_string(),
         tool_count: info["toolCount"].as_u64().unwrap_or(0) as usize,
         groups,
@@ -182,8 +188,12 @@ pub fn mcp_check<R: Runtime>(app: AppHandle<R>, state: tauri::State<'_, AppState
     items.push(McpCheckItem {
         id: "readonly".to_string(),
         label: "访问模式".to_string(),
-        ok: status.read_only,
-        detail: "只读模式：不提供写入、删除、SQL 或脚本执行工具".to_string(),
+        ok: true,
+        detail: if status.write_enabled {
+            "受控写入已开启：写入需先生成计划再提交，可撤销；不提供 SQL 或脚本执行".to_string()
+        } else {
+            "只读模式：不提供写入、删除、SQL 或脚本执行工具".to_string()
+        },
     });
     match status.platform {
         PlatformKind::Android => {
@@ -221,7 +231,11 @@ pub fn mcp_check<R: Runtime>(app: AppHandle<R>, state: tauri::State<'_, AppState
         id: "tools".to_string(),
         label: "可用工具".to_string(),
         ok: status.tool_count > 0,
-        detail: format!("当前平台暴露 {} 个只读工具", status.tool_count),
+        detail: if status.write_enabled {
+            format!("当前平台暴露 {} 个工具（含受控写入）", status.tool_count)
+        } else {
+            format!("当前平台暴露 {} 个只读工具", status.tool_count)
+        },
     });
     let ok = items
         .iter()
@@ -249,7 +263,7 @@ pub async fn mcp_start<R: Runtime>(app: AppHandle<R>) -> CmdResult<McpStatus> {
         let host = carre_mcp::http::Host::start(caps)?;
         let info = host.info();
         *guard = Some(host);
-        crate::log_info!("本机 MCP 服务已开启：{}（只读）", info.url);
+        crate::log_info!("本机 MCP 服务已开启：{}", info.url);
         Ok(())
     })
     .await
@@ -278,6 +292,20 @@ pub async fn mcp_stop<R: Runtime>(app: AppHandle<R>) -> CmdResult<McpStatus> {
     .await
     .map_err(|e| format!("停止本机 MCP 服务线程异常：{e}"))?;
     result?;
+    let state = app.state::<AppState>();
+    Ok(status_for(&app, &state))
+}
+
+#[tauri::command]
+pub fn mcp_set_write_enabled<R: Runtime>(
+    app: AppHandle<R>,
+    enabled: bool,
+) -> CmdResult<McpStatus> {
+    carre_mcp::settings::set_writes_enabled(enabled)?;
+    crate::log_info!(
+        "MCP 受控写入已{}",
+        if enabled { "开启" } else { "关闭" }
+    );
     let state = app.state::<AppState>();
     Ok(status_for(&app, &state))
 }

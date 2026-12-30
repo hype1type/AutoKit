@@ -306,6 +306,7 @@ mod tests {
             "schematic_editor_trash_restore",
             "schematic_editor_trash_purge",
             "schematic_editor_trash_empty",
+            "mcp_set_write_enabled",
         ] {
             assert!(!allowed_when_readonly(cmd), "{cmd} 应该被拦");
         }

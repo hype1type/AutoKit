@@ -11,6 +11,7 @@ pub struct ToolGroup {
     pub id: &'static str,
     pub label: &'static str,
     pub requires_data_tools: bool,
+    pub requires_write: bool,
 }
 
 pub const GROUPS: &[ToolGroup] = &[
@@ -18,31 +19,43 @@ pub const GROUPS: &[ToolGroup] = &[
         id: "project",
         label: "线束项目",
         requires_data_tools: false,
+        requires_write: false,
     },
     ToolGroup {
         id: "harness",
         label: "接插件与导线",
         requires_data_tools: false,
+        requires_write: false,
     },
     ToolGroup {
         id: "electrical",
         label: "器件与电源",
         requires_data_tools: false,
+        requires_write: false,
     },
     ToolGroup {
         id: "nodes",
         label: "节点与走向",
         requires_data_tools: false,
+        requires_write: false,
     },
     ToolGroup {
         id: "libraries",
         label: "标准件、电器库与代号册",
         requires_data_tools: false,
+        requires_write: false,
     },
     ToolGroup {
         id: "data",
         label: "工具模板与数据页（Windows 专属）",
         requires_data_tools: true,
+        requires_write: false,
+    },
+    ToolGroup {
+        id: "write",
+        label: "受控写入（默认关闭）",
+        requires_data_tools: false,
+        requires_write: true,
     },
 ];
 
@@ -82,6 +95,43 @@ fn project_id() -> Value {
 fn harness_id() -> Value {
     s("线束 id（如 h-0001），先用 list_harnesses 查")
 }
+
+fn change_note() -> Value {
+    s("可选：本次修改说明（仅用于变更记录，不写入业务数据）")
+}
+
+fn nullable_len() -> Value {
+    json!({
+        "type": ["integer", "null"],
+        "minimum": 0,
+        "maximum": 4294967295u64,
+        "description": "分支段长度（mm）。传 null 表示清空长度；不传表示不修改"
+    })
+}
+
+fn length_src() -> Value {
+    json!({
+        "type": ["string", "null"],
+        "enum": ["实测", "计算", "估算", null],
+        "description": "长度来源。有长度时必须填：实测 / 计算 / 估算；传 null 清理"
+    })
+}
+
+fn dir_field() -> Value {
+    json!({
+        "type": ["string", "null"],
+        "enum": ["", "上", "下", "右", null],
+        "description": "分支从上级走出的方向：上 / 下 / 右；空或 null 表示自动"
+    })
+}
+
+fn optional_text(desc: &str) -> Value {
+    json!({
+        "type": ["string", "null"],
+        "description": desc
+    })
+}
+
 
 pub fn all_tools() -> Vec<ToolDef> {
     vec![
@@ -335,6 +385,125 @@ pub fn all_tools() -> Vec<ToolDef> {
                 })
             ),
         },
+        // ---- 受控写入（默认关闭）----
+        ToolDef {
+            name: "plan_create_harness",
+            group: "write",
+            description: "预演新建线束：校验项目与线束号后返回 change plan（不直接写入）；确认后调用 apply_change_plan 提交。",
+            schema: obj(
+                &["projectId", "name"],
+                json!({
+                    "projectId": project_id(),
+                    "code": s("可选：线束号（如 HX-0101）；留空自动生成不重复的 HX-0001 形式编号"),
+                    "name": s("线束名称"),
+                    "remark": s("可选：备注"),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_update_harness",
+            group: "write",
+            description: "预演修改线束基础信息（线束号 / 名称 / 备注，只改传入字段），返回 change plan；确认后用 apply_change_plan 提交。",
+            schema: obj(
+                &["projectId", "harnessId"],
+                json!({
+                    "projectId": project_id(),
+                    "harnessId": harness_id(),
+                    "code": optional_text("可选：新的线束号；不能为空"),
+                    "name": optional_text("可选：新的线束名称；不能为空"),
+                    "remark": optional_text("可选：新的备注；传空串或 null 清空"),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_add_tree_node",
+            group: "write",
+            description: "预演在走向树中新增一个节点及其父分支段（原子一体：不会留下孤立节点）。仅支持分支点 / 过孔 / 固定点，返回 change plan。",
+            schema: obj(
+                &["projectId", "harnessId", "parentNodeId", "kind"],
+                json!({
+                    "projectId": project_id(),
+                    "harnessId": harness_id(),
+                    "parentNodeId": s("上级节点 id（先用 list_nodes 查；不能是并接点）"),
+                    "kind": { "type": "string", "enum": ["分支点", "过孔", "固定点"], "description": "新节点类型" },
+                    "name": s("可选：节点名称"),
+                    "remark": s("可选：节点备注"),
+                    "lengthMm": { "type": "integer", "minimum": 0, "maximum": 4294967295u64, "description": "可选：新分支段长度（mm）；填了长度必须同时填 lengthSrc" },
+                    "lengthSrc": { "type": "string", "enum": ["实测", "计算", "估算"], "description": "可选：长度来源（有 lengthMm 时必填）" },
+                    "dir": { "type": "string", "enum": ["", "上", "下", "右"], "description": "可选：分支方向，空 = 自动" },
+                    "wrap": s("可选：包扎方式"),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_update_tree_node",
+            group: "write",
+            description: "预演修改走向节点名称或备注（不修改节点类型与连接关系），返回 change plan。",
+            schema: obj(
+                &["projectId", "harnessId", "nodeId"],
+                json!({
+                    "projectId": project_id(),
+                    "harnessId": harness_id(),
+                    "nodeId": s("节点 id（如 n-0001）"),
+                    "name": optional_text("可选：新的节点名称；传空串或 null 清空"),
+                    "remark": optional_text("可选：新的节点备注；传空串或 null 清空"),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "plan_update_tree_segment",
+            group: "write",
+            description: "预演修改分支段长度 / 长度来源 / 方向 / 包扎方式（走向距离修改入口），返回 change plan 与校验、导线统计影响；不会自动改写已有导线长度，按走向计算的导线需在界面重新应用。",
+            schema: obj(
+                &["projectId", "harnessId", "segmentId"],
+                json!({
+                    "projectId": project_id(),
+                    "harnessId": harness_id(),
+                    "segmentId": s("分支段 id（如 s-0001，先用 list_nodes 查）"),
+                    "lengthMm": nullable_len(),
+                    "lengthSrc": length_src(),
+                    "dir": dir_field(),
+                    "wrap": optional_text("可选：新的包扎方式；传空串或 null 清空"),
+                    "note": change_note(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "apply_change_plan",
+            group: "write",
+            description: "提交一次已预览的变更计划：在锁内重读、检查数据指纹防止过期、重新校验后写入，并记录可撤销的变更集。",
+            schema: obj(
+                &["planId"],
+                json!({ "planId": s("plan_* 工具返回的计划 id") })
+            ),
+        },
+        ToolDef {
+            name: "list_change_sets",
+            group: "write",
+            description: "列出最近通过 MCP 写入的变更集（可按 projectId / harnessId 筛选），包含摘要、时间和是否已撤销。",
+            schema: obj(
+                &[],
+                json!({
+                    "projectId": s("可选：只查某个项目"),
+                    "harnessId": s("可选：只查某条线束"),
+                    "limit": opt_limit(),
+                    "offset": opt_offset(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "undo_change_set",
+            group: "write",
+            description: "撤销一次 MCP 变更：先确认当前数据仍是该次写入后的状态，再恢复到写入前快照；有冲突会拒绝覆盖。",
+            schema: obj(
+                &["changeSetId"],
+                json!({ "changeSetId": s("变更集 id（从 apply_change_plan 或 list_change_sets 获取）") })
+            ),
+        },
     ]
 }
 
@@ -343,22 +512,28 @@ pub fn group_of(tool_name: &str) -> Option<&'static ToolGroup> {
     GROUPS.iter().find(|group| group.id == tool.group)
 }
 
-pub fn visible_tools(caps: &PlatformCapabilities) -> Vec<ToolDef> {
+/// 这个工具是否会改业务数据（`plan_*` 只生成内存计划，不算）。
+pub fn is_mutating_tool(name: &str) -> bool {
+    matches!(name, "apply_change_plan" | "undo_change_set")
+}
+
+pub fn visible_tools(caps: &PlatformCapabilities, writes_enabled: bool) -> Vec<ToolDef> {
     all_tools()
         .into_iter()
         .filter(|tool| {
-            let requires_data_tools = GROUPS
-                .iter()
-                .find(|group| group.id == tool.group)
-                .map(|group| group.requires_data_tools)
-                .unwrap_or(false);
-            caps.data_tools || !requires_data_tools
+            let group = GROUPS.iter().find(|group| group.id == tool.group);
+            let requires_data_tools = group.map(|g| g.requires_data_tools).unwrap_or(false);
+            let requires_write = group.map(|g| g.requires_write).unwrap_or(false);
+            let platform_ok = caps.data_tools || !requires_data_tools;
+            platform_ok && (!requires_write || writes_enabled)
         })
         .collect()
 }
 
-pub fn tool_allowed(caps: &PlatformCapabilities, name: &str) -> bool {
-    visible_tools(caps).iter().any(|tool| tool.name == name)
+pub fn tool_allowed(caps: &PlatformCapabilities, writes_enabled: bool, name: &str) -> bool {
+    visible_tools(caps, writes_enabled)
+        .iter()
+        .any(|tool| tool.name == name)
 }
 
 #[cfg(test)]
@@ -369,14 +544,14 @@ mod tests {
     #[test]
     fn android_hides_windows_only_data_tools() {
         let android = PlatformCapabilities::for_platform(PlatformKind::Android);
-        let names: Vec<&str> = visible_tools(&android).iter().map(|t| t.name).collect();
+        let names: Vec<&str> = visible_tools(&android, false).iter().map(|t| t.name).collect();
         assert!(names.contains(&"list_projects"));
         assert!(!names.contains(&"list_templates"));
         assert!(!names.contains(&"get_page"));
 
         let windows = PlatformCapabilities::for_platform(PlatformKind::Windows);
-        assert!(tool_allowed(&windows, "list_templates"));
-        assert!(tool_allowed(&windows, "get_page_entry"));
+        assert!(tool_allowed(&windows, false, "list_templates"));
+        assert!(tool_allowed(&windows, false, "get_page_entry"));
     }
 
     #[test]
@@ -384,5 +559,21 @@ mod tests {
         for tool in all_tools() {
             assert!(GROUPS.iter().any(|group| group.id == tool.group), "{}", tool.name);
         }
+    }
+
+    #[test]
+    fn write_tools_hidden_until_writes_enabled() {
+        let windows = PlatformCapabilities::for_platform(PlatformKind::Windows);
+        let off = visible_tools(&windows, false);
+        assert_eq!(off.len(), 26);
+        assert!(!tool_allowed(&windows, false, "apply_change_plan"));
+        let on = visible_tools(&windows, true);
+        assert_eq!(on.len(), 34);
+        assert!(tool_allowed(&windows, true, "apply_change_plan"));
+        assert!(tool_allowed(&windows, true, "plan_update_tree_segment"));
+        assert_eq!(all_tools().len(), 34);
+        let android = PlatformCapabilities::for_platform(PlatformKind::Android);
+        assert_eq!(visible_tools(&android, false).len(), 20);
+        assert_eq!(visible_tools(&android, true).len(), 28);
     }
 }

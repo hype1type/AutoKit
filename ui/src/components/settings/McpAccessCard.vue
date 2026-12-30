@@ -109,7 +109,7 @@ function onTemplate(value: string): void {
   <SettingGroup
     v-else-if="android"
     title="Android 本机服务（loopback HTTP）"
-    desc="在应用内开启只读 Streamable HTTP 服务，只绑定 127.0.0.1 的随机端口，不带局域网访问。"
+    desc="在应用内开启 MCP Streamable HTTP 服务，只绑定 127.0.0.1 的随机端口，不带局域网访问；是否允许写入由上方受控写入开关决定。"
   >
     <template #icon>
       <svg viewBox="0 0 16 16">

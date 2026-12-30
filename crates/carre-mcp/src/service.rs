@@ -1,12 +1,15 @@
-//! 只读 MCP 服务核心：平台能力过滤、工具分发、资源读取与服务器信息。
+//! MCP 服务核心：平台能力过滤、工具分发、资源读取与服务器信息。
+//! 默认只读；用户开启受控写入后才暴露 `write` 分组工具。
 
+use std::collections::HashMap;
 use std::fmt;
+use std::sync::Mutex;
 
 use carre_core::platform::PlatformCapabilities;
 use serde_json::{json, Value};
 
 use crate::tools::{self, GROUPS};
-use crate::{harness_tools, library_tools, page_tools, READ_ONLY, SERVER_NAME, SERVER_VERSION};
+use crate::{harness_tools, library_tools, page_tools, settings, write_tools, SERVER_NAME, SERVER_VERSION};
 
 #[derive(Debug, Clone)]
 pub struct ServiceError {
@@ -41,6 +44,10 @@ impl ServiceError {
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new("INTERNAL_ERROR", message)
     }
+
+    pub fn validation(message: impl Into<String>) -> Self {
+        Self::new("VALIDATION_FAILED", message)
+    }
 }
 
 impl fmt::Display for ServiceError {
@@ -49,21 +56,36 @@ impl fmt::Display for ServiceError {
     }
 }
 
+/// 进程内 MCP 写入状态：待提交计划与已提交计划的幂等缓存（持久化记录在磁盘 `carre/config/mcp/changes.json`）。
+#[derive(Default)]
+pub struct WriteState {
+    pub(crate) plans: HashMap<String, crate::write_tools::PendingPlan>,
+    pub(crate) applied: HashMap<String, Value>,
+}
+
 pub struct Service {
     caps: PlatformCapabilities,
+    write_state: Mutex<WriteState>,
 }
 
 impl Service {
     pub fn new(caps: PlatformCapabilities) -> Self {
-        Self { caps }
+        Self {
+            caps,
+            write_state: Mutex::new(WriteState::default()),
+        }
     }
 
     pub fn caps(&self) -> &PlatformCapabilities {
         &self.caps
     }
 
+    pub fn writes_enabled(&self) -> bool {
+        settings::writes_enabled()
+    }
+
     pub fn tools(&self) -> Vec<tools::ToolDef> {
-        tools::visible_tools(&self.caps)
+        tools::visible_tools(&self.caps, self.writes_enabled())
     }
 
     pub fn ensure_db(&self) -> Result<(), ServiceError> {
@@ -72,7 +94,8 @@ impl Service {
 
     pub fn server_info(&self) -> Value {
         let db_check = carre_core::db::check_ready_readonly();
-        let visible = self.tools();
+        let writes_enabled = self.writes_enabled();
+        let visible = tools::visible_tools(&self.caps, writes_enabled);
         let groups: Vec<Value> = GROUPS
             .iter()
             .map(|group| {
@@ -83,6 +106,8 @@ impl Service {
                     .collect();
                 let available = if group.requires_data_tools {
                     self.caps.data_tools
+                } else if group.requires_write {
+                    writes_enabled
                 } else {
                     true
                 };
@@ -91,6 +116,7 @@ impl Service {
                     "label": group.label,
                     "available": available,
                     "requiresDataTools": group.requires_data_tools,
+                    "requiresWrite": group.requires_write,
                     "tools": names,
                 })
             })
@@ -99,7 +125,8 @@ impl Service {
         json!({
             "name": SERVER_NAME,
             "version": SERVER_VERSION,
-            "readOnly": READ_ONLY,
+            "readOnly": !writes_enabled,
+            "writeEnabled": writes_enabled,
             "platform": platform,
             "capabilities": self.caps,
             "dataRoot": carre_core::paths::base_dir().display().to_string(),
@@ -115,9 +142,21 @@ impl Service {
     }
 
     pub fn call_tool(&self, name: &str, args: &Value) -> Result<Value, ServiceError> {
-        if !tools::tool_allowed(&self.caps, name) {
+        let writes_enabled = self.writes_enabled();
+        if !tools::tool_allowed(&self.caps, writes_enabled, name) {
             let known = tools::all_tools().iter().any(|tool| tool.name == name);
             if known {
+                let group = tools::group_of(name);
+                if group.is_some_and(|g| g.requires_write) && !writes_enabled {
+                    let hint = if carre_core::license::status().ok {
+                        "请到 AutoKit「设置 → MCP 接入」开启受控写入"
+                    } else {
+                        "本机尚未完成注册或注册码无效，只读模式下不能写入；请先到「设置 → 注册」完成注册，再到「设置 → MCP 接入」开启受控写入"
+                    };
+                    return Err(ServiceError::capability(format!(
+                        "工具 {name} 属于受控写入分组，当前未开启；{hint}"
+                    )));
+                }
                 return Err(ServiceError::capability(format!(
                     "当前平台不提供工具 {name}（仅 Windows 数据工具能力可用）"
                 )));
@@ -139,6 +178,13 @@ impl Service {
             return page_tools::call(name, args);
         }
         self.ensure_db()?;
+        if tools::group_of(name).is_some_and(|group| group.requires_write) {
+            let mut state = self
+                .write_state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            return write_tools::call(name, args, &mut state);
+        }
         if name.starts_with("search_") || name.starts_with("list_code_books") || name.starts_with("get_code_book") {
             return library_tools::call(name, args);
         }
@@ -149,7 +195,7 @@ impl Service {
         let mut out = vec![json!({
             "uri": "autokit://server/info",
             "name": "AutoKit MCP 服务信息",
-            "description": "平台、只读状态、数据根、schema 版本与能力分组。",
+            "description": "平台、访问模式（只读 / 受控写入）、数据根、schema 版本与能力分组。",
             "mimeType": "application/json",
         })];
         if self.ensure_db().is_err() {

@@ -91,6 +91,19 @@ impl Harness {
         self.version_dir().join(".trash")
     }
 
+    /// 当前内容的稳定指纹（FNV-1a 64 位）：给 MCP 变更计划判断「预览后数据有没有被改过」，
+    /// 也用于撤销前确认当前状态正是某次变更写完后的样子。包含 meta + 孔位 + 导线。
+    pub fn content_fingerprint(&self) -> String {
+        let value = content_value(&self.current_version());
+        let bytes = serde_json::to_vec(&value).unwrap_or_default();
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for byte in bytes {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        format!("{hash:016x}")
+    }
+
     /// 当前磁盘状态（不落盘，只读出来做快照或对比）。
     pub fn current_version(&self) -> HarnessVersion {
         let pins: Vec<PinSet> = self

@@ -76,9 +76,9 @@ if (-not (Test-Path $tauri)) {
     throw "找不到 Tauri CLI，先在 ui/ 里跑一次 pnpm install：$tauri"
 }
 
-# 先构建独立只读 MCP 程序（Windows 端 MCP 客户端通过 stdio 启动它）。
+# 先构建独立 MCP 程序（默认只读，可在设置页开启受控写入；Windows 端通过 stdio 启动它）。
 # Tauri 的 externalBin 需要带目标三元组后缀的 sidecar 文件，放在 crates/carre-tauri/binaries/。
-Write-Host '==> 构建 autokit-mcp（只读 MCP stdio 程序）' -ForegroundColor Cyan
+Write-Host '==> 构建 autokit-mcp（MCP stdio 程序，默认只读）' -ForegroundColor Cyan
 $mcpArgs = @('build', '-p', 'carre-mcp', '--bin', 'autokit-mcp')
 if (-not $DebugBuild) { $mcpArgs += '--release' }
 if ((Invoke-Native cargo @mcpArgs) -ne 0) { throw 'autokit-mcp 构建失败' }

@@ -17,6 +17,7 @@ function status(overrides: Partial<McpStatus> = {}): McpStatus {
   return {
     platform: 'windows',
     readOnly: true,
+    writeEnabled: false,
     version: '1.30.40',
     toolCount: 26,
     groups: [],

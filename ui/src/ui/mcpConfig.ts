@@ -98,7 +98,7 @@ export function buildMcpDiagnosis(
   lines.push(`AutoKit MCP 诊断信息`)
   lines.push(`版本: ${status?.version ?? '—'}`)
   lines.push(`平台: ${mcpPlatformLabel(status?.platform)}`)
-  lines.push(`访问模式: ${status?.readOnly ? '只读' : '—'}`)
+  lines.push(`访问模式: ${status?.writeEnabled ? '受控写入已开启' : '只读'}`)
   lines.push(`数据根: ${status?.dataRoot ?? '—'}`)
   lines.push(`数据库: ${status?.dbFile ?? '—'} (schema v${status?.schemaVersion ?? '—'})`)
   lines.push(`数据库只读检查: ${status?.dbReady ? '通过' : `失败 - ${status?.dbMessage ?? '未知原因'}`}`)

@@ -1,4 +1,4 @@
-//! AutoKit 只读 MCP 独立进程（Windows / 桌面 stdio）。
+//! AutoKit MCP 独立进程（Windows / 桌面 stdio；默认只读，可开启受控写入）。
 //!
 //! 用法：
 //!   autokit-mcp [--data-root <DIR>]
@@ -59,7 +59,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Cli, String> {
 
 fn print_help() {
     println!(
-        "{SERVER_NAME} {SERVER_VERSION} — AutoKit 汽车工具箱只读 MCP 服务\n\n\
+        "{SERVER_NAME} {SERVER_VERSION} — AutoKit 汽车工具箱 MCP 服务\n\n\
          USAGE:\n  autokit-mcp [--data-root <DIR>]\n  autokit-mcp --doctor [--data-root <DIR>]\n\n\
          OPTIONS:\n  --data-root <DIR>  指定 AutoKit 数据根（未传则读 bootstrap.json / CARRE_HOME）\n  --doctor           输出诊断 JSON（不启动 MCP）\n  --version, -V      显示版本\n  --help, -h         显示本帮助\n\n\
          默认以 MCP stdio 模式运行：stdout 仅输出 JSON-RPC 行，诊断日志走 stderr。"
@@ -121,10 +121,12 @@ fn main() -> ExitCode {
             ExitCode::from(1)
         };
     }
+    let write_enabled = service.writes_enabled();
     eprintln!(
-        "{SERVER_NAME} {SERVER_VERSION} ready (platform={:?}, dataRoot={}, readOnly=true)",
+        "{SERVER_NAME} {SERVER_VERSION} ready (platform={:?}, dataRoot={}, readOnly={})",
         PlatformCapabilities::current().platform,
-        carre_core::paths::base_dir().display()
+        carre_core::paths::base_dir().display(),
+        !write_enabled
     );
     if let Err(err) = carre_core::db::check_ready_readonly() {
         eprintln!("autokit-mcp: 数据尚未就绪（工具调用会返回 DATA_NOT_READY）：{err}");

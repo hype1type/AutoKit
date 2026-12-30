@@ -1,7 +1,7 @@
 //! MCP / JSON-RPC 2.0 方法分发与 stdio 传输。
 //!
-//! 只实现第一版需要的只读方法：`initialize`、`ping`、`tools/list`、
-//! `tools/call`、`resources/list`、`resources/read`。stdio 的 stdout 只写
+//! 实现 MCP 基础方法：`initialize`、`ping`、`tools/list`、`tools/call`、
+//! `resources/list`、`resources/read`。stdio 的 stdout 只写
 //! JSON-RPC 帧（每行一条紧凑 JSON），诊断日志一律走 stderr，避免污染客户端。
 
 use std::io::{self, BufRead, Write};
@@ -9,7 +9,8 @@ use std::io::{self, BufRead, Write};
 use serde_json::{json, Value};
 
 use crate::service::ServiceError;
-use crate::{Service, READ_ONLY, SERVER_NAME, SERVER_VERSION};
+use crate::tools;
+use crate::{Service, SERVER_NAME, SERVER_VERSION};
 
 const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18"];
 const DEFAULT_PROTOCOL_VERSION: &str = "2025-03-26";
@@ -46,7 +47,7 @@ fn initialize_result(params: &Value) -> Value {
             "name": SERVER_NAME,
             "version": SERVER_VERSION
         },
-        "instructions": "AutoKit 汽车工具箱只读 MCP 服务。先用 list_projects 获取 projectId，再用 list_harnesses 获取 harnessId；所有工具只读，不会修改项目或数据库。Android 端不提供 Windows 专属的数据模板/数据页工具。"
+        "instructions": "AutoKit 汽车工具箱 MCP 服务。先用 list_projects 获取 projectId，再用 list_harnesses 获取 harnessId。默认只读；在 AutoKit 设置 → MCP 接入开启受控写入后，才会提供 plan_* / apply_change_plan / undo_change_set 等写入工具，写入需先生成计划再提交。Android 端不提供 Windows 专属的数据模板/数据页工具。"
     })
 }
 
@@ -55,14 +56,16 @@ fn tools_list(service: &Service) -> Value {
         .tools()
         .into_iter()
         .map(|tool| {
+            let mutating = tools::is_mutating_tool(tool.name);
+            let requires_write = tools::group_of(tool.name).is_some_and(|group| group.requires_write);
             json!({
                 "name": tool.name,
                 "description": tool.description,
                 "inputSchema": tool.schema,
                 "annotations": {
-                    "readOnlyHint": READ_ONLY,
-                    "destructiveHint": false,
-                    "idempotentHint": true,
+                    "readOnlyHint": !mutating,
+                    "destructiveHint": mutating,
+                    "idempotentHint": !requires_write,
                     "openWorldHint": false
                 }
             })
