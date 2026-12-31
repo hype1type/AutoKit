@@ -26,6 +26,15 @@ jobs:
           pnpm build
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: 构建 autokit-mcp sidecar（Tauri externalBin 需要）
+        shell: pwsh
+        run: |
+          cargo build -p carre-mcp --bin autokit-mcp
+          $hostLine = (& rustc -vV 2>$null | Where-Object { $_ -like 'host:*' } | Select-Object -First 1)
+          if (-not $hostLine) { throw '无法通过 rustc -vV 解析目标三元组' }
+          $triple = ($hostLine -replace '^host:\s*', '').Trim()
+          New-Item -ItemType Directory -Force -Path crates/carre-tauri/binaries | Out-Null
+          Copy-Item target/debug/autokit-mcp.exe "crates/carre-tauri/binaries/autokit-mcp-$triple.exe" -Force
       - name: core 单测（领域层，153 条）
         run: cargo test -p carre-core
       - name: 后端 command 层单测
