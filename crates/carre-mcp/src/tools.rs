@@ -46,6 +46,12 @@ pub const GROUPS: &[ToolGroup] = &[
         requires_write: false,
     },
     ToolGroup {
+        id: "online",
+        label: "接插件在线补全",
+        requires_data_tools: false,
+        requires_write: false,
+    },
+    ToolGroup {
         id: "data",
         label: "工具模板与数据页（Windows 专属）",
         requires_data_tools: true,
@@ -587,6 +593,36 @@ pub fn all_tools() -> Vec<ToolDef> {
                     "query": s("搜索关键词（件号、名称、系列等；空串表示浏览）"),
                     "kind": s("可选：护套 / 端子 / 防水栓 / 盲堵 / 其它"),
                     "limit": opt_limit(),
+                })
+            ),
+        },
+        ToolDef {
+            name: "lookup_dj_connector_part",
+            label: "在线查询 DJ 接插件",
+            group: "online",
+            description: "通过中线网公开资料查询 DJ 接插件并映射到接插件库现有字段，其余字段写入 remark。mode=exact（默认）按标准型号精确匹配（最多翻 3 页），mode=fuzzy 返回候选列表；只读取 view_type=1 的数据库资料，忽略供应商报价。每条结果带 suggestedTool / planArgs，可直接传给对应的 plan_save_* 预演保存；查询失败返回 UPSTREAM_ERROR 并附原始响应。",
+            schema: obj(
+                &["keyword"],
+                json!({
+                    "keyword": s("型号或关键词（如 DJ7021-6.3-21 / DJ621）"),
+                    "mode": {
+                        "type": "string",
+                        "enum": ["exact", "fuzzy"],
+                        "description": "exact（默认）只返回标准型号完全一致的条目，最多翻 3 页；fuzzy 返回候选（每页 10 条，自动翻页直到 limit）",
+                    },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 50, "description": "最多返回条数；exact 默认 10，fuzzy 默认 20，最大 50" },
+                })
+            ),
+        },
+        ToolDef {
+            name: "lookup_amp_connector_part",
+            label: "在线查询 AMP 接插件",
+            group: "online",
+            description: "通过 TE（AMP）公开接口按料号查询产品资料：并行请求中文（20 条）与英文（1 条）参数，返回主产品 item 与最多 10 条相似产品 similar；对配/配套/关联接口已忽略。结果映射到接插件库现有字段，其余字段写入 remark，每条带 suggestedTool / planArgs 可直接传给对应 plan_save_*；主查询失败返回 UPSTREAM_ERROR 并附状态码与原始响应。",
+            schema: obj(
+                &["code"],
+                json!({
+                    "code": s("TE / AMP 料号（如 1-1734592-1）"),
                 })
             ),
         },
@@ -1353,16 +1389,20 @@ mod tests {
     fn write_tools_hidden_until_writes_enabled() {
         let windows = PlatformCapabilities::for_platform(PlatformKind::Windows);
         let off = visible_tools(&windows, false);
-        assert_eq!(off.len(), 32);
+        assert_eq!(off.len(), 34);
+        assert!(tool_allowed(&windows, false, "lookup_dj_connector_part"));
+        assert!(tool_allowed(&windows, false, "lookup_amp_connector_part"));
         assert!(!tool_allowed(&windows, false, "apply_change_plan"));
         let on = visible_tools(&windows, true);
-        assert_eq!(on.len(), 66);
+        assert_eq!(on.len(), 68);
         assert!(tool_allowed(&windows, true, "apply_change_plan"));
         assert!(tool_allowed(&windows, true, "plan_update_tree_segment"));
-        assert_eq!(all_tools().len(), 66);
+        assert_eq!(all_tools().len(), 68);
         let android = PlatformCapabilities::for_platform(PlatformKind::Android);
-        assert_eq!(visible_tools(&android, false).len(), 26);
-        assert_eq!(visible_tools(&android, true).len(), 60);
+        assert_eq!(visible_tools(&android, false).len(), 28);
+        assert_eq!(visible_tools(&android, true).len(), 62);
+        assert!(tool_allowed(&android, false, "lookup_dj_connector_part"));
+        assert!(tool_allowed(&android, false, "lookup_amp_connector_part"));
         for name in [
             "plan_create_connector",
             "plan_update_connector",

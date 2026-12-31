@@ -10,8 +10,8 @@ use serde_json::{json, Value};
 
 use crate::tools::{self, GROUPS};
 use crate::{
-    harness_tools, library_tools, page_tools, power_tools, settings, write_tools, SERVER_NAME,
-    SERVER_VERSION,
+    connector_online, harness_tools, library_tools, page_tools, power_tools, settings, write_tools,
+    SERVER_NAME, SERVER_VERSION,
 };
 
 #[derive(Debug, Clone)]
@@ -202,8 +202,11 @@ impl Service {
         }
         if matches!(
             name,
-            "get_power_allocation" | "get_ground_allocation"
+            "lookup_dj_connector_part" | "lookup_amp_connector_part"
         ) {
+            return connector_online::call(name, args);
+        }
+        if matches!(name, "get_power_allocation" | "get_ground_allocation") {
             return power_tools::call(name, args);
         }
         if name.starts_with("search_")
