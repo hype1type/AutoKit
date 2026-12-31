@@ -544,7 +544,7 @@ pub fn save_tree(
     }
     let missing = harness::missing_connector_nodes(&harness.connectors, &nodes);
     if !missing.is_empty() {
-        return Err(invalid(format!(
+        return Err(bad(format!(
             "接插件 {} 还没有走向节点：每台接插件必须在走向里有且只有一个节点；要删除接插件请到线束清单",
             missing.join("、")
         )));
