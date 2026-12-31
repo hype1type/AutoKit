@@ -5,9 +5,10 @@
 //! - `http`：应用内 HTTP 服务（Android / Windows 可选，支持本机与局域网；Streamable HTTP 的 JSON 响应子集）；
 //! - `service`：工具、资源、平台能力过滤与受控写入状态；
 //! - `tools`：工具清单与输入 schema；
-//! - `harness_tools` / `library_tools` / `power_tools` / `page_tools`：具体只读查询。
+//! - `harness_tools` / `library_tools` / `connector_online` / `power_tools` / `page_tools`：具体只读查询。
 
 pub mod args;
+pub mod connector_online;
 mod data_write;
 pub mod harness_tools;
 pub mod http;

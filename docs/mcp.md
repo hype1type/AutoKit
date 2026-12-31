@@ -1,7 +1,7 @@
 # MCP 接入
 
 AutoKit 作为 **MCP Server**：默认只读，外部 AI 客户端可以查询线束、导线、器件、电源分配与接地、
-节点、标准件编号解析/标准件与接插件库/标准符号库/代号册与 Windows 专属数据模板/数据页。用户可以在「设置 → MCP 接入」
+节点、标准件编号解析/标准件与接插件库/标准符号库/代号册、接插件在线补全（DJ / AMP）与 Windows 专属数据模板/数据页。用户可以在「设置 → MCP 接入」
 手动开启**受控写入（第一、二、三批）**：先预览变更计划、再提交，并支持变更集撤销；不提供 SQL 或脚本执行。
 
 ## 架构
@@ -38,7 +38,7 @@ core 类型多数没有 `Serialize`，由 `carre-mcp` 手工映射成稳定的 c
 ## 平台差异
 
 - 双端通用：线束项目、接插件与孔位、导线查询与单线详情、BOM、器件、电源分配与接地分配、
-  逻辑导线、节点与走向、线束校验、标准件目录与编号解析、接插件库、标准符号库（内置 + 自定义只读）、
+  逻辑导线、节点与走向、线束校验、标准件目录与编号解析、接插件库（含 DJ / AMP 在线补全）、标准符号库（内置 + 自定义只读）、
   三类代号册。
 - Windows 专属：数据模板与数据页只读工具（`list_templates`、`get_template`、`list_pages`、
   `get_page`、`list_page_entries`、`get_page_entry`）。
@@ -88,7 +88,7 @@ MCP 每次成功提交或撤销都会原子写入变更通知 `<数据根>/carre
 
 ## 受控写入（第一批 + 第二批 + 第三批）
 
-开启写入后共有 30 个工具（`write` 分组）：
+开启写入后共有 34 个工具（`write` 分组）：
 
 | 工具 | 作用 |
 |---|---|
@@ -164,8 +164,24 @@ Windows 独立进程直接通过 `carre-core` 的 SQLite 事务写入；若 Auto
 | 节点与走向 | `list_nodes`、`get_node_detail` |
 接插件库写入的 `wireMin` / `wireMax` 与全项目导线字段一致，均为 mm²×100 的整数（如 0.35 mm² 传 35）；`ratedCurrentMa` 单位为 mA。查询 `search_connector_parts` 的每条结果输出公共字段 `code` / `name` / `kind` / `group` / `series` / `remark`、按类别生成的 `spec` 对象（护套：`cavities` / `gender` / `sealing`；端子：`gender` / `wireMin` / `wireMax` / `wireMinMm2` / `wireMaxMm2` / `ratedCurrentMa` / `fits`；防水栓：`wireMin` / `wireMax` / `wireMinMm2` / `wireMaxMm2` / `fits`；盲堵：`fits`；其它：`{}`），以及该条目按类别校验的问题列表 `issues`（旧库中跨类别残留字段按类别忽略，不参与校验）。
 | 标准件、接插件库、符号库与代号册 | `search_standard_parts`、`lookup_standard_part`（标准件编号查询）、`search_connector_parts`、`list_symbols`、`get_symbol`、`list_code_books`、`get_code_book` |
+| 接插件在线补全（只读） | `lookup_dj_connector_part`（DJ / 中线网）、`lookup_amp_connector_part`（AMP / TE） |
 | 工具模板与数据页（Windows） | `list_templates`、`get_template`、`list_pages`、`get_page`、`list_page_entries`、`get_page_entry` |
 | 受控写入（默认关闭） | `plan_create_harness`、`plan_update_harness`、`plan_add_tree_node`、`plan_update_tree_node`、`plan_update_tree_segment`、`plan_create_connector`、`plan_update_connector`、`plan_add_pin`、`plan_update_pin`、`plan_create_wire`、`plan_update_wire`、`plan_create_device`、`plan_update_device`、`plan_delete_device`、`plan_save_fuse`、`plan_delete_fuse`、`plan_save_ground`、`plan_delete_ground`、`plan_save_box`、`plan_delete_box`、`plan_save_code_book`、`plan_delete_code_book`、`plan_set_current_code_book`、`plan_save_symbol`、`plan_delete_symbol`、`plan_save_housing`、`plan_save_terminal`、`plan_save_seal`、`plan_save_plug`、`plan_save_other_connector_part`、`plan_delete_connector_part`、`apply_change_plan`、`list_change_sets`、`undo_change_set` |
+
+
+### 接插件在线补全（只读）
+
+- `lookup_dj_connector_part`：查询中线网公开接口 `get_search_data`，`keyword` 先用 AES-128-CBC + Base64 加密再请求；
+  `mode=exact`（默认）按 `标准型号` 完全一致过滤，最多串行翻 3 页；`mode=fuzzy` 返回候选（每页固定 10 条，自动翻页到 `limit`）。
+  只读取 `view_type=1` 的数据库资料，忽略供应商报价；`count` 是含供应商报价的接口合计条数，会随结果返回说明。
+- `lookup_amp_connector_part`：按 TE / AMP 料号并行请求中文（`language=zh&limit=20`）和英文（`language=en&limit=1`）推荐接口，
+  返回主产品 `item` 与最多 10 条相似产品 `similar`；只用英文响应配对参数英文名，英文请求失败不影响主查询；
+  `related-products` 的对配 / 配套 / 关联接口已忽略，不发起请求。
+- 两个工具共用浏览器 User-Agent 与 25 秒超时；映射到接插件库现有字段（件号、名称、类别、分组、系列、孔数、公母、防护等级、
+  线径、额定电流等），**没有对应字段的内容统一写入 `remark`**（原厂其余字段、详情页、图片链接、文档、未映射参数等）。
+  每条结果带 `suggestedTool`、`planArgs` 与 `issues`；补全保存仍走既有受控写入 `plan_save_housing` / `plan_save_terminal` /
+  `plan_save_seal` / `plan_save_plug` / `plan_save_other_connector_part` → `apply_change_plan`，不会绕过预览与撤销。
+- 上游 HTTP 非 200、DJ 返回 `status=0` 或响应不是 JSON 时返回 `UPSTREAM_ERROR`，错误信息包含 HTTP 状态码与响应原文（过长截断）。
 
 列表类工具支持 `limit`（默认 100，最大 500）与 `offset`，返回 `{ total, offset, limit, hasMore, nextOffset, items }`。
 
@@ -181,7 +197,7 @@ Windows 独立进程直接通过 `carre-core` 的 SQLite 事务写入；若 Auto
 - **导线查询**：`list_wires` 支持 `keyword`（线号/线色/备注/接插件编号名称/端点信号/节点/外部端点）、`connectorId`（id 或编号）、`nodeId`、`signal`、`color`、`lengthSource`；
   `get_wire_detail` 按 `wireId` 或 `wireNo` 返回单根导线、起终点解析（接插件与孔位信号/器件绑定、并接点/走向节点、搭铁/保险丝/器件端口外部端点）与经过分支段。
 业务错误通过 MCP 工具结果 `isError: true` + `structuredContent.error: { code, message }` 返回；
-错误码包括 `INVALID_ARGS`、`NOT_FOUND`、`CAPABILITY_UNAVAILABLE`、`DATA_NOT_READY`、`TOOL_NOT_FOUND`、`VALIDATION_FAILED`、`STALE_PLAN`、`PLAN_EXPIRED`、`UNDO_CONFLICT`、`UNDO_UNAVAILABLE`、`ALREADY_UNDONE`、`INTERNAL_ERROR`。
+错误码包括 `INVALID_ARGS`、`NOT_FOUND`、`CAPABILITY_UNAVAILABLE`、`DATA_NOT_READY`、`TOOL_NOT_FOUND`、`VALIDATION_FAILED`、`STALE_PLAN`、`PLAN_EXPIRED`、`UNDO_CONFLICT`、`UNDO_UNAVAILABLE`、`ALREADY_UNDONE`、`UPSTREAM_ERROR`、`INTERNAL_ERROR`。
 
 ## 资源
 
