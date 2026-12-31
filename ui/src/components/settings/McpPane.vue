@@ -10,6 +10,7 @@ import { computed, onMounted, ref } from 'vue'
 import { copyText } from '../../api/clipboard'
 import {
   mcpCheck,
+  mcpRegenerateAddress,
   mcpRegenerateToken,
   mcpSetWriteEnabled,
   mcpStart,
@@ -150,11 +151,40 @@ async function toggleService(): Promise<void> {
   }
 }
 
-async function regenerateToken(): Promise<void> {
-  if (!status.value?.running || serviceBusy.value) return
+async function regenerateAddress(): Promise<void> {
+  if (!status.value || serviceBusy.value) return
+  const running = status.value.running
   const ok = await confirmAction(
-    '重新生成后，已连接的客户端需要更新 Bearer Token 才能继续访问。继续？',
-    { title: '重新生成 Token', confirmText: '重新生成' }
+    running
+      ? '重新生成后服务会切换到新端口，正在连接的客户端需要更新服务地址。继续？'
+      : '重新生成后，下次启用服务将使用新端口。继续？',
+    { title: '重新生成地址', confirmText: '重新生成' }
+  )
+  if (!ok) return
+  serviceBusy.value = true
+  try {
+    status.value = await mcpRegenerateAddress()
+    toastOk(
+      status.value.lanUrl
+        ? `服务地址已更新：${status.value.lanUrl}`
+        : `服务地址已更新：${status.value.url ?? `${status.value.port}`}`
+    )
+    await refreshCheck(false)
+  } catch (err) {
+    toastError(err, '重新生成地址失败')
+  } finally {
+    serviceBusy.value = false
+  }
+}
+
+async function regenerateToken(): Promise<void> {
+  if (!status.value || serviceBusy.value) return
+  const hasToken = Boolean(status.value.token)
+  const ok = await confirmAction(
+    hasToken
+      ? '重新生成后，已连接的客户端需要更新 Bearer Token 才能继续访问。继续？'
+      : '将生成新的访问 Token 并保存。继续？',
+    { title: hasToken ? '重新生成 Token' : '生成 Token', confirmText: hasToken ? '重新生成' : '生成' }
   )
   if (!ok) return
   serviceBusy.value = true
@@ -260,7 +290,7 @@ onMounted(() => {
     </SettingRow>
 
     <template #foot>
-      客户端发起的是查询或受控写入：Windows 默认通过独立 stdio 进程，也可开启应用内局域网 HTTP 服务；Android 通过应用内 HTTP 服务（支持本机与局域网）。应用内 HTTP 服务关闭应用后不会常驻。
+      客户端发起的是查询或受控写入：Windows 默认通过独立 stdio 进程，也可开启应用内局域网 HTTP 服务；Android 通过应用内 HTTP 服务（支持本机与局域网）。端口与 Token 固定保存在本机配置，只有点击「重新生成」才更换；应用内 HTTP 服务关闭应用后不会常驻。
     </template>
   </SettingGroup>
 
@@ -277,6 +307,7 @@ onMounted(() => {
     @update:template="template = $event"
     @update:token-visible="tokenVisible = $event"
     @toggle-service="toggleService"
+    @regenerate-address="regenerateAddress"
     @regenerate-token="regenerateToken"
     @copy="copy"
   />

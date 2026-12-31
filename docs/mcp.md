@@ -11,11 +11,11 @@ AutoKit 作为 **MCP Server**：默认只读，外部 AI 客户端可以查询�
 | 共享 MCP 服务 | `crates/carre-mcp/` | 工具清单与 schema、平台过滤、只读查询 DTO、受控写入计划/变更集、MCP 调用日志、JSON-RPC 分发、stdio 与 HTTP |
 | 领域读取 | `crates/carre-core/` | 既有 `harness` / `catalog` / `connector_library` / `terminal` / `harness_code` / `connector_code` / `page` / `template` 读取接口 |
 | Windows 入口 | `autokit-mcp`（`crates/carre-mcp/src/bin/autokit-mcp.rs`） | 独立 stdio 进程；由 MCP 客户端直接拉起；也可在应用内开启局域网 HTTP 服务 |
-| Android 入口 | `crates/carre-tauri/src/commands/mcp.rs` | 应用内 `0.0.0.0:<随机端口>` HTTP（Streamable HTTP 的 JSON 响应子集），同时提供本机与局域网地址 |
+| Android 入口 | `crates/carre-tauri/src/commands/mcp.rs` | 应用内 `0.0.0.0:<固定端口>` HTTP（Streamable HTTP 的 JSON 响应子集），同时提供本机与局域网地址 |
 | 设置页 | `ui/src/components/settings/McpPane.vue` 等 | 「设置 → MCP 接入」页签：状态、接入配置、能力清单、自检诊断 |
 
 MCP 层不提供 `invoke_command(name, args)` 透传；业务读取与受控写入全部复用 `carre-core`。
-MCP 层直接读写的只有 `<数据根>/carre/config/mcp/settings.json`（写入开关）、`changes.json`（变更记录）以及应用日志目录下的 MCP 调用日志；线束等业务数据全部经由 `carre-core` 接口读写。
+MCP 层直接读写的只有 `<数据根>/carre/config/mcp/settings.json`（写入开关、固定端口与访问 Token）、`changes.json`（变更记录）以及应用日志目录下的 MCP 调用日志；线束等业务数据全部经由 `carre-core` 接口读写。
 core 类型多数没有 `Serialize`，由 `carre-mcp` 手工映射成稳定的 camelCase JSON。
 
 ## 只读保障
@@ -69,16 +69,19 @@ core 类型多数没有 `Serialize`，由 `carre-mcp` 手工映射成稳定的 c
 
 ## HTTP 接入（Android 应用内 / Windows 可选局域网服务）
 
-- 设置 → MCP 接入 → 启用服务：绑定 `0.0.0.0:0`，随机端口；生成随机 Bearer Token。
+- 设置 → MCP 接入 → 启用服务：绑定 `0.0.0.0:<固定端口>`，默认端口 `17890`，并生成 Bearer Token。
+  端口与 Token 持久化在 `<数据根>/carre/config/mcp/settings.json`：重启应用、停止再启用服务都不会变化，
+  只有点击「重新生成」才会更换对应端口或 Token。默认端口被其他程序占用时启动会报错，不会自动漂移，
+  由用户点击「重新生成」显式换端口。
   同一设备可用 `http://127.0.0.1:<port>/mcp`（本机地址），同一 Wi-Fi / 以太网内的其他设备
-  可用 `http://<本机局域网 IPv4>:<port>/mcp`（局域网地址，页面显示并支持复制）。
+  可用 `http://<本机局域网 IPv4>:<port>/mcp`（局域网地址，页面显示并支持复制；局域网 IP 随网络环境变化）。
 - 请求：`POST /mcp`，`Authorization: Bearer <token>`，`Content-Type: application/json`；
   请求返回 `200 application/json`，通知返回 `202 Accepted`。
 - 存在 `Origin` 头时只允许 `localhost` / `127.0.0.1` / `[::1]` / `tauri.localhost` / `null`，
   其他来源返回 403；Token 错误返回 401；GET 等非 POST 返回 405。原生 MCP 客户端通常不带 Origin。
 - Token 可在页面重新生成（旧 Token 立即失效）和复制；窄屏下 Token 显示自动省略，复制始终为完整值。
 - Android 17+ 首次开放局域网服务时会申请系统「附近的设备」本地网络权限，拒绝后无法启用；
-  Windows 首次开启时如弹出防火墙提示，需要允许专用网络访问。局域网内调用方需能访问设备 IP 与随机端口。
+  Windows 首次开启时如弹出防火墙提示，需要允许专用网络访问。局域网内调用方需能访问设备 IP 与固定端口。
 - 服务只在本应用进程内有效，退出应用后停止，下次启动默认关闭。桌面端仍默认推荐 stdio 方式，
   局域网 HTTP 为可选能力；Android 设置页同时展示本机地址、局域网地址和可复制的 HTTP 客户端配置。
 

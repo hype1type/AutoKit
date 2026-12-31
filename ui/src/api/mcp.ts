@@ -54,6 +54,8 @@ export const mcpStart = () => call<McpStatus>('mcp_start')
 
 export const mcpStop = () => call<McpStatus>('mcp_stop')
 
+export const mcpRegenerateAddress = () => call<McpStatus>('mcp_regenerate_address')
+
 export const mcpRegenerateToken = () => call<McpStatus>('mcp_regenerate_token')
 
 export const mcpSetWriteEnabled = (enabled: boolean) =>

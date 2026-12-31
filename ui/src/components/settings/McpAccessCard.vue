@@ -29,6 +29,7 @@ const emit = defineEmits<{
   (e: 'update:template', value: McpClientTemplate): void
   (e: 'update:tokenVisible', value: boolean): void
   (e: 'toggle-service'): void
+  (e: 'regenerate-address'): void
   (e: 'regenerate-token'): void
   (e: 'copy', value: string | null | undefined, okText: string): void
 }>()
@@ -119,6 +120,7 @@ function onTemplate(value: string): void {
         :loading="loading"
         @update:token-visible="emit('update:tokenVisible', $event)"
         @toggle-service="emit('toggle-service')"
+        @regenerate-address="emit('regenerate-address')"
         @regenerate-token="emit('regenerate-token')"
         @copy="(value, okText) => emit('copy', value, okText)"
       />
@@ -132,7 +134,7 @@ function onTemplate(value: string): void {
   <SettingGroup
     v-if="android"
     title="Android MCP 服务（HTTP）"
-    desc="在应用内开启 MCP Streamable HTTP 服务，绑定随机端口并同时提供本机回环地址和局域网地址；同一局域网设备可通过局域网地址调用，是否允许写入由上方受控写入开关决定。"
+    desc="在应用内开启 MCP Streamable HTTP 服务，绑定固定端口并同时提供本机回环地址和局域网地址；重启应用或启停服务端口保持不变，只有点击「重新生成」才更换。同一局域网设备可通过局域网地址调用，是否允许写入由上方受控写入开关决定。"
   >
     <template #icon>
       <svg viewBox="0 0 16 16">
