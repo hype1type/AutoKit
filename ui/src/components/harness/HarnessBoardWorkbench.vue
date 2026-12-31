@@ -129,6 +129,9 @@ const showMinimap = ref(true)
 /** 拖动节点时的对齐参考线（画板世界坐标，由拖动逻辑实时更新）。 */
 const guides = ref<BoardGuides>(emptyGuides())
 const editStructure = ref(false)
+/** 连线模式：点选源节点 → 目标上级，复用走向树草稿的 move（改上级），不建立图纸专用连线数据。 */
+const connectMode = ref(false)
+const connectSourceKey = ref('')
 /** 左侧结构/搜索栏可折叠（全屏仍由 full 状态控制）；安卓平板（方案 B）默认收起为边缘窄轨抽屉。 */
 const leftHidden = ref(android)
 /** 孔位标注：控制孔号 / 线号 / 端子代号文字，关闭只保留孔格、线色和端子线。 */
@@ -314,6 +317,31 @@ const selectedTreeNode = computed<TreeNodeRow | null>(() => {
 const selectedTreeSegment = computed(() => {
   if (!selectedEdgeId.value) return null
   return segments.value.find((item) => item.id === selectedEdgeId.value) ?? null
+})
+
+const connectSourceTreeId = computed(() =>
+  connectMode.value && connectSourceKey.value ? treeIdOfNodeKey(connectSourceKey.value) : ''
+)
+/** 连线模式下可点击的目标：接插件 / 分支点，且挂过去不会成环或重复。 */
+const connectTargetKeys = computed<string[]>(() => {
+  const sourceId = connectSourceTreeId.value
+  if (!sourceId) return []
+  return topoBoard.value.nodes
+    .filter(
+      (node) =>
+        (node.kind === 'connector' || node.kind === 'branch') &&
+        node.treeNodeId !== '' &&
+        node.treeNodeId !== sourceId &&
+        attachIssue(nodes.value, segments.value, sourceId, node.treeNodeId) === null
+    )
+    .map((node) => node.key)
+})
+const connectSourceLabel = computed(() => {
+  if (!connectSourceKey.value) return ''
+  const node = nodeByKey.value.get(connectSourceKey.value)
+  if (!node) return ''
+  const treeId = treeIdOfNodeKey(connectSourceKey.value)
+  return treeId ? nodeDisplayName(treeId) : node.label
 })
 
 /** 结构与相关信息只在结构编辑态可改；查看态一律只读。 */
@@ -512,8 +540,21 @@ const {
 function toggleEditStructure(): void {
   if (props.readonly) return
   editStructure.value = !editStructure.value
+  if (!editStructure.value) {
+    connectMode.value = false
+    connectSourceKey.value = ''
+  }
   contextMenu.value = null
   cancelReparentDrag()
+}
+
+function toggleConnectMode(): void {
+  if (props.readonly || !editStructure.value) return
+  connectMode.value = !connectMode.value
+  connectSourceKey.value = ''
+  contextMenu.value = null
+  cancelReparentDrag()
+  if (connectMode.value) clearSelection()
 }
 
 function syncTheme(): void {
@@ -663,6 +704,8 @@ function sceneReset(): void {
   selectedPinKey.value = ''
   selectedWireId.value = ''
   displayLocked.value = false
+  connectMode.value = false
+  connectSourceKey.value = ''
   contextMenu.value = null
   cancelReparentDrag()
   cancelNodeMove()
@@ -670,6 +713,7 @@ function sceneReset(): void {
 
 // ───────────────────────────── 选中 / 定位 ─────────────────────────────
 function clearSelection(clearWire = true): void {
+  connectSourceKey.value = ''
   selection.value = null
   selectedNodeKeys.value = []
   selectedEdgeId.value = ''
@@ -754,6 +798,7 @@ function pickEdge(id: string): void {
   if (!id) return
   const edge = topoBoard.value.edges.find((item) => item.id === id)
   if (!edge) return
+  connectSourceKey.value = ''
   selectedNodeKeys.value = []
   selectedPinKey.value = ''
   selectedEdgeId.value = id
@@ -1272,15 +1317,58 @@ function startDiagramReparent(key: string, event: PointerEvent): void {
 }
 
 // ───────────────────────────── 图层次数回调 ─────────────────────────────
+function connectPickNode(key: string): void {
+  const treeId = treeIdOfNodeKey(key)
+  if (!treeId) {
+    toastError('连线模式只能连接接插件或分支点节点', '连线模式')
+    return
+  }
+  if (!connectSourceKey.value) {
+    connectSourceKey.value = key
+    selectNodeByKey(key, true)
+    return
+  }
+  if (connectSourceKey.value === key) {
+    connectSourceKey.value = ''
+    clearSelection()
+    return
+  }
+  const sourceId = treeIdOfNodeKey(connectSourceKey.value)
+  if (!sourceId) {
+    connectSourceKey.value = ''
+    return
+  }
+  const issue = attachIssue(nodes.value, segments.value, sourceId, treeId)
+  if (issue) {
+    toastError(issue, '连线模式')
+    return
+  }
+  const problem = move(sourceId, treeId)
+  if (problem) {
+    toastError(problem, '连线模式')
+    return
+  }
+  const sourceLabel = nodeDisplayName(sourceId)
+  const targetLabel = nodeDisplayName(treeId)
+  connectSourceKey.value = ''
+  clearSelection()
+  toastOk(`已把「${sourceLabel}」连到「${targetLabel}」下面`)
+}
+
 function onLayerPickNode(key: string): void {
   if (suppressNodeClick) {
     suppressNodeClick = false
+    return
+  }
+  if (connectMode.value && editingStructure.value) {
+    connectPickNode(key)
     return
   }
   selectNodeByKey(key, true)
 }
 
 function onLayerPin(connectorId: string, pinNo: string): void {
+  if (connectMode.value && editingStructure.value) return
   const house = topoBoard.value.houses.find((item) => item.id === connectorId)
   if (!house) return
   selectedNodeKeys.value = [house.key]
@@ -1292,11 +1380,12 @@ function onLayerPin(connectorId: string, pinNo: string): void {
 }
 
 function onLayerEdge(id: string): void {
+  if (connectMode.value && editingStructure.value) return
   selectTopoPick({ kind: 'edge', id })
 }
 
 function onLayerWire(wireId: string): void {
-  if (!wireId) return
+  if (!wireId || (connectMode.value && editingStructure.value)) return
   traceWireId(wireId, false)
 }
 
@@ -1304,6 +1393,7 @@ function onLayerNodePointerDown(payload: { key: string; event: PointerEvent }): 
   const { key, event } = payload
   if (event.button !== 0 || exporting.value || panning.value) return
   if (event.shiftKey || marqueeMode.value) return
+  if (connectMode.value && editingStructure.value) return
   event.preventDefault()
   contextMenu.value = null
   const node = nodeByKey.value.get(key)
@@ -1327,13 +1417,14 @@ function onLayerNodePointerDown(payload: { key: string; event: PointerEvent }): 
 }
 
 function onLayerNodeDblClick(key: string): void {
+  if (connectMode.value && editingStructure.value) return
   const node = nodeByKey.value.get(key)
   if (node?.kind === 'connector') focusConnector(node.id)
 }
 
 function onLayerContextNode(payload: { key: string; event: MouseEvent }): void {
   const { key, event } = payload
-  if (exporting.value) return
+  if (exporting.value || (connectMode.value && editingStructure.value)) return
   selectNodeByKey(key, true)
   contextMenu.value = {
     x: event.clientX,
@@ -1346,7 +1437,7 @@ function onLayerContextNode(payload: { key: string; event: MouseEvent }): void {
 
 function onLayerContextEdge(payload: { id: string; event: MouseEvent }): void {
   const { id, event } = payload
-  if (exporting.value) return
+  if (exporting.value || (connectMode.value && editingStructure.value)) return
   selectTopoPick({ kind: 'edge', id })
   contextMenu.value = {
     x: event.clientX,
@@ -1359,7 +1450,7 @@ function onLayerContextEdge(payload: { id: string; event: MouseEvent }): void {
 
 function onLayerContextWire(payload: { wireId: string; event: MouseEvent }): void {
   const { wireId, event } = payload
-  if (exporting.value || viewMode.value === 'bundle') return
+  if (exporting.value || viewMode.value === 'bundle' || (connectMode.value && editingStructure.value)) return
   if (selectedWireId.value !== wireId) traceWireId(wireId, false)
   contextMenu.value = {
     x: event.clientX,
@@ -1464,7 +1555,6 @@ const contextItems = computed<ContextMenuRow[]>(() => {
     if (editingStructure.value && node && (node.kind === 'connector' || node.kind === 'branch')) {
       items.push(
         { separator: true },
-        { kind: 'add-child', label: '加下级接插件' },
         { kind: 'add-branch', label: '加下级分支点' },
         { kind: 'delete-node', label: '删除节点', danger: true }
       )
@@ -1548,10 +1638,6 @@ function onContextPick(id: string): void {
   }
   if (id === 'add-branch') {
     addNode('分支点')
-    return
-  }
-  if (id === 'add-child') {
-    addNode('接插件')
     return
   }
   if (id === 'center' && menu.nodeKey) {
@@ -1714,6 +1800,10 @@ function locateSearchResult(hit: { nodeKey?: string; edgeId?: string; wireId?: s
 // ───────────────────────────── 结构编辑 ─────────────────────────────
 function addNode(nodeKind: string): void {
   if (props.readonly) return
+  if (nodeKind === '接插件') {
+    toastError('接插件节点由线束清单统一生成：先在线束清单加接插件，走向里会自动补上对应节点', '加节点')
+    return
+  }
   const parentId = selectedTreeNode.value?.id ?? null
   const id = add(nodeKind, parentId)
   selectedEdgeId.value = ''
@@ -1744,6 +1834,10 @@ function addChildNode(nodeKind: string): void {
 async function deleteSelectedNode(): Promise<void> {
   const treeNode = selectedTreeNode.value
   if (!editingStructure.value || !treeNode) return
+  if (treeNode.kind === '接插件') {
+    toastError('接插件节点由线束清单统一维护：要删除它请在「线束清单」里删对应接插件', '删除节点')
+    return
+  }
   const name = treeNode.name || treeNode.id
   const ok = await confirmAction(
     `删除节点「${name}」？\n下级会挂到它的上级，段长相加；撤销可以恢复。`,
@@ -1816,6 +1910,14 @@ function updateNodeField(field: 'name' | 'remark' | 'connector', value: string):
 function updateNodeKind(value: string): void {
   const treeNode = selectedTreeNode.value
   if (!treeNode || !editingStructure.value) return
+  if (treeNode.kind === '接插件') {
+    toastError('接插件节点由线束清单统一维护，不能在走向里改类型', '改类型')
+    return
+  }
+  if (value === '接插件') {
+    toastError('接插件节点由线束清单统一生成，不能在走向里新建', '改类型')
+    return
+  }
   patchNode(treeNode.id, { kind: value })
 }
 
@@ -1986,6 +2088,13 @@ function onKeyDown(event: KeyboardEvent): void {
   if (exporting.value || isEditableTarget(event.target)) return
   const key = String(event.key ?? '').toLowerCase()
   if (key === 'escape') {
+    if (connectMode.value) {
+      connectMode.value = false
+      connectSourceKey.value = ''
+      clearSelection()
+      contextMenu.value = null
+      return
+    }
     if (reparentState) {
       cancelReparentDrag()
       return
@@ -2087,8 +2196,20 @@ function onKeyDown(event: KeyboardEvent): void {
     />
     <div v-if="editStructure" class="hb-editbar">
       <span class="hb-edit-tag">结构编辑</span>
-      <button type="button" class="tb-btn" :disabled="readonly" title="加在当前选中节点下面；没选中就加在根上" @click="addNode('分支点')">加分支点</button>
-      <button type="button" class="tb-btn" :disabled="readonly || !selectedTreeNode" title="在当前选中的节点下加一个接插件节点" @click="addChildNode('接插件')">加接插件</button>
+      <button
+        type="button"
+        class="tb-btn"
+        :class="{ 'is-active': connectMode }"
+        :disabled="readonly"
+        :title="connectMode ? '退出连线模式（Esc）' : '连线模式：点选要移动的节点，再点它的新上级节点'"
+        @click="toggleConnectMode"
+      >
+        {{ connectMode ? '退出连线' : '连线模式' }}
+      </button>
+      <span v-if="connectMode" class="hb-edit-tag hb-connect-tag">
+        {{ connectSourceKey ? `起点：${connectSourceLabel} → 点目标上级` : '请点要移动的节点' }}
+      </span>
+      <button type="button" class="tb-btn" :disabled="readonly" title="加在当前选中节点下面；没选中就加在根上。选中分支点时可继续串分支点" @click="addNode('分支点')">加分支点</button>
       <button type="button" class="tb-btn" :disabled="readonly || saving" title="按接插件重新铺一版走向树" @click="seedRoute">
         {{ nodes.length === 0 ? '按接插件铺一版' : '重铺一版' }}
       </button>
@@ -2107,7 +2228,14 @@ function onKeyDown(event: KeyboardEvent): void {
       <button type="button" class="tb-btn primary" :disabled="readonly || !dirty || saving" @click="saveTree">
         {{ saving ? '保存中…' : dirty ? '保存结构' : '结构已保存' }}
       </button>
-      <span class="hb-edit-hint">拖节点到另一个节点上＝挂到它下面（改上级）· 连线实时重排 · 拖空白平移</span>
+      <span class="hb-edit-hint">
+        <template v-if="connectMode">
+          {{ connectSourceKey ? '再点一个目标上级节点完成连线；点起点或空白取消' : '连线模式：先点要移动的节点，再点它的新上级（接插件 / 分支点）' }} · Esc 退出
+        </template>
+        <template v-else>
+          拖节点到另一个节点上＝挂到它下面（改上级）· 连线实时重排 · 拖空白平移
+        </template>
+      </span>
     </div>
 
     <div class="board-body" :class="{ 'left-collapsed': leftHidden, 'is-left-drawer-open': android && !leftHidden && !full }">
@@ -2392,6 +2520,9 @@ function onKeyDown(event: KeyboardEvent): void {
                 :view-mode="viewMode"
                 :show-pin-labels="exporting ? true : showPinLabels"
                 :edit-structure="editStructure && !readonly && !exporting"
+                :connect-mode="connectMode && editStructure && !readonly && !exporting"
+                :connect-source-key="exporting ? '' : connectSourceKey"
+                :connect-target-keys="exporting ? [] : connectTargetKeys"
                 :reparent-target-key="reparentTargetKey"
                 :drag-ghost="diagramGhost"
                 :flagged="[...topoFlagged]"
@@ -2809,20 +2940,17 @@ function onKeyDown(event: KeyboardEvent): void {
                     />
                   </label>
                   <label
-                    v-if="selectedTreeNode.kind === '接插件' || selectedTreeNode.kind === '分支点' || selectedTreeNode.kind === '过孔' || selectedTreeNode.kind === '固定点'"
+                    v-if="selectedTreeNode.kind !== '接插件' && (selectedTreeNode.kind === '分支点' || selectedTreeNode.kind === '过孔' || selectedTreeNode.kind === '固定点')"
                     class="hb-field"
                   >
                     <span>节点类型</span>
                     <AppSelect :value="selectedTreeNode.kind" @change="onNodeKindChange">
-                      <option v-for="item in TREE_KINDS" :key="item" :value="item">{{ item }}</option>
+                      <option v-for="item in TREE_KINDS.filter((kind) => kind !== '接插件')" :key="item" :value="item">{{ item }}</option>
                     </AppSelect>
                   </label>
                   <label v-if="selectedTreeNode.kind === '接插件'" class="hb-field">
                     <span>接插件</span>
-                    <AppSelect :value="selectedTreeNode.connector" @change="onNodeFieldChange('connector', $event)">
-                      <option value="">（未选）</option>
-                      <option v-for="item in connectors" :key="item.id" :value="item.id">{{ item.code }} {{ item.name }}</option>
-                    </AppSelect>
+                    <input type="text" :value="selectedConnectorText" readonly />
                   </label>
                   <label class="hb-field">
                     <span>上级节点</span>
@@ -2858,8 +2986,14 @@ function onKeyDown(event: KeyboardEvent): void {
             </div>
             <div v-if="editingStructure" class="hb-actions">
               <button type="button" class="tb-btn" @click="addChildNode('分支点')">加下级分支点</button>
-              <button type="button" class="tb-btn" @click="addChildNode('接插件')">加下级接插件</button>
-              <button type="button" class="tb-btn hb-danger" @click="deleteSelectedNode">删除节点</button>
+              <button
+                v-if="selectedTreeNode.kind !== '接插件'"
+                type="button"
+                class="tb-btn hb-danger"
+                @click="deleteSelectedNode"
+              >
+                删除节点
+              </button>
             </div>
             <p v-if="!readonly" class="hb-note">
               <template v-if="!editingStructure">

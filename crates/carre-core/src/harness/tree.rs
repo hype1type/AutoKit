@@ -380,6 +380,281 @@ pub fn seed_chain_keeping(
     (nodes, segments)
 }
 
+/// 当前树里哪些接插件还没有自己的走向节点（按显示编号给出名字）。
+///
+/// 接插件清单是唯一事实源：路线树只保留每台接插件的一个位置。正常保存/读取时
+/// [`sync_connector_nodes`] 会补齐；这里留给保存走向时做最后一道门，防止前端把
+/// 接插件节点删掉或改成别的类型后悄悄落盘，造成「线束清单 15 台、节点 13 个」。
+pub fn missing_connector_nodes(connectors: &[Connector], nodes: &[Node]) -> Vec<String> {
+    let owned: BTreeSet<&str> = nodes
+        .iter()
+        .filter(|node| {
+            !node.id.trim().is_empty() && NodeKind::parse(&node.kind) == NodeKind::Connector
+        })
+        .map(|node| node.connector.trim())
+        .filter(|id| !id.is_empty())
+        .collect();
+    connectors
+        .iter()
+        .filter(|connector| !owned.contains(connector.id.trim()))
+        .map(|connector| {
+            if !connector.code.trim().is_empty() {
+                connector.code.trim().to_string()
+            } else {
+                connector.id.trim().to_string()
+            }
+        })
+        .collect()
+}
+
+fn length_src_rank(src: &str) -> u8 {
+    match src.trim() {
+        "实测" => 3,
+        "计算" => 2,
+        "估算" => 1,
+        _ => 0,
+    }
+}
+
+fn length_src_from_rank(rank: u8) -> &'static str {
+    match rank {
+        3 => "实测",
+        2 => "计算",
+        1 => "估算",
+        _ => "",
+    }
+}
+
+/// 删掉中间节点、把上下游接起来时，两段的长度与来源按前端 `mergeLength` 同一规则合并：
+/// 长度相加；来源取更弱的一边；包扎方式不同就留空，不猜。
+fn merge_route_length(into: &Segment, out: &Segment) -> (Option<u32>, String, String) {
+    let wrap = if into.wrap == out.wrap {
+        into.wrap.clone()
+    } else {
+        String::new()
+    };
+    match (into.length_mm, out.length_mm) {
+        (Some(a), Some(b)) => {
+            let rank = length_src_rank(&into.length_src).min(length_src_rank(&out.length_src));
+            (
+                Some(a.saturating_add(b)),
+                length_src_from_rank(rank).to_string(),
+                wrap,
+            )
+        }
+        _ => (None, String::new(), wrap),
+    }
+}
+
+/// 从走向树里移除一个节点：下级挂到它的上级，段长合并（与界面 `removeNode` 一致）。
+fn remove_route_node(
+    nodes: &mut Vec<Node>,
+    segments: &mut Vec<Segment>,
+    id: &str,
+    placeholder_seq: &mut usize,
+) {
+    let incoming = segments.iter().find(|segment| segment.to == id).cloned();
+    let outgoing: Vec<Segment> = segments
+        .iter()
+        .filter(|segment| segment.from == id && segment.to != id)
+        .cloned()
+        .collect();
+    nodes.retain(|node| node.id != id);
+    segments.retain(|segment| segment.from != id && segment.to != id);
+    let Some(into) = incoming else {
+        return;
+    };
+    for out in outgoing {
+        let (length_mm, length_src, wrap) = merge_route_length(&into, &out);
+        *placeholder_seq += 1;
+        segments.push(Segment {
+            id: format!("{NEW_PREFIX}sync-seg-{placeholder_seq}"),
+            from: into.from.clone(),
+            to: out.to,
+            length_mm,
+            length_src,
+            wrap,
+            dir: String::new(),
+        });
+    }
+}
+
+/// 只补不删：读取旧数据时用，避免把本来就坏着的孤立节点从视图里悄悄抹掉。
+pub fn ensure_connector_nodes(
+    connectors: &[Connector],
+    nodes: &mut Vec<Node>,
+    segments: &mut Vec<Segment>,
+    node_floor: u32,
+    segment_floor: u32,
+) -> (u32, u32) {
+    sync_connector_nodes_impl(
+        connectors,
+        nodes,
+        segments,
+        node_floor,
+        segment_floor,
+        false,
+    )
+}
+
+/// 把走向树和线束接插件清单对齐：**每台接插件在树里有且只有一个接插件节点**。
+///
+/// 线束清单是唯一事实源，走向树只是这些接插件的位置关系。历史上新增接插件只写
+/// `harness.connectors`，树里没有对应节点，于是线束清单/图纸显示 15 台、节点模块只有 13 个。
+/// 这里统一收口：
+/// - 指向已删接插件的节点、重复占用同一接插件的节点会清掉（保留子树与段长）；
+/// - 还没挂进树的接插件自动补节点：树已有结构时接到最后一个末端节点后面，
+///   不动现有人工搭好的分支点、段长与节点 id；树为空时不擅自铺一版。
+///
+/// 新节点/新段用占位 id，最后一次性交给 [`assign_ids`] 发正式号；返回更新后的
+/// `(node_seq, segment_seq)` 水位，调用方要写回线束。
+pub fn sync_connector_nodes(
+    connectors: &[Connector],
+    nodes: &mut Vec<Node>,
+    segments: &mut Vec<Segment>,
+    node_floor: u32,
+    segment_floor: u32,
+) -> (u32, u32) {
+    sync_connector_nodes_impl(
+        connectors,
+        nodes,
+        segments,
+        node_floor,
+        segment_floor,
+        true,
+    )
+}
+
+fn sync_connector_nodes_impl(
+    connectors: &[Connector],
+    nodes: &mut Vec<Node>,
+    segments: &mut Vec<Segment>,
+    node_floor: u32,
+    segment_floor: u32,
+    prune: bool,
+) -> (u32, u32) {
+    let valid: BTreeSet<String> = connectors
+        .iter()
+        .map(|connector| connector.id.trim().to_string())
+        .filter(|id| !id.is_empty())
+        .collect();
+    let mut placeholder_seq = 0usize;
+    if prune {
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        let mut invalid: Vec<String> = Vec::new();
+        for node in nodes.iter() {
+            if NodeKind::parse(&node.kind) != NodeKind::Connector {
+                continue;
+            }
+            let connector_id = node.connector.trim().to_string();
+            if connector_id.is_empty()
+                || !valid.contains(&connector_id)
+                || !seen.insert(connector_id)
+            {
+                invalid.push(node.id.clone());
+            }
+        }
+        for id in invalid {
+            if id.trim().is_empty() {
+                continue;
+            }
+            let has_incoming = segments.iter().any(|segment| segment.to == id);
+            let child_count = segments
+                .iter()
+                .filter(|segment| segment.from == id && segment.to != id)
+                .count();
+            // 根节点下面有多条分支时直接删会拆成多个起点；原地改成分支点保住整棵树。
+            if !has_incoming && child_count > 1 {
+                if let Some(node) = nodes.iter_mut().find(|node| node.id == id) {
+                    let old_connector = node.connector.trim().to_string();
+                    let old_code = connectors
+                        .iter()
+                        .find(|item| item.id.trim() == old_connector)
+                        .map(|item| item.code.trim().to_string())
+                        .unwrap_or_default();
+                    node.kind = NodeKind::Junction.as_str().to_string();
+                    node.connector.clear();
+                    if !old_code.is_empty() && node.name.trim() == old_code {
+                        node.name.clear();
+                    }
+                }
+            } else {
+                remove_route_node(nodes, segments, &id, &mut placeholder_seq);
+            }
+        }
+    }
+
+    let owned: BTreeSet<String> = nodes
+        .iter()
+        .filter(|node| {
+            !node.id.trim().is_empty() && NodeKind::parse(&node.kind) == NodeKind::Connector
+        })
+        .map(|node| node.connector.trim().to_string())
+        .filter(|id| !id.is_empty())
+        .collect();
+    let missing: Vec<&Connector> = connectors
+        .iter()
+        .filter(|connector| {
+            let id = connector.id.trim();
+            !id.is_empty() && !owned.contains(id)
+        })
+        .collect();
+
+    if !missing.is_empty() {
+        let structural: Vec<String> = nodes
+            .iter()
+            .filter(|node| {
+                !node.id.trim().is_empty() && NodeKind::parse(&node.kind) != NodeKind::Splice
+            })
+            .map(|node| node.id.trim().to_string())
+            .collect();
+        // 还没有走向（树为空）时不擅自铺一版：保留「按接插件铺一版」空态与先存导线的流程。
+        // 一旦树里有任何结构节点，就补齐缺的接插件节点，不再让清单与节点数量分叉。
+        if !structural.is_empty() {
+            let has_outgoing: BTreeSet<String> = segments
+                .iter()
+                .filter(|segment| segment.from != segment.to)
+                .map(|segment| segment.from.trim().to_string())
+                .collect();
+            let anchor = structural
+                .iter()
+                .rev()
+                .find(|id| {
+                    !has_outgoing.contains(id.as_str())
+                        && nodes.iter().any(|node| {
+                            node.id.trim() == id.as_str()
+                                && NodeKind::parse(&node.kind) == NodeKind::Connector
+                        })
+                })
+                .or_else(|| structural.iter().rev().find(|id| !has_outgoing.contains(id.as_str())))
+                .unwrap_or_else(|| structural.last().expect("上面已判空"));
+            let mut previous = anchor.clone();
+            for connector in &missing {
+                placeholder_seq += 1;
+                let node_id = format!("{NEW_PREFIX}sync-node-{placeholder_seq}");
+                nodes.push(Node {
+                    id: node_id.clone(),
+                    kind: NodeKind::Connector.as_str().to_string(),
+                    connector: connector.id.trim().to_string(),
+                    name: connector.code.clone(),
+                    remark: String::new(),
+                    coord: String::new(),
+                });
+                placeholder_seq += 1;
+                segments.push(Segment {
+                    id: format!("{NEW_PREFIX}sync-seg-{placeholder_seq}"),
+                    from: previous.clone(),
+                    to: node_id.clone(),
+                    ..Segment::default()
+                });
+                previous = node_id;
+            }
+        }
+    }
+
+    assign_ids(nodes, segments, (node_floor, segment_floor))
+}
+
 /// 把一串节点按顺序连成链的段（`s-0001` 起）。
 ///
 /// 段 id 重编没有风险：导线只引用节点 id，不引用段 id。

@@ -27,12 +27,7 @@ import { openTreeWindow } from '../../api/boardWindow'
 import { useTreeDraft, type TreePick } from '../../composables/useTreeDraft'
 import { confirmAction, toastError, toastOk } from '../../ui/feedback'
 import { branchLabels, incomingOf, mergeLength } from '../../ui/harnessTree'
-import {
-  branchPointWarnings,
-  childCountOf,
-  topologyRows,
-  type TopologyRow
-} from '../../ui/nodeModule'
+import { branchPointWarnings, topologyRows, type TopologyRow } from '../../ui/nodeModule'
 import {
   TOPOLOGY_VIEW_OPTIONS,
   formatTopologyLength,
@@ -429,16 +424,6 @@ async function createNode(payload: CreatePayload): Promise<void> {
   if (busy.value) return
   busy.value = true
   try {
-    if (payload.mode === 'parent' && payload.kind === '分支点') {
-      const parent = nodes.value.find((item) => item.id === payload.parentId)
-      if (parent?.kind === '分支点' && childCountOf(nodes.value, segments.value, parent.id) === 0) {
-        toastError(
-          '这个分支点目前还没有其他下级，直接再串一个分支点只会得到一进一出的过道。先给它挂一个接插件或另一条去向，再在这里续接分支点。',
-          '新建分支点'
-        )
-        return
-      }
-    }
     if (payload.mode === 'root') {
       add(payload.kind, null, payload.name)
     } else if (payload.mode === 'parent') {
@@ -594,6 +579,10 @@ async function removeEdge(to: string): Promise<void> {
 async function removeNodeAt(id: string): Promise<void> {
   const node = nodes.value.find((item) => item.id === id)
   if (node === undefined) return
+  if (node.kind === '接插件') {
+    toastError('接插件节点由线束清单统一维护：要删除它请在「线束清单」里删对应接插件', '删除节点')
+    return
+  }
   const into = incomingOf(segments.value, id)
   const out = segments.value.filter((segment) => segment.from === id && segment.to !== id)
   const name = node.name || node.id

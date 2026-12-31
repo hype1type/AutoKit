@@ -152,6 +152,10 @@ pub fn save(project: &str, row: HarnessDoc) -> CmdResult<HarnessRow> {
         }
     }
 
+    // 接插件清单是唯一事实源：新增的接插件补进走向树，删掉的接插件把它的节点摘掉
+    // （保留子树与段长；已有节点 id 不动，导线端点不会悬空）。
+    harness.sync_connector_nodes();
+
     // 成环校验：树必须无环（布局算法遇到环会直接崩）
     if harness::has_cycle(&harness.segments) {
         return Err(invalid("分支段里有环：走向必须是一棵树，先去掉回边"));
@@ -537,6 +541,13 @@ pub fn save_tree(
     let problems = harness::tree_problems(&nodes, &segments, &harness.connectors);
     if !problems.is_empty() {
         return Err(invalid(&problems_message(&problems)));
+    }
+    let missing = harness::missing_connector_nodes(&harness.connectors, &nodes);
+    if !missing.is_empty() {
+        return Err(invalid(format!(
+            "接插件 {} 还没有走向节点：每台接插件必须在走向里有且只有一个节点；要删除接插件请到线束清单",
+            missing.join("、")
+        )));
     }
 
     nodes.extend(keep);

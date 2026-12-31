@@ -4,7 +4,8 @@
  *
  * 表单编辑的是父组件那唯一一份 `draft`：子组件不持副本，写入统一发 `update:part`
  * 整对象（改哪个字段就展开旧值只换那一项，避免把别的字段冲掉）。
- * 件号解析 / 保存 / 删除这些会失败或有确认框的动作仍由 `ConnectorLibraryView` 做。
+ * 已有条目默认只读，只有父组件把 `editable` 置真（点击「编辑」或新增条目）才允许
+ * 改字段；件号解析 / 保存 / 取消编辑 / 删除这些动作仍由 `ConnectorLibraryView` 做。
  */
 import { computed } from 'vue'
 
@@ -18,6 +19,8 @@ const props = defineProps<{
   part: PartRow
   isNew: boolean
   dirty: boolean
+  /** 当前是否为可编辑状态：仅新增或点击「编辑」后允许修改字段。 */
+  editable: boolean
   guessInfo: { ok: boolean; title: string; detail: string } | null
   mates: Record<string, PartRow[]>
   hosts: PartRow[]
@@ -33,6 +36,8 @@ const emit = defineEmits<{
   'kind-change': []
   parse: []
   copy: []
+  edit: []
+  'cancel-edit': []
   select: [code: string]
 }>()
 
@@ -90,16 +95,39 @@ const fits = computed<string>({
         <span class="group-badge" :title="`分组：${part.group || '未分组'}`">{{ part.group || '未分组' }}</span>
         <span v-if="isNew" class="tag new">新增</span>
         <span v-else-if="dirty" class="tag dirty">未保存</span>
+        <span v-else-if="editable" class="tag edit">编辑中</span>
+        <span v-else class="tag readonly">只读</span>
         <span class="fill" />
-        <button
-          type="button"
-          class="mini"
-          :disabled="!part.code.trim()"
-          title="复制件号到剪贴板"
-          @click="emit('copy')"
-        >
-          复制件号
-        </button>
+        <div class="hero-actions">
+          <button
+            type="button"
+            class="mini"
+            :disabled="!part.code.trim()"
+            title="复制件号到剪贴板"
+            @click="emit('copy')"
+          >
+            复制件号
+          </button>
+          <button
+            v-if="editable"
+            type="button"
+            class="mini"
+            title="放弃当前未保存的改动"
+            @click="emit('cancel-edit')"
+          >
+            {{ isNew ? '取消新增' : '取消编辑' }}
+          </button>
+          <button
+            v-else
+            type="button"
+            class="mini"
+            :disabled="!part.code.trim()"
+            title="进入编辑模式后才能修改字段"
+            @click="emit('edit')"
+          >
+            编辑
+          </button>
+        </div>
       </div>
       <div class="hero-main">
         <PartGlyph :kind="part.kind" :cavities="part.cavities" />
@@ -120,13 +148,13 @@ const fits = computed<string>({
             <el-input
               v-model="code"
               size="small"
-              :disabled="!isNew"
+              :disabled="!editable || !isNew"
               placeholder="DJ7021-6.3-21"
               @change="emit('code-change')"
             />
             <el-button
               size="small"
-              :disabled="!isNew || !part.code.trim()"
+              :disabled="!editable || !isNew || !part.code.trim()"
               title="按 DJ 接插件规则把件号拆开，能确定的字段直接填上"
               @click="emit('parse')"
             >
@@ -140,6 +168,7 @@ const fits = computed<string>({
           <el-select
             v-model="group"
             size="small"
+            :disabled="!editable"
             filterable
             allow-create
             default-first-option
@@ -151,7 +180,7 @@ const fits = computed<string>({
 
         <label class="field">
           <span>类别</span>
-          <el-select v-model="kind" size="small">
+          <el-select v-model="kind" size="small" :disabled="!editable">
             <el-option v-for="item in PART_KINDS" :key="item" :label="item" :value="item" />
           </el-select>
         </label>
@@ -160,6 +189,7 @@ const fits = computed<string>({
           <el-select
             v-model="series"
             size="small"
+            :disabled="!editable"
             filterable
             allow-create
             default-first-option
@@ -171,11 +201,11 @@ const fits = computed<string>({
 
         <label class="field wide">
           <span>名称</span>
-          <el-input v-model="name" size="small" placeholder="插座护套 / 片形插座端子" />
+          <el-input v-model="name" size="small" :disabled="!editable" placeholder="插座护套 / 片形插座端子" />
         </label>
         <label class="field wide">
           <span>备注</span>
-          <el-input v-model="remark" size="small" type="textarea" :rows="2" />
+          <el-input v-model="remark" size="small" :disabled="!editable" type="textarea" :rows="2" />
         </label>
       </div>
 
@@ -193,6 +223,7 @@ const fits = computed<string>({
           <el-input-number
             v-model="cavities"
             size="small"
+            :disabled="!editable"
             :min="1"
             :max="200"
             controls-position="right"
@@ -200,7 +231,7 @@ const fits = computed<string>({
         </label>
         <label class="field">
           <span>公母</span>
-          <el-select v-model="gender" size="small" clearable placeholder="插头 / 插座">
+          <el-select v-model="gender" size="small" :disabled="!editable" clearable placeholder="插头 / 插座">
             <el-option label="插头" value="插头" />
             <el-option label="插座" value="插座" />
             <el-option label="无线" value="无线" />
@@ -208,14 +239,14 @@ const fits = computed<string>({
         </label>
         <label class="field wide">
           <span>防护等级</span>
-          <el-input v-model="sealing" size="small" placeholder="IP67 / 非防水" />
+          <el-input v-model="sealing" size="small" :disabled="!editable" placeholder="IP67 / 非防水" />
         </label>
       </div>
 
       <div v-else-if="part.kind === '端子'" class="form-grid">
         <label class="field">
           <span>公母</span>
-          <el-select v-model="gender" size="small" clearable placeholder="插头 / 插座">
+          <el-select v-model="gender" size="small" :disabled="!editable" clearable placeholder="插头 / 插座">
             <el-option label="插头" value="插头" />
             <el-option label="插座" value="插座" />
           </el-select>
@@ -225,6 +256,7 @@ const fits = computed<string>({
           <el-input-number
             v-model="currentAmp"
             size="small"
+            :disabled="!editable"
             :min="0"
             :max="300"
             :step="0.5"
@@ -234,22 +266,22 @@ const fits = computed<string>({
         </label>
         <label class="field">
           <span>线径下限 (mm²) <em class="req">必填</em></span>
-          <Mm2Input v-model="wireLo" placeholder="0.35" />
+          <Mm2Input v-model="wireLo" :disabled="!editable" placeholder="0.35" />
         </label>
         <label class="field">
           <span>线径上限 (mm²)</span>
-          <Mm2Input v-model="wireHi" placeholder="1.5" />
+          <Mm2Input v-model="wireHi" :disabled="!editable" placeholder="1.5" />
         </label>
       </div>
 
       <div v-else-if="part.kind === '防水栓'" class="form-grid">
         <label class="field">
           <span>线径下限 (mm²) <em class="req">必填</em></span>
-          <Mm2Input v-model="wireLo" placeholder="0.35" />
+          <Mm2Input v-model="wireLo" :disabled="!editable" placeholder="0.35" />
         </label>
         <label class="field">
           <span>线径上限 (mm²)</span>
-          <Mm2Input v-model="wireHi" placeholder="1.5" />
+          <Mm2Input v-model="wireHi" :disabled="!editable" placeholder="1.5" />
         </label>
       </div>
 
@@ -268,6 +300,7 @@ const fits = computed<string>({
             <el-input
               v-model="fits"
               size="small"
+              :disabled="!editable"
               placeholder="点名这些件号就一定算（跨系列也认），用、或空格分隔"
             />
           </label>
@@ -311,8 +344,18 @@ const fits = computed<string>({
 .hero-top {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 5px;
+  row-gap: 5px;
   margin-bottom: 8px;
+}
+
+.hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  margin-left: auto;
 }
 
 .fill {
@@ -390,6 +433,16 @@ const fits = computed<string>({
 .tag.dirty {
   background: color-mix(in srgb, var(--card-warn) 14%, transparent);
   color: var(--card-warn);
+}
+
+.tag.edit {
+  background: var(--accent-soft);
+  color: var(--accent-deep, var(--accent));
+}
+
+.tag.readonly {
+  background: var(--panel-2);
+  color: var(--hint-text, var(--muted));
 }
 
 .mini {

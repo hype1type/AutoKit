@@ -37,6 +37,10 @@ const props = withDefaults(
     wireMode?: 'faint' | 'hide' | 'solo'
     showPinLabels?: boolean
     editStructure?: boolean
+    /** 结构编辑的连线模式：点选源节点 → 目标上级，不改变图层数据归属。 */
+    connectMode?: boolean
+    connectSourceKey?: string
+    connectTargetKeys?: string[]
     /** 线束图视图：schematic 原理图式全孔位卡片；bundle 紧凑接插件简图 + 束线。 */
     viewMode?: HarnessViewMode
     reparentTargetKey?: string
@@ -53,6 +57,9 @@ const props = withDefaults(
     wireMode: 'faint',
     showPinLabels: true,
     editStructure: false,
+    connectMode: false,
+    connectSourceKey: '',
+    connectTargetKeys: () => [],
     reparentTargetKey: '',
     dragGhost: null,
     flagged: () => []
@@ -92,6 +99,7 @@ const selectedKeySet = computed(() => {
   return out
 })
 const flaggedSet = computed(() => new Set(props.flagged))
+const connectTargetSet = computed(() => new Set(props.connectTargetKeys))
 const houseByKey = computed(() => new Map(props.board.houses.map((house) => [house.key, house])))
 const nodeByKey = computed(() => new Map(props.board.nodes.map((node) => [node.key, node])))
 
@@ -583,7 +591,7 @@ const legendItems = computed<{ label: string; kind: string }[]>(() =>
 </script>
 
 <template>
-  <g class="hsl-layer" :class="{ 'is-tracing': traced, 'view-bundle': view === 'bundle', [`wire-${wireMode}`]: traced }" :data-view-mode="view">
+  <g class="hsl-layer" :class="{ 'is-tracing': traced, 'is-connecting': connectMode, 'view-bundle': view === 'bundle', [`wire-${wireMode}`]: traced }" :data-view-mode="view">
     <!-- 图例 -->
     <g v-if="!traced" class="hsl-legend" :transform="`translate(${frame.x1 + 24} ${frame.y2 - 42})`" pointer-events="none">
       <rect x="0" y="0" width="562" height="26" rx="6" :fill="pal.panel" :stroke="pal.border" stroke-width="0.8" />
@@ -770,7 +778,7 @@ const legendItems = computed<{ label: string; kind: string }[]>(() =>
       <g
         v-if="nodeVisible(house.key)"
         class="hsl-node hsl-house"
-        :class="{ selected: isSelected(house.key), flagged: isFlagged(house.id), dimmed: traced && fadeOthers && !traceNodes.has(house.key) }"
+        :class="{ selected: isSelected(house.key), flagged: isFlagged(house.id), 'connect-source': connectSourceKey === house.key, 'connect-target': connectTargetSet.has(house.key), dimmed: traced && fadeOthers && !traceNodes.has(house.key) }"
         :transform="`translate(${house.x} ${house.y})`"
         :data-exit="house.exitSide"
         :data-view="view"
@@ -1091,7 +1099,7 @@ const legendItems = computed<{ label: string; kind: string }[]>(() =>
       <g
         v-if="nodeVisible(branch.key)"
         class="hsl-node hsl-branch"
-        :class="{ selected: isSelected(branch.key), dimmed: traced && fadeOthers && !traceNodes.has(branch.key) }"
+        :class="{ selected: isSelected(branch.key), 'connect-source': connectSourceKey === branch.key, 'connect-target': connectTargetSet.has(branch.key), dimmed: traced && fadeOthers && !traceNodes.has(branch.key) }"
         :transform="`translate(${branch.x} ${branch.y})`"
         :opacity="nodeOpacity(branch.key)"
         :data-node="branch.key"
@@ -1424,6 +1432,14 @@ const legendItems = computed<{ label: string; kind: string }[]>(() =>
 
 .hsl-node.dimmed {
   pointer-events: none;
+}
+
+.hsl-layer.is-connecting .hsl-node {
+  cursor: crosshair;
+}
+
+.hsl-node.connect-target {
+  filter: drop-shadow(0 0 3px var(--accent, #4a69bd));
 }
 
 .hsl-pin-row {

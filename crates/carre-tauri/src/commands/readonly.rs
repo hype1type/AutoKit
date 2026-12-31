@@ -65,6 +65,7 @@ const ALLOWED: &[&str] = &[
     "mcp_check",
     "mcp_start",
     "mcp_stop",
+    "mcp_regenerate_address",
     "mcp_regenerate_token",
     "list_backups",
     "recent_logs",

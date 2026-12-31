@@ -15,6 +15,7 @@ defineProps<{
 const emit = defineEmits<{
   (e: 'update:tokenVisible', value: boolean): void
   (e: 'toggle-service'): void
+  (e: 'regenerate-address'): void
   (e: 'regenerate-token'): void
   (e: 'copy', value: string | null | undefined, okText: string): void
 }>()
@@ -44,7 +45,7 @@ const emit = defineEmits<{
   <SettingRow
     block
     label="服务地址"
-    desc="本机地址供同一设备使用；局域网地址供同一 Wi-Fi / 以太网内的其他设备调用（需系统允许本地网络访问，桌面端还需防火墙放行）。"
+    desc="端口固定保存在本机配置里，重启应用或启停服务都不会变化，只有点击「重新生成」才更换端口；本机地址供同一设备使用，局域网地址供同一 Wi-Fi / 以太网内的其他设备调用（局域网 IP 随网络环境变化）。"
   >
     <div class="mcp-stack mcp-addr-stack">
       <div class="mcp-inline">
@@ -58,6 +59,14 @@ const emit = defineEmits<{
         >
           复制
         </button>
+        <button
+          class="mcp-btn small"
+          type="button"
+          :disabled="serviceBusy || loading || !status"
+          @click="emit('regenerate-address')"
+        >
+          重新生成
+        </button>
       </div>
       <div v-if="status?.lanUrl" class="mcp-inline">
         <span class="mcp-addr-tag">局域网</span>
@@ -67,14 +76,14 @@ const emit = defineEmits<{
         </button>
       </div>
       <span v-else-if="status?.running" class="mcp-sub">未检测到局域网 IPv4 地址，请确认设备已连接 Wi-Fi / 以太网。</span>
-      <span v-else class="mcp-sub">启用后同时提供本机回环地址和局域网地址。</span>
+      <span v-else class="mcp-sub">端口已固定；启用服务后同时提供本机回环地址和局域网地址。</span>
     </div>
   </SettingRow>
 
   <SettingRow
     block
     label="访问 Token"
-    desc="客户端请求需要带 Authorization: Bearer <token>；重新生成后旧 Token 立即失效。窄屏时省略显示，完整内容可点「复制」。"
+    desc="客户端请求需要带 Authorization: Bearer <token>；Token 固定保存在本机配置里，重启或启停服务都不变，只有点击「重新生成」才更换并让旧 Token 立即失效。窄屏时省略显示，完整内容可点「复制」。"
   >
     <div class="mcp-inline wrap mcp-token-line">
       <code class="mcp-path selectable mcp-token" :title="status?.token || undefined">{{ tokenText }}</code>
@@ -84,8 +93,8 @@ const emit = defineEmits<{
       <button class="mcp-btn small" type="button" :disabled="!status?.token" @click="emit('copy', status?.token, '已复制访问 Token')">
         复制
       </button>
-      <button class="mcp-btn small" type="button" :disabled="!status?.running || serviceBusy" @click="emit('regenerate-token')">
-        重新生成
+      <button class="mcp-btn small" type="button" :disabled="serviceBusy || loading || !status" @click="emit('regenerate-token')">
+        {{ status?.token ? '重新生成' : '生成' }}
       </button>
     </div>
   </SettingRow>

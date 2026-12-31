@@ -1,10 +1,11 @@
-//! MCP 接入设置页命令：状态、自检、应用内 HTTP 服务启停与 token 轮换。
+//! MCP 接入设置页命令：状态、自检、应用内 HTTP 服务启停、固定地址与 Token 管理。
 //!
 //! Windows 端默认给客户端生成指向同目录 `autokit-mcp.exe` 的 stdio 配置，也可以
 //! 在应用内额外开启局域网 HTTP 服务；Android 端用 `carre_mcp::http::Host` 在
-//! `0.0.0.0` 随机端口提供 Streamable HTTP（同一设备走 loopback，同网段设备走局域网地址），
-//! token 与生命周期只保存在当前进程内（重启后默认关闭）。
-//! 受控写入默认关闭，可在设置页开启；开关落在 `<数据根>/carre/config/mcp/settings.json`。
+//! `0.0.0.0:<固定端口>` 提供 Streamable HTTP（同一设备走 loopback，同网段设备走局域网地址）。
+//! 端口与 Token 持久化在 `<数据根>/carre/config/mcp/settings.json`，重启应用或启停服务都保持不变，
+//! 只有点击「重新生成」才会更换；服务生命周期仍只保存在当前进程内（重启后默认关闭）。
+//! 受控写入默认关闭，可在设置页开启；开关与连接配置落在同一个 settings.json。
 
 use carre_core::platform::{PlatformCapabilities, PlatformKind};
 use serde::Serialize;
@@ -133,6 +134,8 @@ fn status_for<R: Runtime>(app: &AppHandle<R>, state: &AppState) -> McpStatus {
         .as_deref()
         .map(|path| std::path::Path::new(path).is_file())
         .unwrap_or(false);
+    let configured_port = carre_mcp::settings::configured_port();
+    let stored_token = carre_mcp::settings::stored_token();
     let (running, url, lan_url, token, port) = {
         let guard = state.mcp_host.lock().unwrap_or_else(|e| e.into_inner());
         match guard.as_ref() {
@@ -146,7 +149,12 @@ fn status_for<R: Runtime>(app: &AppHandle<R>, state: &AppState) -> McpStatus {
                     Some(info.port),
                 )
             }
-            None => (false, None, None, None, None),
+            None => {
+                let url = format!("http://127.0.0.1:{configured_port}/mcp");
+                let lan_url = carre_core::sync::local_ip()
+                    .map(|ip| format!("http://{ip}:{configured_port}/mcp"));
+                (false, Some(url), lan_url, stored_token, Some(configured_port))
+            }
         }
     };
     let db_check = carre_core::db::check_ready_readonly();
@@ -305,7 +313,10 @@ pub async fn mcp_start<R: Runtime>(app: AppHandle<R>) -> CmdResult<McpStatus> {
             return Ok(());
         }
         let caps = PlatformCapabilities::current();
-        let host = carre_mcp::http::Host::start(caps)?;
+        let (port, token) = carre_mcp::settings::ensure_connection()?;
+        let host = carre_mcp::http::Host::start_on(caps, port, token).map_err(|e| {
+            format!("{e}；如果该端口已被占用，可在设置页点击「重新生成」更换端口")
+        })?;
         let info = host.info();
         *guard = Some(host);
         crate::log_info!(
@@ -361,15 +372,65 @@ pub fn mcp_set_write_enabled<R: Runtime>(
 
 #[tauri::command]
 pub fn mcp_regenerate_token<R: Runtime>(app: AppHandle<R>) -> CmdResult<McpStatus> {
+    let next = carre_mcp::settings::rotate_token()?;
     {
         let state = app.state::<AppState>();
         let guard = state.mcp_host.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(host) = guard.as_ref() else {
-            return Err("MCP 服务尚未启用，先开启服务再重新生成 Token".to_string());
-        };
-        host.rotate_token();
+        if let Some(host) = guard.as_ref() {
+            host.set_token(next);
+        }
         crate::log_info!("MCP 服务 Token 已重新生成");
     }
+    let state = app.state::<AppState>();
+    Ok(status_for(&app, &state))
+}
+
+/// 显式更换固定端口：运行中则在新端口重新监听后再停旧监听，未运行则只更新保存的端口。
+#[tauri::command]
+pub async fn mcp_regenerate_address<R: Runtime>(app: AppHandle<R>) -> CmdResult<McpStatus> {
+    let handle = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
+        let state = handle.state::<AppState>();
+        let mut guard = state.mcp_host.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_some() {
+            let caps = PlatformCapabilities::current();
+            let token = guard
+                .as_ref()
+                .map(|host| host.info().token)
+                .unwrap_or_default();
+            let old_port = guard.as_ref().map(|host| host.info().port).unwrap_or(0);
+            let mut last_error = String::new();
+            for _ in 0..8 {
+                let port = carre_mcp::http::pick_available_port(Some(old_port))?;
+                match carre_mcp::http::Host::start_on(caps.clone(), port, token.clone()) {
+                    Ok(new_host) => {
+                        if let Err(err) = carre_mcp::settings::save_port(port) {
+                            new_host.stop();
+                            return Err(err);
+                        }
+                        let old_host = guard.take();
+                        if let Some(old) = old_host {
+                            old.stop();
+                        }
+                        *guard = Some(new_host);
+                        crate::log_info!("MCP 服务地址已重新生成：端口 {port}");
+                        return Ok(());
+                    }
+                    Err(err) => last_error = err,
+                }
+            }
+            return Err(format!("重新生成 MCP 端口失败：{last_error}"));
+        }
+        let port = carre_mcp::http::pick_available_port(Some(
+            carre_mcp::settings::configured_port(),
+        ))?;
+        carre_mcp::settings::save_port(port)?;
+        crate::log_info!("MCP 固定端口已重新生成：{port}（服务未启用）");
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("重新生成 MCP 地址线程异常：{e}"))?;
+    result?;
     let state = app.state::<AppState>();
     Ok(status_for(&app, &state))
 }

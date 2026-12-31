@@ -338,6 +338,7 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         mcp::mcp_check,
         mcp::mcp_start,
         mcp::mcp_stop,
+        mcp::mcp_regenerate_address,
         mcp::mcp_regenerate_token,
         mcp::mcp_set_write_enabled,
         maintenance::scan_orphans,

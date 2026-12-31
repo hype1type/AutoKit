@@ -70,11 +70,17 @@ const kidsText = computed(() =>
   kids.value.length ? kids.value.map((id) => nameOf(id)).join('，') : '没有下级'
 )
 
-const kindOptions = computed(() =>
-  props.allowedKinds && props.allowedKinds.length
-    ? TREE_KINDS.filter((kind) => props.allowedKinds!.includes(kind))
-    : TREE_KINDS
-)
+const isConnectorNode = computed(() => node.value?.kind === '接插件')
+
+const kindOptions = computed(() => {
+  if (isConnectorNode.value) return ['接插件']
+  const base =
+    props.allowedKinds && props.allowedKinds.length
+      ? TREE_KINDS.filter((kind) => props.allowedKinds!.includes(kind))
+      : TREE_KINDS
+  // 接插件节点由线束清单统一生成，不在走向里新建/改成接插件节点。
+  return base.filter((kind) => kind !== '接插件')
+})
 
 /** 能当上级的节点：挂过去不会成环的那些（和拖拽同一套判断）。 */
 const parentOptions = computed(() => {
@@ -201,6 +207,7 @@ function metersText(): string {
             <el-select
               size="small"
               :model-value="node.kind"
+              :disabled="isConnectorNode"
               @update:model-value="(value: string) => emit('patchNode', { kind: value })"
             >
               <el-option v-for="kind in kindOptions" :key="kind" :label="kind" :value="kind" />
@@ -214,6 +221,7 @@ function metersText(): string {
             <el-select
               size="small"
               filterable
+              :disabled="isConnectorNode"
               :model-value="node.connector"
               placeholder="选这条线束里的接插件"
               @update:model-value="(value: string) => emit('patchNode', { connector: value })"
@@ -257,13 +265,25 @@ function metersText(): string {
       </div>
 
       <div class="ihint">
-        {{ hint ?? '把它的标记拖到另一个节点上＝改挂接，也可以直接改上级；拖错了按 Ctrl+Z。' }}
+        <template v-if="isConnectorNode">
+          接插件节点由线束清单统一维护：接插件的增删、型号与孔位在线束清单里操作；这里只调整它在走向中的位置与上下级。
+        </template>
+        <template v-else>
+          {{ hint ?? '把它的标记拖到另一个节点上＝改挂接，也可以直接改上级；拖错了按 Ctrl+Z。' }}
+        </template>
       </div>
       <div class="iactions">
         <el-button size="small" :icon="Plus" @click="emit('addChild', '分支点')">
           加下级
         </el-button>
-        <el-button size="small" :icon="Delete" type="danger" plain @click="emit('remove')">
+        <el-button
+          v-if="!isConnectorNode"
+          size="small"
+          :icon="Delete"
+          type="danger"
+          plain
+          @click="emit('remove')"
+        >
           删除
         </el-button>
       </div>

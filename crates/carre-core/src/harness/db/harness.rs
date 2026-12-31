@@ -195,7 +195,7 @@ pub(crate) fn load_harness_conn(
     let attachments = load_attachments(conn, id)?;
     let groups = load_wire_groups(conn, id)?;
 
-    Ok(Harness {
+    let mut harness = Harness {
         id: id.to_string(),
         code: row.code,
         name: row.name,
@@ -214,7 +214,9 @@ pub(crate) fn load_harness_conn(
         segment_seq: row.segment_seq,
         path: Some(project_dir(&row.project_id).join(id)),
         db_backed: true,
-    })
+    };
+    harness.ensure_connector_nodes();
+    Ok(harness)
 }
 
 fn load_connector_sheets(conn: &Connection, harness_id: &str, id: &str) -> Result<Vec<String>, String> {

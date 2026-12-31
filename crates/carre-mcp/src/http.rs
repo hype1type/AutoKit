@@ -1,7 +1,8 @@
 //! 应用内 HTTP MCP 服务（Android 应用内 / Windows 桌面局域网可选服务）。
 //!
-//! 绑定 `0.0.0.0:<随机端口>`，同一设备可通过 loopback 地址访问，同一局域网设备
-//! 可通过本机局域网 IPv4 地址访问；每个请求都校验 `Authorization: Bearer <token>`，
+//! 绑定 `0.0.0.0:<固定端口>`（端口来自持久化配置，只有用户显式重新生成才变化），
+//! 同一设备可通过 loopback 地址访问，同一局域网设备可通过本机局域网 IPv4 地址访问；
+//! 每个请求都校验 `Authorization: Bearer <token>`（Token 同样持久固定），
 //! 存在 `Origin` 头时只允许本机 / Tauri 来源，避免浏览器网页借 DNS rebinding 调用。
 //! 传输层是 Streamable HTTP 的 JSON 响应子集：`POST /mcp` 收单条 JSON-RPC，
 //! 请求返回 `200 application/json`，通知返回 `202 Accepted`。
@@ -44,9 +45,27 @@ pub struct Host {
 }
 
 impl Host {
+    /// 在系统分配的临时端口启动，并生成一次性 Token；用于测试或临时监听。
     pub fn start(caps: PlatformCapabilities) -> Result<Self, String> {
-        let listener = TcpListener::bind(("0.0.0.0", 0))
-            .map_err(|e| format!("绑定 MCP 端口失败：{e}"))?;
+        Self::start_on(caps, 0, generate_token())
+    }
+
+    /// 在指定端口和指定 Token 上启动；端口为 0 时由系统临时分配。
+    pub fn start_on(
+        caps: PlatformCapabilities,
+        port: u16,
+        token: String,
+    ) -> Result<Self, String> {
+        if token.trim().is_empty() {
+            return Err("MCP 访问 Token 不能为空".to_string());
+        }
+        let listener = TcpListener::bind(("0.0.0.0", port)).map_err(|e| {
+            if port == 0 {
+                format!("绑定 MCP 端口失败：{e}")
+            } else {
+                format!("绑定 MCP 端口 {port} 失败：{e}")
+            }
+        })?;
         let port = listener
             .local_addr()
             .map_err(|e| format!("读取 MCP 端口失败：{e}"))?
@@ -54,7 +73,6 @@ impl Host {
         listener
             .set_nonblocking(true)
             .map_err(|e| format!("设置 MCP 监听非阻塞失败：{e}"))?;
-        let token = generate_token();
         let token_state = Arc::new(RwLock::new(token));
         let stop = Arc::new(AtomicBool::new(false));
         let thread_token = Arc::clone(&token_state);
@@ -106,8 +124,13 @@ impl Host {
 
     pub fn rotate_token(&self) -> String {
         let next = generate_token();
-        *self.token.write().unwrap_or_else(|e| e.into_inner()) = next.clone();
+        self.set_token(next.clone());
         next
+    }
+
+    /// 用持久化配置里的 Token 覆盖当前内存中的值（不重新生成）。
+    pub fn set_token(&self, token: String) {
+        *self.token.write().unwrap_or_else(|e| e.into_inner()) = token;
     }
 
     pub fn stop(mut self) {
@@ -127,7 +150,24 @@ impl Drop for Host {
     }
 }
 
-fn generate_token() -> String {
+/// 选一个当前可用的临时端口，避开 `exclude`；只用于「重新生成地址」时挑选新端口。
+pub fn pick_available_port(exclude: Option<u16>) -> Result<u16, String> {
+    for _ in 0..20 {
+        let listener = TcpListener::bind(("0.0.0.0", 0))
+            .map_err(|e| format!("查找可用 MCP 端口失败：{e}"))?;
+        let port = listener
+            .local_addr()
+            .map_err(|e| format!("读取可用端口失败：{e}"))?
+            .port();
+        drop(listener);
+        if Some(port) != exclude {
+            return Ok(port);
+        }
+    }
+    Err("找不到可用的 MCP 端口，请稍后重试".to_string())
+}
+
+pub(crate) fn generate_token() -> String {
     use std::collections::hash_map::RandomState;
     let mut out = String::with_capacity(64);
     let nanos = SystemTime::now()
@@ -471,6 +511,37 @@ mod tests {
         let (status, _, body) = post(info.port, Some(&info.token), None, call);
         assert_eq!(status, 200);
         assert!(body.contains("CAPABILITY_UNAVAILABLE"));
+    }
+
+    #[test]
+    fn host_starts_on_fixed_port_and_token() {
+        let port = pick_available_port(None).unwrap();
+        let token = "fixed-token-for-test".to_string();
+        let host = Host::start_on(
+            PlatformCapabilities::for_platform(PlatformKind::Android),
+            port,
+            token.clone(),
+        )
+        .unwrap();
+        let info = host.info();
+        assert_eq!(info.port, port);
+        assert_eq!(info.token, token);
+        assert_eq!(info.url, format!("http://127.0.0.1:{port}/mcp"));
+        host.set_token("updated-token".to_string());
+        assert_eq!(host.info().token, "updated-token");
+        host.stop();
+    }
+
+    #[test]
+    fn host_rejects_empty_token() {
+        let err = Host::start_on(
+            PlatformCapabilities::for_platform(PlatformKind::Android),
+            0,
+            "   ".to_string(),
+        )
+        .err()
+        .expect("空 Token 应拒绝启动");
+        assert!(err.contains("Token"));
     }
 
     #[test]

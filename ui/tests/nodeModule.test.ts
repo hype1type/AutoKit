@@ -417,11 +417,11 @@ describe('拓扑节点页签', () => {
     expect(wrapper.find('.route-drawer').exists()).toBe(false)
   })
 
-  it('分支点还没有其他下级时，不能直接在其下再串一个分支点', async () => {
+  it('分支点还没有其他下级时也允许继续续接分支点（只保留警告，不硬拦）', async () => {
     mocks.harnessTree.mockResolvedValue({
       nodes: [
         { id: 'n-0001', kind: '接插件', connector: 'c-1', name: '', remark: '', coord: '' },
-        { id: 'n-0002', kind: '分支点', connector: '', name: '', remark: '', coord: '' }
+        { id: 'n-0002', kind: '分支点', connector: '', name: '分支点 A', remark: '', coord: '' }
       ],
       segments: [
         { id: 's-0001', from: 'n-0001', to: 'n-0002', lengthMm: 100, lengthSrc: '实测', wrap: '' }
@@ -435,10 +435,17 @@ describe('拓扑节点页签', () => {
     expect(wrapper.find('.nc-form').exists()).toBe(true)
     await wrapper.find('.nc-form').trigger('submit')
     await flushPromises()
-    expect(mocks.toastError).toHaveBeenCalled()
+    expect(mocks.toastError).not.toHaveBeenCalled()
     await wrapper.findAll('.nt-view-tab').find((item) => item.text() === '清单')!.trigger('click')
-    expect(wrapper.findAll('.nt-row')).toHaveLength(1)
-    expect(wrapper.emitted('update:dirty')?.at(-1)).toEqual([false])
+    expect(wrapper.findAll('.nt-row')).toHaveLength(2)
+    expect(wrapper.emitted('update:dirty')?.at(-1)).toEqual([true])
+    await wrapper.findAll('button').find((node) => node.text().includes('保存走向'))!.trigger('click')
+    await flushPromises()
+    const [, nodes, segments] = mocks.saveHarnessTree.mock.calls[0]
+    expect(nodes).toHaveLength(3)
+    const added = nodes.find((node: TreeNodeRow) => !['n-0001', 'n-0002'].includes(node.id))!
+    expect(added.kind).toBe('分支点')
+    expect(segments.find((segment: TreeSegmentRow) => segment.to === added.id)?.from).toBe('n-0002')
   })
 
 describe('节点模块外壳', () => {

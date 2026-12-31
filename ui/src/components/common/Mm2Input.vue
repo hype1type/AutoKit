@@ -13,8 +13,9 @@ const props = withDefaults(
   defineProps<{
     modelValue: number | null
     placeholder?: string
+    disabled?: boolean
   }>(),
-  { placeholder: '1.5' }
+  { placeholder: '1.5', disabled: false }
 )
 
 const emit = defineEmits<{
@@ -57,6 +58,7 @@ function commit(): void {
     v-model="text"
     size="small"
     :placeholder="placeholder"
+    :disabled="disabled"
     @focus="emit('checkpoint')"
     @blur="commit"
     @keyup.enter="commit"
