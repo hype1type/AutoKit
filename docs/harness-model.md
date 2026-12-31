@@ -795,6 +795,10 @@ carre/data/harness/
 8. **界面分三块**：节点模块的走向工作区（工具栏 / 读写 / 撤销，独立窗口薄包装为 `TreeEditor`）、`TreeCanvas`（画 + 拖）、
    `TreeInspector`（选中项的属性）。`HarnessView` 只剩一行挂载 —— 它已经 836 行，
    再塞编辑逻辑就是第二个 900 行文件。
+9. **线束图连线模式也走同一个 `move`**：结构编辑条里的「连线模式」是点选式改上级（先点源节点，再点目标上级），
+   复用 `useTreeDraft` 的 `attachIssue` / `move`、撤销重做和 `saveHarnessTree`；不新增图纸连线表，
+   不改导线表、孔位与电气原理图。连续在分支点下续接分支点不再硬拦，由 `branchPointWarnings`
+   保留空下级 / 一进一出的警告。
 
 ## 16. 配对与全路径（阶段 7）
 

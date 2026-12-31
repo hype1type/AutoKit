@@ -83,6 +83,16 @@
   font-weight: var(--font-weight-bold);
   letter-spacing: 0.02em;
 }
+.hb-editbar .tb-btn.is-active,
+html.is-android .view.drawing-view .hb-editbar .tb-btn.is-active {
+  background: var(--accent, #4a69bd);
+  border-color: var(--accent, #4a69bd);
+  color: #fff;
+  font-weight: 650;
+}
+.hb-connect-tag {
+  background: color-mix(in srgb, var(--accent, #4a69bd) 14%, transparent);
+}
 .hb-edit-hint {
   margin-left: auto;
   min-width: 0;

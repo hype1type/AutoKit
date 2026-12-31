@@ -110,11 +110,14 @@ const stubs = {
       'flagged',
       'showPinLabels',
       'editStructure',
+      'connectMode',
+      'connectSourceKey',
+      'connectTargetKeys',
       'reparentTargetKey',
       'dragGhost'
     ],
     template:
-      '<g class="diagram-layer-stub" :data-houses="board.houses.length" :data-selected="(selectedKeys || []).join(\',\')" :data-runs="board.edges.length" :data-dark="String(Boolean(dark))" :data-labels="String(Boolean(showPinLabels))" :data-edit="String(Boolean(editStructure))" :data-wire="selectedWireId" :data-view="viewMode" :data-mode="wireMode"></g>'
+      '<g class="diagram-layer-stub" :data-houses="board.houses.length" :data-selected="(selectedKeys || []).join(\',\')" :data-runs="board.edges.length" :data-branches="board.branches.length" :data-dark="String(Boolean(dark))" :data-labels="String(Boolean(showPinLabels))" :data-edit="String(Boolean(editStructure))" :data-connect="String(Boolean(connectMode))" :data-connect-source="connectSourceKey || \'\'" :data-connect-targets="(connectTargetKeys || []).join(\',\')" :data-wire="selectedWireId" :data-view="viewMode" :data-mode="wireMode"></g>'
   }
 }
 
@@ -197,8 +200,75 @@ describe('线束图画板工作台', () => {
     expect(addBtn.attributes('disabled')).toBeUndefined()
     await addBtn.trigger('click')
     await nextTick()
+    expect(wrapper.find('.diagram-layer-stub').attributes('data-branches')).toBe('1')
+    // 连续创建分支点：选中的新分支点还没有其他下级，也允许继续串分支点（只保留检查警告）。
+    await addBtn.trigger('click')
+    await nextTick()
+    expect(wrapper.find('.diagram-layer-stub').attributes('data-branches')).toBe('2')
     expect(wrapper.text()).toContain('结构有改动')
     expect(wrapper.findAll('.hb-editbar button').some((b) => b.text().includes('保存结构'))).toBe(true)
+  })
+
+  it('连线模式：点选源节点再点目标上级，复用走向草稿改上级并保存', async () => {
+    fakeResizeObserver()
+    vi.mocked(loadHarness).mockResolvedValueOnce({
+      id: 'h-1',
+      code: 'H01',
+      name: '主线束',
+      connectors: [
+        connectors[0],
+        { ...connectors[0], id: 'c-2', code: 'HX02', name: '尾灯' }
+      ],
+      pins: [],
+      drawings: [],
+      drawingProps: {},
+      revisions: []
+    } as never)
+    vi.mocked(harnessTree).mockResolvedValueOnce({
+      nodes: [
+        { id: 'n-1', kind: '接插件', connector: 'c-1', name: '顶灯 1', remark: '', coord: '' },
+        { id: 'n-2', kind: '接插件', connector: 'c-2', name: '尾灯 1', remark: '', coord: '' }
+      ],
+      segments: [],
+      problems: []
+    })
+    const wrapper = mount(HarnessBoardWorkbench, {
+      props: { harnessId: 'h-1' },
+      global: { stubs }
+    })
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+
+    const layer = () => wrapper.find('.diagram-layer-stub')
+    expect(layer().attributes('data-runs')).toBe('0')
+    const editBtn = wrapper.findAll('button').find((b) => b.text() === '结构编辑')!
+    await editBtn.trigger('click')
+    await nextTick()
+    const connectBtn = wrapper.findAll('.hb-editbar button').find((b) => b.text() === '连线模式')!
+    expect(connectBtn.classes()).not.toContain('is-active')
+    await connectBtn.trigger('click')
+    await nextTick()
+    expect(connectBtn.classes()).toContain('is-active')
+    expect(connectBtn.text()).toBe('退出连线')
+    expect(layer().attributes('data-connect')).toBe('true')
+
+    const layerVm = wrapper.findComponent({ name: 'HarnessSchematicLayer' }).vm
+    layerVm.$emit('pick-node', 'house:c-1')
+    await nextTick()
+    expect(layer().attributes('data-connect-source')).toBe('house:c-1')
+    expect(layer().attributes('data-connect-targets')).toBe('house:c-2')
+    expect(wrapper.find('.hb-connect-tag').text()).toContain('起点：顶灯 1')
+
+    layerVm.$emit('pick-node', 'house:c-2')
+    await nextTick()
+    expect(layer().attributes('data-runs')).toBe('1')
+    expect(layer().attributes('data-connect-source')).toBe('')
+    expect(wrapper.text()).toContain('结构有改动')
+
+    await connectBtn.trigger('click')
+    await nextTick()
+    expect(layer().attributes('data-connect')).toBe('false')
   })
 
   it('接插件检查器可手动覆盖出线方向并随版面保存', async () => {
