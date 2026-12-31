@@ -1714,6 +1714,10 @@ function locateSearchResult(hit: { nodeKey?: string; edgeId?: string; wireId?: s
 // ───────────────────────────── 结构编辑 ─────────────────────────────
 function addNode(nodeKind: string): void {
   if (props.readonly) return
+  if (nodeKind === '接插件') {
+    toastError('接插件节点由线束清单统一生成：先在线束清单加接插件，走向里会自动补上对应节点', '加节点')
+    return
+  }
   const parentId = selectedTreeNode.value?.id ?? null
   const id = add(nodeKind, parentId)
   selectedEdgeId.value = ''
@@ -1744,6 +1748,10 @@ function addChildNode(nodeKind: string): void {
 async function deleteSelectedNode(): Promise<void> {
   const treeNode = selectedTreeNode.value
   if (!editingStructure.value || !treeNode) return
+  if (treeNode.kind === '接插件') {
+    toastError('接插件节点由线束清单统一维护：要删除它请在「线束清单」里删对应接插件', '删除节点')
+    return
+  }
   const name = treeNode.name || treeNode.id
   const ok = await confirmAction(
     `删除节点「${name}」？\n下级会挂到它的上级，段长相加；撤销可以恢复。`,
@@ -1816,6 +1824,14 @@ function updateNodeField(field: 'name' | 'remark' | 'connector', value: string):
 function updateNodeKind(value: string): void {
   const treeNode = selectedTreeNode.value
   if (!treeNode || !editingStructure.value) return
+  if (treeNode.kind === '接插件') {
+    toastError('接插件节点由线束清单统一维护，不能在走向里改类型', '改类型')
+    return
+  }
+  if (value === '接插件') {
+    toastError('接插件节点由线束清单统一生成，不能在走向里新建', '改类型')
+    return
+  }
   patchNode(treeNode.id, { kind: value })
 }
 
@@ -2809,20 +2825,17 @@ function onKeyDown(event: KeyboardEvent): void {
                     />
                   </label>
                   <label
-                    v-if="selectedTreeNode.kind === '接插件' || selectedTreeNode.kind === '分支点' || selectedTreeNode.kind === '过孔' || selectedTreeNode.kind === '固定点'"
+                    v-if="selectedTreeNode.kind !== '接插件' && (selectedTreeNode.kind === '分支点' || selectedTreeNode.kind === '过孔' || selectedTreeNode.kind === '固定点')"
                     class="hb-field"
                   >
                     <span>节点类型</span>
                     <AppSelect :value="selectedTreeNode.kind" @change="onNodeKindChange">
-                      <option v-for="item in TREE_KINDS" :key="item" :value="item">{{ item }}</option>
+                      <option v-for="item in TREE_KINDS.filter((kind) => kind !== '接插件')" :key="item" :value="item">{{ item }}</option>
                     </AppSelect>
                   </label>
                   <label v-if="selectedTreeNode.kind === '接插件'" class="hb-field">
                     <span>接插件</span>
-                    <AppSelect :value="selectedTreeNode.connector" @change="onNodeFieldChange('connector', $event)">
-                      <option value="">（未选）</option>
-                      <option v-for="item in connectors" :key="item.id" :value="item.id">{{ item.code }} {{ item.name }}</option>
-                    </AppSelect>
+                    <input type="text" :value="selectedConnectorText" readonly />
                   </label>
                   <label class="hb-field">
                     <span>上级节点</span>
@@ -2858,8 +2871,14 @@ function onKeyDown(event: KeyboardEvent): void {
             </div>
             <div v-if="editingStructure" class="hb-actions">
               <button type="button" class="tb-btn" @click="addChildNode('分支点')">加下级分支点</button>
-              <button type="button" class="tb-btn" @click="addChildNode('接插件')">加下级接插件</button>
-              <button type="button" class="tb-btn hb-danger" @click="deleteSelectedNode">删除节点</button>
+              <button
+                v-if="selectedTreeNode.kind !== '接插件'"
+                type="button"
+                class="tb-btn hb-danger"
+                @click="deleteSelectedNode"
+              >
+                删除节点
+              </button>
             </div>
             <p v-if="!readonly" class="hb-note">
               <template v-if="!editingStructure">

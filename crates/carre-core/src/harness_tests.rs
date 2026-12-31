@@ -439,6 +439,139 @@ fn one_connector_cannot_sit_on_two_nodes() {
     );
 }
 
+#[test]
+fn sync_connector_nodes_keeps_empty_tree_until_user_seeds() {
+    let connectors = vec![
+        connector("c-0001", "HX-0101.C01"),
+        connector("c-0002", "HX-0101.C02"),
+    ];
+    let mut nodes = Vec::new();
+    let mut segments = Vec::new();
+    let (node_seq, segment_seq) =
+        sync_connector_nodes(&connectors, &mut nodes, &mut segments, 0, 0);
+    assert!(nodes.is_empty(), "空走向仍等用户铺一版，不擅自改流程");
+    assert!(segments.is_empty());
+    assert_eq!((node_seq, segment_seq), (0, 0));
+}
+
+#[test]
+fn sync_connector_nodes_appends_missing_connectors_without_touching_existing_tree() {
+    let connectors = vec![
+        connector("c-0001", "HX-0101.C01"),
+        connector("c-0002", "HX-0101.C02"),
+        connector("c-0003", "HX-0101.C03"),
+    ];
+    let mut nodes = vec![
+        node("n-0001", NodeKind::Connector, "c-0001"),
+        node("n-0002", NodeKind::Junction, ""),
+        node("n-0003", NodeKind::Connector, "c-0002"),
+    ];
+    let mut segments = vec![
+        Segment {
+            id: "s-0001".to_string(),
+            from: "n-0001".to_string(),
+            to: "n-0002".to_string(),
+            length_mm: Some(1000),
+            length_src: "实测".to_string(),
+            ..Segment::default()
+        },
+        Segment {
+            id: "s-0002".to_string(),
+            from: "n-0002".to_string(),
+            to: "n-0003".to_string(),
+            length_mm: Some(300),
+            length_src: "实测".to_string(),
+            ..Segment::default()
+        },
+    ];
+    let (node_seq, segment_seq) =
+        sync_connector_nodes(&connectors, &mut nodes, &mut segments, 3, 2);
+    assert_eq!(nodes.len(), 4, "少的那台接插件应自动补进走向树");
+    assert_eq!(nodes[0].id, "n-0001");
+    assert_eq!(nodes[1].kind, "分支点");
+    assert_eq!(nodes[2].id, "n-0003");
+    let added = nodes
+        .iter()
+        .find(|item| item.connector == "c-0003")
+        .expect("补上的接插件节点");
+    assert_eq!(added.id, "n-0004");
+    // 新节点接在原来的末端后面，不破坏已有分支点与段长
+    assert!(segments
+        .iter()
+        .any(|item| item.from == "n-0003" && item.to == "n-0004"));
+    assert_eq!(segments[0].length_mm, Some(1000));
+    assert_eq!(segments[1].length_mm, Some(300));
+    assert!(tree_problems(&nodes, &segments, &connectors).is_empty());
+    assert_eq!((node_seq, segment_seq), (4, 3));
+}
+
+#[test]
+fn sync_connector_nodes_removes_deleted_connector_and_keeps_subtree_lengths() {
+    let connectors = vec![
+        connector("c-0001", "HX-0101.C01"),
+        connector("c-0003", "HX-0101.C03"),
+    ];
+    let mut nodes = vec![
+        node("n-0001", NodeKind::Connector, "c-0001"),
+        node("n-0002", NodeKind::Connector, "c-0002"),
+        node("n-0003", NodeKind::Junction, ""),
+        node("n-0004", NodeKind::Connector, "c-0003"),
+    ];
+    let mut segments = vec![
+        Segment {
+            id: "s-0001".to_string(),
+            from: "n-0001".to_string(),
+            to: "n-0002".to_string(),
+            length_mm: Some(100),
+            length_src: "实测".to_string(),
+            ..Segment::default()
+        },
+        Segment {
+            id: "s-0002".to_string(),
+            from: "n-0002".to_string(),
+            to: "n-0003".to_string(),
+            length_mm: Some(200),
+            length_src: "估算".to_string(),
+            ..Segment::default()
+        },
+        Segment {
+            id: "s-0003".to_string(),
+            from: "n-0003".to_string(),
+            to: "n-0004".to_string(),
+            length_mm: Some(300),
+            length_src: "实测".to_string(),
+            ..Segment::default()
+        },
+    ];
+    let (_, _) = sync_connector_nodes(&connectors, &mut nodes, &mut segments, 4, 3);
+    assert!(!nodes.iter().any(|item| item.id == "n-0002"));
+    assert!(nodes
+        .iter()
+        .any(|item| item.id == "n-0003" && item.kind == "分支点"));
+    let merged = segments
+        .iter()
+        .find(|item| item.from == "n-0001" && item.to == "n-0003")
+        .expect("删掉中间接插件后上游应直连下级分支点");
+    assert_eq!(merged.length_mm, Some(300));
+    assert_eq!(merged.length_src, "估算");
+    assert!(tree_problems(&nodes, &segments, &connectors).is_empty());
+    assert!(missing_connector_nodes(&connectors, &nodes).is_empty());
+}
+
+#[test]
+fn missing_connector_nodes_lists_connectors_without_route_node() {
+    let connectors = vec![
+        connector("c-0001", "HX-0101.C01"),
+        connector("c-0002", "HX-0101.C02"),
+    ];
+    let nodes = vec![node("n-0001", NodeKind::Connector, "c-0001")];
+    assert_eq!(
+        missing_connector_nodes(&connectors, &nodes),
+        vec!["HX-0101.C02".to_string()]
+    );
+    assert!(missing_connector_nodes(&connectors, &[]).len() == 2);
+}
+
 // ───────────────────────────── 完成度 ─────────────────────────────
 
 #[test]

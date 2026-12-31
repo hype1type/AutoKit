@@ -200,6 +200,34 @@ impl Harness {
         self.connectors.iter().find(|item| item.id == id)
     }
 
+    /// 让走向树与接插件清单保持一致：每台接插件有且只有一个走向节点。
+    ///
+    /// 保存时调用：清掉指向已删接插件的节点、给漏掉的接插件补节点（树已有结构时）。
+    pub fn sync_connector_nodes(&mut self) {
+        let (node_seq, segment_seq) = tree::sync_connector_nodes(
+            &self.connectors,
+            &mut self.nodes,
+            &mut self.segments,
+            self.node_seq,
+            self.segment_seq,
+        );
+        self.node_seq = node_seq;
+        self.segment_seq = segment_seq;
+    }
+
+    /// 读取旧数据时在内存里补齐缺的接插件节点，不删原本就有的异常节点。
+    pub fn ensure_connector_nodes(&mut self) {
+        let (node_seq, segment_seq) = tree::ensure_connector_nodes(
+            &self.connectors,
+            &mut self.nodes,
+            &mut self.segments,
+            self.node_seq,
+            self.segment_seq,
+        );
+        self.node_seq = node_seq;
+        self.segment_seq = segment_seq;
+    }
+
     /// 花名册里这一行的样子（`index.json` 用）。
     pub fn head(&self) -> HarnessHead {
         HarnessHead {
@@ -290,7 +318,9 @@ impl Harness {
             .map_err(|e| format!("读不到线束 {id}：{e}"))?;
         let doc: Value =
             serde_json::from_str(&text).map_err(|e| format!("线束 {id} 的 meta.json 坏了：{e}"))?;
-        Self::from_meta_json(&doc, Some(dir.to_path_buf()), id)
+        let mut harness = Self::from_meta_json(&doc, Some(dir.to_path_buf()), id)?;
+        harness.ensure_connector_nodes();
+        Ok(harness)
     }
 
     /// 从一份 meta 内容读出线束（快照对比也走这里，避免两套解析）。

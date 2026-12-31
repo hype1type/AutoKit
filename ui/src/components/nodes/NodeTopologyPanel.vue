@@ -594,6 +594,10 @@ async function removeEdge(to: string): Promise<void> {
 async function removeNodeAt(id: string): Promise<void> {
   const node = nodes.value.find((item) => item.id === id)
   if (node === undefined) return
+  if (node.kind === '接插件') {
+    toastError('接插件节点由线束清单统一维护：要删除它请在「线束清单」里删对应接插件', '删除节点')
+    return
+  }
   const into = incomingOf(segments.value, id)
   const out = segments.value.filter((segment) => segment.from === id && segment.to !== id)
   const name = node.name || node.id

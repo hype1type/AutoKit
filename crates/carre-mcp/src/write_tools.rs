@@ -1348,6 +1348,7 @@ fn mutate_design(
             }
             check_connector_sheets(&connector)?;
             let created = after.harness.add_connector(connector);
+            after.harness.sync_connector_nodes();
             let mut set = PinSet {
                 connector: created.id.clone(),
                 configs: BTreeMap::new(),

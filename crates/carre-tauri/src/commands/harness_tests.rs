@@ -993,7 +993,12 @@ fn empty_tree_reads_back_clean() {
 #[test]
 fn save_tree_renames_placeholder_ids_and_keeps_edges() {
     let _guard = root();
-    let (id, first, _) = wired_harness("T-TREE-005");
+    let mut doc = new_harness("T-TREE-005");
+    doc.connectors.push(connector_row("DJ7021-6.3-21", 2));
+    let saved = save(PROJECT, doc).expect("保存单接插件线束");
+    let doc = load(PROJECT, &saved.id).expect("读回来");
+    let id = doc.id.clone();
+    let first = doc.connectors[0].id.clone();
     let mut plain = node_row("分支点", "");
     plain.id = "new-1".to_string();
     let mut second = node_row("分支点", "");
