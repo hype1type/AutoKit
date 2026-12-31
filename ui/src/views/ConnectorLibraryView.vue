@@ -73,6 +73,9 @@ const active = ref('')
 /** 正在编辑的那份。新增时 `isNew` 为真，件号可改。 */
 const draft = ref<PartRow>(emptyPart())
 const isNew = ref(false)
+/** 已有条目默认只读，只有点「编辑」才进入编辑模式；新增条目天然处于编辑模式。 */
+const editing = ref(false)
+const editable = computed(() => isNew.value || editing.value)
 const busy = ref(false)
 /** 适配件号的输入框文本（提交时才拆成数组）。 */
 const fitsText = ref('')
@@ -204,6 +207,7 @@ async function refreshAfterMcp(): Promise<void> {
       } else {
         active.value = ''
         isNew.value = false
+        editing.value = false
         draft.value = emptyPart()
         baseline.value = emptyPart()
         fitsText.value = ''
@@ -217,7 +221,10 @@ async function refreshAfterMcp(): Promise<void> {
     toastOk('MCP 已修改接插件库；当前有未保存改动，草稿已保留')
     return
   }
+  // 只是停在编辑模式但尚未改动时，刷新数据后保持在编辑模式，不把人踢回只读
+  const wasEditing = editing.value
   apply(row)
+  if (wasEditing) editing.value = true
   toastOk('MCP 已修改接插件库，已刷新')
 }
 
@@ -251,6 +258,7 @@ async function select(code: string): Promise<void> {
 function apply(part: PartRow): void {
   active.value = part.code
   isNew.value = false
+  editing.value = false
   draft.value = { ...part, fits: [...part.fits] }
   baseline.value = JSON.parse(JSON.stringify(draft.value)) as PartRow
   fitsText.value = hasFits(part.kind) ? part.fits.join('、') : ''
@@ -269,6 +277,7 @@ async function startNew(): Promise<void> {
   }
   active.value = ''
   isNew.value = true
+  editing.value = true
   // 正在筛某个分组就按那个分组新建（少点一下）；否则默认 DG（当前唯一的体系）
   const group = groupFilter.value || groupOptions.value[0] || DEFAULT_GROUP
   draft.value = emptyPart(pickKind(), group)
@@ -278,6 +287,46 @@ async function startNew(): Promise<void> {
   guessInfo.value = null
   mates.value = {}
   hosts.value = []
+}
+
+/** 进入编辑模式：只有点侧边栏的「编辑」才允许改已有条目。 */
+function enterEdit(): void {
+  if (isNew.value || !active.value) return
+  editing.value = true
+}
+
+/** 放弃当前编辑；已有条目恢复到进入编辑前的快照，新增条目则退出新增。 */
+async function cancelEdit(): Promise<void> {
+  if (busy.value) return
+  if (isNew.value) {
+    if (dirty.value) {
+      const ok = await confirmAction('放弃这条新增内容？', { danger: true })
+      if (!ok) return
+    }
+    isNew.value = false
+    editing.value = false
+    draft.value = emptyPart()
+    baseline.value = emptyPart()
+    fitsText.value = ''
+    guessInfo.value = null
+    mates.value = {}
+    hosts.value = []
+    if (rows.value.length) apply(rows.value[0])
+    return
+  }
+  if (!active.value) {
+    editing.value = false
+    return
+  }
+  if (dirty.value) {
+    const ok = await confirmAction('放弃当前未保存的改动？', { danger: true })
+    if (!ok) return
+  }
+  editing.value = false
+  draft.value = JSON.parse(JSON.stringify(baseline.value)) as PartRow
+  fitsText.value = hasFits(draft.value.kind) ? draft.value.fits.join('、') : ''
+  guessInfo.value = null
+  void loadRelations()
 }
 
 /**
@@ -359,7 +408,7 @@ function pickKind(): PartKind {
 }
 
 async function save(): Promise<void> {
-  if (busy.value) return
+  if (busy.value || !editable.value) return
   const part: PartRow = normalizePartForKind({
     ...draft.value,
     code: draft.value.code.trim(),
@@ -411,6 +460,7 @@ async function remove(): Promise<void> {
     await removeConnectorPart(code)
     active.value = ''
     isNew.value = false
+    editing.value = false
     draft.value = emptyPart()
     baseline.value = emptyPart()
     fitsText.value = ''
@@ -576,6 +626,7 @@ watch(
         :part="draft"
         :is-new="isNew"
         :dirty="dirty"
+        :editable="editable"
         :guess-info="guessInfo"
         :mates="mates"
         :hosts="hosts"
@@ -588,6 +639,8 @@ watch(
         @kind-change="onKindChange"
         @parse="parseCode"
         @copy="copyCode"
+        @edit="enterEdit"
+        @cancel-edit="cancelEdit"
         @select="select"
       />
     </div>
