@@ -29,20 +29,40 @@ fn home() -> PathBuf {
     .clone()
 }
 
+/// 清掉测试数据库；Windows 上其他并行单测可能短暂持有 SQLite 连接，
+/// 直接删文件会因共享冲突失败，需要重试到连接释放。
+fn clear_database_files() {
+    let db = crate::paths::db_file();
+    let files = [
+        db.clone(),
+        db.with_file_name("autokit.db-wal"),
+        db.with_file_name("autokit.db-shm"),
+        db.with_file_name("autokit.db-journal"),
+    ];
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let mut blocked = false;
+        for path in &files {
+            match std::fs::remove_file(path) {
+                Ok(()) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) if std::time::Instant::now() < deadline => blocked = true,
+                Err(err) => panic!("清不掉测试数据库 {}：{err}", path.display()),
+            }
+        }
+        if !blocked {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
 /// 每个用例第一行：拿锁 + 清掉上一次留下的线束根。
 fn root(tag: &str) -> std::sync::MutexGuard<'static, ()> {
     home();
     let guard = LOCK.lock().unwrap_or_else(|err| err.into_inner());
     let _ = std::fs::remove_dir_all(harness_root());
-    let db = crate::paths::db_file();
-    for path in [
-        db.clone(),
-        db.with_file_name("autokit.db-wal"),
-        db.with_file_name("autokit.db-shm"),
-        db.with_file_name("autokit.db-journal"),
-    ] {
-        let _ = std::fs::remove_file(path);
-    }
+    clear_database_files();
     std::fs::create_dir_all(harness_root()).expect("建 harness 根");
     let _ = tag;
     guard
