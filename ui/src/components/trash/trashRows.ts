@@ -8,6 +8,7 @@ import type { TrashRow } from '../../api/image'
 import type { EntryTrashRow } from '../../api/pages'
 import type { HistoryTrashRow } from '../../api/parser'
 import type {
+  LeftoverTrashRow,
   OrphanTrashRow,
   SchematicTrashRow,
   SyncTrashRow,
@@ -26,3 +27,4 @@ export type TrashActionRow =
   | { kind: 'entries'; row: EntryTrashRow }
   | { kind: 'history'; row: HistoryTrashRow }
   | { kind: 'sync'; row: SyncTrashRow }
+  | { kind: 'leftovers'; row: LeftoverTrashRow }

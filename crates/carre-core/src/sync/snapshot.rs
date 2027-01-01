@@ -352,8 +352,16 @@ pub fn validate_manifest(manifest: &Manifest) -> Result<(), String> {
     for file in &manifest.files {
         safe_relative(&file.path)
             .map_err(|err| format!("共享端文件路径不安全：{}（{err}）", file.path))?;
-        let first = file.path.split('/').next().unwrap_or_default();
-        if SKIP_DIRS.contains(&first) {
+        let segments: Vec<&str> = file.path.split('/').collect();
+        let first = segments.first().copied().unwrap_or_default();
+        // 顶层 `.trash` / `backups` / `sync` 拒绝外，任意层级的同名目录也要拒绝：
+        // 只查第一段时，`json/pages/.trash/x` 这类嵌套回收站会被接受并写进本机。
+        let dir_count = segments.len().saturating_sub(1);
+        if SKIP_DIRS.contains(&first)
+            || segments[..dir_count]
+                .iter()
+                .any(|part| SKIP_DIRS.contains(part))
+        {
             return Err(format!("共享端清单包含不允许同步的目录：{}", file.path));
         }
         let name = file.path.rsplit('/').next().unwrap_or_default();

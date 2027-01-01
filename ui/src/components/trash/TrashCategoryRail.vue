@@ -2,7 +2,7 @@
 /**
  * 回收站左侧分类栏（方案 A）。
  *
- * 只负责把九类回收站按用途分组画出来并转发选中事件；数量由父组件按当前数据算好传进来，
+ * 只负责把各类回收站按用途分组画出来并转发选中事件；数量由父组件按当前数据算好传进来，
  * 这里不读盘、不复制任何状态。
  */
 import type { Component } from 'vue'
@@ -33,7 +33,8 @@ const ICONS: Record<TrashTab, Component> = {
   templates: Files,
   entries: List,
   history: Timer,
-  sync: Refresh
+  sync: Refresh,
+  leftovers: Files
 }
 </script>
 
@@ -41,12 +42,12 @@ const ICONS: Record<TrashTab, Component> = {
   <aside class="cat-rail" aria-label="回收站分类">
     <div class="rail-head">
       <div class="rail-title">回收站</div>
-      <div class="rail-sub">九类本地回收站，还原后放回原位置</div>
+      <div class="rail-sub">十类本地回收站，按来源分类查看与清理</div>
     </div>
 
     <div class="rail-total">
       <div class="big">{{ total }}<small>项</small></div>
-      <div class="size">共 9 类</div>
+      <div class="size">共 10 类</div>
     </div>
 
     <div v-for="group in groups" :key="group.title" class="rail-group">
@@ -68,7 +69,7 @@ const ICONS: Record<TrashTab, Component> = {
 
     <div class="rail-note">
       <el-icon class="rail-note-ico"><InfoFilled /></el-icon>
-      <span>还原是安全操作；「清空这一栏」不可恢复，会先弹窗确认。</span>
+      <span>除「历史遗留」外均可还原；「清空这一栏」不可恢复，会先弹窗确认。</span>
     </div>
   </aside>
 </template>

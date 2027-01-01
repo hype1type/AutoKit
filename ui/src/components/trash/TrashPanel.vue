@@ -2,7 +2,7 @@
 /**
  * 回收站内容（方案 A：左侧分类 + 右侧主区）。
  *
- * 七类回收站按用途收进左栏，右侧一次只看一类：标题行带数量与搜索，
+ * 十类回收站按用途收进左栏，右侧一次只看一类：标题行带数量与搜索，
  * 面板头说明这一栏是什么，表格下方保留原来的还原 / 彻底删除 / 清空动作。
  * 图片栏仍分成「挂图移除 / 孤儿图片」两段；条目栏只还原可还原，其余可彻底删除。
  *
@@ -37,6 +37,7 @@ const {
   projectRows,
   projectLabel,
   syncRows,
+  leftoverRows,
   TABS,
   currentCount,
   reload,
@@ -57,6 +58,7 @@ const {
   purgeProjectRow,
   restoreSyncRow,
   purgeSyncRow,
+  purgeLeftoverRow,
   emptyTab
 } = useTrashActions(() => emit('changed'))
 
@@ -75,6 +77,10 @@ const TAB_META: Record<TrashTab, { desc: string; search: string }> = {
   sync: {
     desc: '覆盖同步前从本机独有路径移出的旧文件（不是共享端文件）；点行首箭头看清单，还原只补回当前不存在的路径',
     search: '搜索快照名、同步方式、文件路径或时间'
+  },
+  leftovers: {
+    desc: '留在 data/.trash 根部、不属于同步快照也不是原理图回收站的迁移或恢复遗留条目；不参与同步',
+    search: '搜索条目名、类别、文件路径或时间'
   }
 }
 
@@ -82,7 +88,7 @@ const RAIL_GROUPS: { title: string; ids: TrashTab[] }[] = [
   { title: '结构数据', ids: ['harnesses', 'projects'] },
   { title: '页面内容', ids: ['pages', 'schematics', 'templates', 'entries'] },
   { title: '媒体与记录', ids: ['images', 'history'] },
-  { title: '同步与备份', ids: ['sync'] }
+  { title: '同步与备份', ids: ['sync', 'leftovers'] }
 ]
 
 const query = ref('')
@@ -161,6 +167,19 @@ const filteredSync = computed(() =>
     )
   )
 )
+const filteredLeftovers = computed(() =>
+  leftoverRows.value.filter((row) =>
+    trashMatch(
+      needle.value,
+      row.name,
+      row.label,
+      row.time,
+      row.files,
+      row.sizeText,
+      row.paths.join(' ')
+    )
+  )
+)
 
 const visibleCount = computed(() => {
   switch (tab.value) {
@@ -180,6 +199,8 @@ const visibleCount = computed(() => {
       return filteredEntries.value.length
     case 'history':
       return filteredHistory.value.length
+    case 'leftovers':
+      return filteredLeftovers.value.length
     default:
       return filteredSync.value.length
   }
@@ -190,6 +211,13 @@ const summaryText = computed(() =>
     ? `筛出 ${visibleCount.value} / 共 ${currentCount.value} 项`
     : `共 ${currentCount.value} 项`
 )
+
+/** 原标题栏统一写「还原不会覆盖现有数据、占用时自动换号」，但同步覆盖只补缺、历史遗留不提供还原，得分开说明。 */
+const actionHint = computed(() => {
+  if (tab.value === 'leftovers') return '这些条目不提供还原，确认无用后可彻底删除。'
+  if (tab.value === 'sync') return '还原只补回当前不存在的路径，同名文件跳过不覆盖。'
+  return '还原不会覆盖现有数据，原编号或名称被占用时自动换号。'
+})
 
 function selectTab(next: TrashTab) {
   tab.value = next
@@ -227,6 +255,9 @@ function onRestore(target: TrashActionRow) {
     case 'sync':
       void restoreSyncRow(target.row)
       break
+    case 'leftovers':
+      // 历史遗留条目只支持查看清单与彻底删除，不做自动还原。
+      break
   }
 }
 
@@ -262,6 +293,9 @@ function onPurge(target: TrashActionRow) {
     case 'sync':
       void purgeSyncRow(target.row)
       break
+    case 'leftovers':
+      void purgeLeftoverRow(target.row)
+      break
   }
 }
 
@@ -290,7 +324,7 @@ defineExpose({ reload })
             <span class="pill">{{ currentCount }} 项</span>
           </div>
           <p>
-            {{ currentMeta.desc }}。还原不会覆盖现有数据，原编号或名称被占用时自动换号。
+            {{ currentMeta.desc }}。{{ actionHint }}
           </p>
         </div>
         <div class="head-actions">
@@ -355,6 +389,7 @@ defineExpose({ reload })
           :entries="filteredEntries"
           :history-rows="filteredHistory"
           :sync-rows="filteredSync"
+          :leftover-rows="filteredLeftovers"
           :project-label="projectLabel"
           @restore="onRestore"
           @purge="onPurge"

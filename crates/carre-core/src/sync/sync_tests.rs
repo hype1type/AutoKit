@@ -167,6 +167,7 @@ fn safe_paths_and_manifest_validation() {
         vec!["C:/x.txt"],
         vec!["a/../b.txt"],
         vec![".trash/old.txt"],
+        vec!["json/pages/.trash/old.json"],
         vec!["backups/x.json"],
         vec!["ai.json"],
         vec!["autokit.db-wal"],
@@ -201,6 +202,7 @@ fn incremental_then_overwrite_roundtrip_with_backup_and_trash() {
     write_data(&a, "json/shared.txt", "from A");
     write_data(&a, "json/sub/info.txt", "nested");
     write_data(&a, ".trash/dead.txt", "dead");
+    write_data(&a, "json/pages/.trash/nested-dead.json", "dead-nested");
     write_data(&a, "ai.json", "{\"api_key\":\"secret\"}");
     let a_config = a.join("carre/config/config.json");
     fs::create_dir_all(a_config.parent().unwrap()).unwrap();
@@ -211,9 +213,10 @@ fn incremental_then_overwrite_roundtrip_with_backup_and_trash() {
         2,
     );
 
-    // 本机 B：shared.txt 是旧值，另有一个本机独有文件与独有数据库行。
+    // 本机 B：shared.txt 是旧值，另有一个本机独有文件与独有数据库行；已有本机回收站不能被同步清掉。
     write_data(&b, "json/shared.txt", "from B");
     write_data(&b, "json/local-only.txt", "only B");
+    write_data(&b, ".trash/keep-local.txt", "keep");
     seed_db(
         &data_file(&b, "db/autokit.db"),
         &[("k_shared", "B"), ("k_b_only", "B")],
@@ -320,6 +323,26 @@ fn incremental_then_overwrite_roundtrip_with_backup_and_trash() {
         has_file_named(&data_file(&b, ".trash"), "local-only.txt"),
         "被覆盖掉的本机独有文件必须进回收站"
     );
+    assert!(
+        data_file(&b, ".trash/keep-local.txt").is_file(),
+        "本机原有回收站不能被覆盖同步清理"
+    );
+    assert!(
+        !has_file_named(&data_file(&b, ".trash"), "dead.txt")
+            && !has_file_named(&data_file(&b, ".trash"), "nested-dead.json"),
+        "共享端顶层与嵌套的 .trash 都不能被同步过来"
+    );
+    let sync_trash = super::trash::list_in(&b.join("carre").join("data"));
+    assert_eq!(
+        sync_trash.len(),
+        1,
+        "覆盖同步生成的回收站快照必须能在客户端回收站列出：{sync_trash:?}"
+    );
+    assert!(sync_trash[0].dir.starts_with("sync-overwrite-"));
+    assert!(sync_trash[0]
+        .paths
+        .iter()
+        .any(|path| path == "json/local-only.txt"));
     assert_eq!(
         read_ui_kv(&data_file(&b, "db/autokit.db")),
         vec![

@@ -1,5 +1,5 @@
 /**
- * 回收站的读盘与还原 / 彻底删除 / 清空（七种回收站各一套）。
+ * 回收站的读盘与还原 / 彻底删除 / 清空（各类回收站各一套）。
  *
  * 从 `TrashPanel.vue` 里提出来：那一段全是「失败时提示什么、删了一半怎么收场」的
  * 业务收尾，和表格长什么样没关系。提出来之后面板只剩画表 + 转发事件，
@@ -7,7 +7,7 @@
  *
  * **线束 / 项目这两栏和别的不一样**：它们回收的是**整目录**（`.trash/` 里一个
  * `{id}-{时间戳}` 文件夹），不是一份 json，所以走 `harness_trash_*` 那四个命令；
- * 其余五栏还是原来那套「一份文件」的接口。两个共用这一个页签状态。
+ * 其余栏还是原来那套「一份文件」的接口；同步快照和历史遗留各有自己的目录级清理命令。两个共用这一个页签状态。
  *
  * 返回的 `tab` / `currentCount` 也在这里：清空是「按当前页签」动作，页签属于这份状态。
  */
@@ -24,13 +24,16 @@ import {
 } from '../api/parser'
 import {
   emptyHarnessTrash,
+  emptyLeftoverTrash,
   emptySyncTrash,
   harnessTrash,
+  leftoverTrash,
   orphanTrash,
   pageTrash,
   purgeAllPageTrash,
   purgeAllTemplateTrash,
   purgeHarnessTrash,
+  purgeLeftoverTrash,
   purgeOrphanTrash,
   purgePageTrash,
   purgeSyncTrash,
@@ -47,6 +50,7 @@ import {
   emptySchematicTrash,
   templateTrash,
   type HarnessTrashRow,
+  type LeftoverTrashRow,
   type OrphanTrashRow,
   type SchematicTrashRow,
   type SyncTrashRow,
@@ -67,6 +71,7 @@ export type TrashTab =
   | 'entries'
   | 'history'
   | 'sync'
+  | 'leftovers'
 
 /** 线束 / 项目那两栏用的是同一种行，只是 `kind` 不同。 */
 export interface HarnessTrashView extends HarnessTrashRow {
@@ -93,6 +98,8 @@ export function useTrashActions(onChanged: () => void) {
   const projectNames = ref<Record<string, string>>({})
   /** 覆盖同步留下的本机旧文件快照（`data/.trash/sync-*`）。 */
   const syncRows = ref<SyncTrashRow[]>([])
+  /** `.trash` 根部未被其他分类接管的迁移/恢复遗留条目，只能查看与彻底删除。 */
+  const leftoverRows = ref<LeftoverTrashRow[]>([])
 
   const TABS: { id: TrashTab; label: string; count: () => number }[] = [
     { id: 'harnesses', label: '线束', count: () => harnessRows.value.length },
@@ -103,7 +110,8 @@ export function useTrashActions(onChanged: () => void) {
     { id: 'templates', label: '模板', count: () => templates.value.length },
     { id: 'entries', label: '条目', count: () => entries.value.length },
     { id: 'history', label: '解析历史', count: () => historyRows.value.length },
-    { id: 'sync', label: '同步覆盖', count: () => syncRows.value.length }
+    { id: 'sync', label: '同步覆盖', count: () => syncRows.value.length },
+    { id: 'leftovers', label: '历史遗留', count: () => leftoverRows.value.length }
   ]
 
   /** 当前栏的数量（「清空这一栏」按它决定能不能点）。 */
@@ -112,20 +120,22 @@ export function useTrashActions(onChanged: () => void) {
   async function reload() {
     loading.value = true
     try {
-      const [dirs, projects, img, orph, pg, sch, tpl, ent, hist, sync] = await Promise.all([
-        harnessTrash().catch(() => []),
-        listProjects()
-          .then((doc) => doc.projects)
-          .catch(() => []),
-        imageTrash().catch(() => []),
-        orphanTrash().catch(() => []),
-        pageTrash().catch(() => []),
-        schematicTrash().catch(() => []),
-        templateTrash().catch(() => []),
-        entryTrash().catch(() => []),
-        historyTrash().catch(() => []),
-        syncTrash().catch(() => [])
-      ])
+      const [dirs, projects, img, orph, pg, sch, tpl, ent, hist, sync, leftovers] =
+        await Promise.all([
+          harnessTrash().catch(() => []),
+          listProjects()
+            .then((doc) => doc.projects)
+            .catch(() => []),
+          imageTrash().catch(() => []),
+          orphanTrash().catch(() => []),
+          pageTrash().catch(() => []),
+          schematicTrash().catch(() => []),
+          templateTrash().catch(() => []),
+          entryTrash().catch(() => []),
+          historyTrash().catch(() => []),
+          syncTrash().catch(() => []),
+          leftoverTrash().catch(() => [])
+        ])
       const rows = dirs.map((row) => ({ ...row, sizeText: bytesText(row.bytes) }))
       harnessRows.value = rows.filter((row) => row.kind === 'harness')
       projectRows.value = rows.filter((row) => row.kind === 'project')
@@ -140,6 +150,7 @@ export function useTrashActions(onChanged: () => void) {
       entries.value = ent
       historyRows.value = hist
       syncRows.value = sync
+      leftoverRows.value = leftovers
     } catch (err) {
       toastError(err, '读取回收站失败')
     } finally {
@@ -373,6 +384,21 @@ export function useTrashActions(onChanged: () => void) {
     }
   }
 
+  async function purgeLeftoverRow(row: LeftoverTrashRow) {
+    const ok = await confirmAction(
+      `彻底删除历史遗留条目「${row.name}」（${row.files} 份文件）？\n其中可能包含旧版迁移或恢复备份，删除后不可恢复。`,
+      { title: '彻底删除', danger: true, confirmText: '删除' }
+    )
+    if (!ok) return
+    try {
+      await purgeLeftoverTrash(row.name)
+      await reload()
+      toastOk('已彻底删除')
+    } catch (err) {
+      toastError(err, '删除失败')
+    }
+  }
+
   async function emptyTab() {
     const labels: Record<TrashTab, string> = {
       harnesses: '全部线束（所有项目）',
@@ -383,7 +409,8 @@ export function useTrashActions(onChanged: () => void) {
       templates: '全部模板',
       entries: '全部条目',
       history: '全部解析历史',
-      sync: '全部同步覆盖快照'
+      sync: '全部同步覆盖快照',
+      leftovers: '全部历史遗留条目'
     }
     const ok = await confirmAction(
       `清空${labels[tab.value]}（${currentCount.value} 项）？不可恢复。`,
@@ -407,6 +434,8 @@ export function useTrashActions(onChanged: () => void) {
         await purgeEntryTrash()
       } else if (tab.value === 'sync') {
         await emptySyncTrash()
+      } else if (tab.value === 'leftovers') {
+        await emptyLeftoverTrash()
       } else {
         await purgeAllHistoryTrash()
       }
@@ -435,6 +464,7 @@ export function useTrashActions(onChanged: () => void) {
     projectRows,
     projectLabel,
     syncRows,
+    leftoverRows,
     TABS,
     currentCount,
     reload,
@@ -455,6 +485,7 @@ export function useTrashActions(onChanged: () => void) {
     purgeProjectRow,
     restoreSyncRow,
     purgeSyncRow,
+    purgeLeftoverRow,
     emptyTab
   }
 }

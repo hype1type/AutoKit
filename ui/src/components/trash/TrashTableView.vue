@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 回收站 · 非图片分类的列表区（线束 / 项目 / 页面 / 模板 / 条目 / 解析历史）。
+ * 回收站 · 非图片分类的列表区（线束 / 项目 / 页面 / 原理图 / 模板 / 条目 / 同步覆盖 / 历史遗留 / 解析历史）。
  *
  * 面板头 + 表格 + 空态只在这里画；数据已由 `TrashPanel` 按当前搜索词筛好，
  * 行内动作只回传「哪一栏的哪一行」，具体调用仍归 `useTrashActions`。
@@ -11,7 +11,12 @@ import EmptyState from '../common/EmptyState.vue'
 import type { TrashTab, HarnessTrashView } from '../../composables/useTrashActions'
 import type { EntryTrashRow } from '../../api/pages'
 import type { HistoryTrashRow } from '../../api/parser'
-import type { TrashFileRow, SchematicTrashRow, SyncTrashRow } from '../../api/maintenance'
+import type {
+  LeftoverTrashRow,
+  TrashFileRow,
+  SchematicTrashRow,
+  SyncTrashRow
+} from '../../api/maintenance'
 import type { TrashActionRow } from './trashRows'
 
 type DataTab = Exclude<TrashTab, 'images'>
@@ -30,6 +35,7 @@ defineProps<{
   entries: EntryTrashRow[]
   historyRows: HistoryTrashRow[]
   syncRows: SyncTrashRow[]
+  leftoverRows: LeftoverTrashRow[]
   projectLabel: (id: string) => string
 }>()
 
@@ -376,6 +382,63 @@ const NO_MATCH_HINT = '换个关键词试试，或清空搜索框查看全部。
           compact
           :title="hasQuery ? '没有匹配的同步覆盖快照' : '没有同步覆盖留下的旧文件'"
           :description="hasQuery ? NO_MATCH_HINT : ''"
+        />
+      </div>
+    </template>
+
+    <!-- 历史遗留：`.trash` 根部未被其他分类接管的迁移/恢复条目 -->
+    <template v-else-if="tab === 'leftovers'">
+      <el-table v-if="leftoverRows.length" :data="leftoverRows" size="small" height="100%">
+        <el-table-column type="expand" width="36">
+          <template #default="{ row }">
+            <div class="sync-files">
+              <div class="sync-files-head">
+                条目内共 {{ row.files }} 份文件（按相对该条目的路径列出，这些条目不参与同步）
+              </div>
+              <div v-for="path in row.paths" :key="path" class="sync-file mono">{{ path }}</div>
+              <div v-if="row.files > row.paths.length" class="sync-file-more">
+                …仅列出前 {{ row.paths.length }} 份，其余同在此条目目录中
+              </div>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="类别" width="150">
+          <template #default="{ row }">
+            <span class="strong">{{ row.label }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="条目" min-width="260" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="mono">{{ row.name }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="文件" width="90" align="right">
+          <template #default="{ row }">{{ row.files }} 份</template>
+        </el-table-column>
+        <el-table-column prop="sizeText" label="大小" width="90" align="right" />
+        <el-table-column label="时间" width="150">
+          <template #default="{ row }">{{ row.time || '—' }}</template>
+        </el-table-column>
+        <el-table-column label="" width="120" align="right">
+          <template #default="{ row }">
+            <div class="row-actions">
+              <el-button
+                link
+                type="danger"
+                :icon="Delete"
+                @click="emit('purge', { kind: 'leftovers', row })"
+              >
+                彻底删除
+              </el-button>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div v-else class="empty-wrap">
+        <EmptyState
+          compact
+          :title="hasQuery ? '没有匹配的历史遗留条目' : '没有历史遗留文件'"
+          :description="hasQuery ? NO_MATCH_HINT : 'data/.trash 里除了同步覆盖快照和原理图回收站，没有其他遗留条目。'"
         />
       </div>
     </template>

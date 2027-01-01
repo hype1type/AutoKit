@@ -96,3 +96,75 @@ fn rejects_path_escape_and_empties_sync_snapshots() {
     assert!(list_in(&data).is_empty());
     let _ = fs::remove_dir_all(&data);
 }
+
+#[test]
+fn lists_legacy_leftovers_apart_from_sync_and_schematic_trash() {
+    let data = temp_data("leftovers");
+    let trash = data.join(".trash");
+    fs::create_dir_all(trash.join("legacy-json-20261226-202451/harness")).unwrap();
+    fs::write(
+        trash.join("legacy-json-20261226-202451/harness/a.json"),
+        b"12345",
+    )
+    .unwrap();
+    fs::create_dir_all(trash.join("storage-legacy-20261227-223057/db")).unwrap();
+    fs::write(
+        trash.join("storage-legacy-20261227-223057/db/autokit.db"),
+        b"db",
+    )
+    .unwrap();
+    fs::create_dir_all(trash.join("sync-overwrite-20261227-203000")).unwrap();
+    fs::write(trash.join("sync-overwrite-20261227-203000/old.txt"), b"o").unwrap();
+    fs::create_dir_all(trash.join("schematic")).unwrap();
+    fs::write(trash.join("schematic/a.json"), b"{}").unwrap();
+    fs::write(trash.join("loose.txt"), b"xyz").unwrap();
+    fs::write(trash.join("sync-note.txt"), b"n").unwrap();
+    fs::create_dir_all(trash.join("empty-dir")).unwrap();
+
+    let rows = list_leftovers_in(&data);
+    let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
+    assert_eq!(
+        names,
+        vec![
+            "sync-note.txt",
+            "storage-legacy-20261227-223057",
+            "loose.txt",
+            "legacy-json-20261226-202451",
+            "empty-dir"
+        ],
+        "同步快照和原理图回收站不能混进历史遗留；文件名叫 sync-* 的散文件与空目录也不能漏"
+    );
+    let legacy = rows
+        .iter()
+        .find(|row| row.name.starts_with("legacy-json"))
+        .unwrap();
+    assert_eq!(legacy.label, "旧版 JSON 迁移备份");
+    assert_eq!(legacy.time, "2026-12-26 20:24");
+    assert_eq!(legacy.files, 1);
+    assert_eq!(legacy.bytes, 5);
+    assert_eq!(legacy.paths, vec!["harness/a.json"]);
+    let loose = rows.iter().find(|row| row.name == "loose.txt").unwrap();
+    assert!(!loose.is_dir);
+    assert_eq!(loose.label, "其他历史文件");
+    assert_eq!(loose.files, 1);
+    assert_eq!(loose.bytes, 3);
+    let empty = rows.iter().find(|row| row.name == "empty-dir").unwrap();
+    assert!(empty.is_dir);
+    assert_eq!(empty.files, 0);
+    assert_eq!(empty.bytes, 0);
+
+    assert!(purge_leftover_in(&data, "schematic").is_err());
+    assert!(purge_leftover_in(&data, "sync-overwrite-20261227-203000").is_err());
+    assert!(purge_leftover_in(&data, "../outside").is_err());
+
+    let (count, bytes) = empty_leftovers_in(&data).unwrap();
+    assert_eq!(count, 5);
+    assert_eq!(bytes, 5 + 2 + 3 + 1);
+    assert!(list_leftovers_in(&data).is_empty());
+    assert!(trash
+        .join("sync-overwrite-20261227-203000/old.txt")
+        .is_file());
+    assert!(trash.join("schematic/a.json").is_file());
+    assert_eq!(list_in(&data).len(), 1, "同步快照仍由同步栏管理");
+    let _ = fs::remove_dir_all(&data);
+}

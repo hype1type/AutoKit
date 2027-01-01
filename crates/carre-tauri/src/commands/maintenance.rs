@@ -532,6 +532,53 @@ pub fn empty_sync_trash() -> CmdResult<(usize, u64)> {
 }
 
 // ---------------------------------------------------------------------------
+// 回收站：留在 `data/.trash/` 根部、未被其他分类接管的历史遗留条目
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LeftoverTrashRow {
+    pub name: String,
+    pub label: String,
+    pub time: String,
+    pub is_dir: bool,
+    pub files: usize,
+    pub bytes: u64,
+    pub size_text: String,
+    pub paths: Vec<String>,
+}
+
+#[tauri::command]
+pub fn leftover_trash() -> Vec<LeftoverTrashRow> {
+    let data = carre_core::paths::data_dir();
+    carre_core::sync::trash::list_leftovers_in(&data)
+        .into_iter()
+        .map(|row| LeftoverTrashRow {
+            name: row.name,
+            label: row.label,
+            time: row.time,
+            is_dir: row.is_dir,
+            files: row.files,
+            bytes: row.bytes,
+            size_text: carre_core::sync::trash::size_label(row.bytes),
+            paths: row.paths,
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn purge_leftover_trash(name: String) -> CmdResult<()> {
+    let data = carre_core::paths::data_dir();
+    carre_core::sync::trash::purge_leftover_in(&data, &name)
+}
+
+#[tauri::command]
+pub fn empty_leftover_trash() -> CmdResult<(usize, u64)> {
+    let data = carre_core::paths::data_dir();
+    carre_core::sync::trash::empty_leftovers_in(&data)
+}
+
+// ---------------------------------------------------------------------------
 // 日志 / 注册
 // ---------------------------------------------------------------------------
 
