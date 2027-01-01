@@ -53,7 +53,7 @@ describe('平台能力过滤', () => {
     expect(android.electrical).toBe('readWrite')
   })
 
-  it('Android 设置保留外观、三类代号册、线束颜色、双端同步、MCP 接入、关于；隐藏外部程序与备份清理', () => {
+  it('Android 设置保留外观、三类代号册、线束颜色、双端同步、MCP 接入、更新说明、关于；隐藏外部程序与备份清理', () => {
     expect(visibleTabs(android).map((tab) => tab.value)).toEqual([
       'look',
       'terminal',
@@ -62,6 +62,7 @@ describe('平台能力过滤', () => {
       'harness-colors',
       'sync',
       'mcp',
+      'updates',
       'about'
     ])
     expect(visibleTabs(android).map((tab) => tab.value)).not.toContain('paths')
