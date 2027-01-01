@@ -420,3 +420,9 @@ html.is-android .asel-group {
   font-weight: var(--font-weight-semibold);
   letter-spacing: 0.2px;
 }
+
+/* 版面模板弹窗（z-index 3200）上方的套用 / 删除确认框：ElMessageBox 的全局 z-index 会低于它，
+   这里按 modalClass 强制抬高，避免确认框被模板弹窗挡在后面 */
+.el-overlay.board-template-confirm {
+  z-index: 4400 !important;
+}

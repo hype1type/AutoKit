@@ -121,7 +121,8 @@ function isNodeSelected(key: string): boolean {
     <SchematicBoardSheetChrome
       v-if="view === 'sheet'"
       :model="model"
-      :bounds="bounds"
+      :width="bounds.width"
+      :height="bounds.height"
       :palette="palette"
       :meta="sheetMeta"
     />

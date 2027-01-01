@@ -64,6 +64,7 @@ import {
   type HarnessViewMode
 } from '../../ui/harnessBoard/harnessViewMode'
 import {
+  BRANCH_SIZE,
   buildHarnessSchematicBoard,
   harnessBoardLayoutKey,
   normalizeHarnessBoardLayout,
@@ -73,6 +74,7 @@ import {
   type SchematicNodeSummary,
   type SchematicPoint
 } from '../../ui/harnessBoard/schematicModel'
+import { placeNewChildNear } from '../../ui/harnessBoard/newChildPlacement'
 import {
   buildHarnessScene,
   type HarnessSceneInput,
@@ -1991,8 +1993,38 @@ function addNode(nodeKind: string): void {
     toastError('接插件节点由线束清单统一生成：先在线束清单加接插件，走向里会自动补上对应节点', '加节点')
     return
   }
-  const parentId = selectedTreeNode.value?.id ?? null
-  const id = add(nodeKind, parentId)
+  const parentTreeId = selectedTreeNode.value?.id ?? null
+  // 先量上级在当前画板上的位置：新增出来的分支点直接落在它旁边，而不是等自动布局把它甩远。
+  const parentNode =
+    selectedNode.value && (selectedNode.value.kind === 'connector' || selectedNode.value.kind === 'branch')
+      ? selectedNode.value
+      : null
+  const id = add(nodeKind, parentTreeId)
+  // 只有确实挂到了上级树下才按上级位置落点：未进走向树的孤立接插件（selectedTreeNode 为空）不能拿来当上级。
+  if (parentNode && parentTreeId) {
+    const point = placeNewChildNear(
+      {
+        key: parentNode.key,
+        kind: parentNode.kind,
+        cx: parentNode.cx,
+        cy: parentNode.cy,
+        w: parentNode.w,
+        h: parentNode.h
+      },
+      topoBoard.value.nodes
+        .filter((node) => node.key !== `branch:${id}`)
+        .map((node) => ({
+          key: node.key,
+          x: node.x,
+          y: node.y,
+          w: node.w,
+          h: node.h
+        })),
+      BRANCH_SIZE
+    )
+    layoutPositions.value = { ...layoutPositions.value, [`branch:${id}`]: point }
+    void persistLayout()
+  }
   selectedEdgeId.value = ''
   selectedPinKey.value = ''
   clearTraceUnlessLocked()

@@ -62,11 +62,16 @@ describe('ContextMenu 多级子菜单', () => {
     const groups = document.querySelectorAll('.ctx.sub')
     expect(groups).toHaveLength(1)
     expect(groups[0].textContent).toContain('作为起点（无上级）')
+    // 还有下一级的子菜单不能被 overflow:auto 裁掉，否则弹第三级时会冒出滚动条并裁切
+    expect(groups[0].classList.contains('nested')).toBe(true)
 
     itemByText(groups[0], '接插件').click()
     await nextTick()
     const submenus = document.querySelectorAll<HTMLElement>('.ctx.sub')
     expect(submenus).toHaveLength(2)
+    // 最末级（叶子）列表才允许滚动，源分组那层不再带 nested 的裁切容器
+    expect(submenus[0].classList.contains('nested')).toBe(true)
+    expect(submenus[1].classList.contains('nested')).toBe(false)
     // 每层子菜单宽度一致（不然子菜单会按最长文案自己撑开）
     expect([...submenus].every((el) => el.style.width === '196px')).toBe(true)
     const leaf = itemByText(document, '顶灯 1')

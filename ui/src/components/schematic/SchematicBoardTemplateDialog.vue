@@ -3,7 +3,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 import type { BoardView } from '../../ui/schematicBoard'
-import { boardViewTitle } from '../../ui/schematicBoardCopy'
+import { boardViewTitle, boardViewLabel } from '../../ui/schematicBoardCopy'
 import {
   layoutTemplatePayload,
   parseLayoutTemplatesJson,
@@ -28,7 +28,8 @@ const error = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
 
 const viewTitle = computed(() => boardViewTitle(props.view, 'lanes').strong)
-const visibleTemplates = computed(() => props.templates.filter((item) => item.view === props.view))
+/** 模板不再按当前视图藏起来：标准横向 / 四区模块 / 泳道共用同一份模板库，列表里标明来源视图。 */
+const visibleTemplates = computed(() => props.templates)
 
 function fmtDate(value: string): string {
   if (!value) return ''
@@ -112,7 +113,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
         <header class="tpl-head">
           <div>
             <strong>版面模板</strong>
-            <span>当前视图：{{ viewTitle }} · 套用到其它线束时按编号匹配元件</span>
+            <span>当前视图：{{ viewTitle }} · 模板可套用到任一图纸视图，按编号匹配元件</span>
           </div>
           <button type="button" class="tpl-close" title="关闭" @click="emit('close')">×</button>
         </header>
@@ -131,11 +132,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
         <div v-if="error" class="tpl-error">{{ error }}</div>
 
         <section class="tpl-list">
-          <div v-if="visibleTemplates.length === 0" class="tpl-empty">当前视图还没有版面模板</div>
+          <div v-if="visibleTemplates.length === 0" class="tpl-empty">还没有版面模板，先给当前版面起个名字保存</div>
           <div v-for="item in visibleTemplates" :key="item.id" class="tpl-row">
             <div class="tpl-info">
               <strong>{{ item.name }}</strong>
-              <span>{{ item.entries.length }} 个元件 · {{ fmtDate(item.savedAt) || '手工导入' }}</span>
+              <span>{{ boardViewLabel(item.view) }}模板 · {{ item.entries.length }} 个元件 · {{ fmtDate(item.savedAt) || '手工导入' }}</span>
             </div>
             <button type="button" class="tpl-btn primary" @click="emit('apply', item.id)">套用</button>
             <button type="button" class="tpl-btn danger" @click="emit('remove', item.id)">删除</button>
@@ -146,7 +147,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
           <button type="button" class="tpl-btn" @click="fileInput?.click()">导入 JSON</button>
           <button type="button" class="tpl-btn" :disabled="templates.length === 0" @click="exportJson">导出全部 JSON</button>
           <input ref="fileInput" type="file" accept=".json,application/json" hidden @change="onFileChange" />
-          <span class="tpl-note">只显示当前视图（{{ viewTitle }}）的模板</span>
+          <span class="tpl-note">所有视图的模板都会列在这里，可直接套用到当前视图</span>
         </footer>
       </div>
     </div>

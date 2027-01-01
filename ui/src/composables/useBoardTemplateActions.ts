@@ -4,7 +4,13 @@ import type { BoardModel, BoardView } from '../ui/schematicBoard'
 import type { BoardPositions } from '../ui/schematicBoardLayout'
 import type { BoardLayoutTemplate } from '../ui/boardLayoutTemplates'
 import { applyLayoutTemplate } from '../ui/boardLayoutTemplates'
-import { boardViewTitle } from '../ui/schematicBoardCopy'
+import { boardViewLabel, boardViewTitle } from '../ui/schematicBoardCopy'
+
+/**
+ * 确认框必须压在版面模板弹窗（z-index 3200）之上，否则套用 / 删除的确认框会被弹窗挡住。
+ * ElMessageBox 内部会把 zIndex 重置成递增的全局 z-index，所以只能靠 modalClass + 全局 CSS 抬层。
+ */
+const CONFIRM_MODAL_CLASS = 'board-template-confirm'
 
 interface TemplateActionsOptions {
   model: () => BoardModel
@@ -40,18 +46,26 @@ export function useBoardTemplateActions(options: TemplateActionsOptions) {
 
   async function onApplyTemplate(id: string): Promise<void> {
     const template = options.templates.value.find((item) => item.id === id)
-    if (!template || template.view !== options.view()) return
+    if (!template) return
+    const targetView = options.view()
+    const sourceNote =
+      template.view !== targetView ? `（模板保存自「${boardViewLabel(template.view)}」）` : ''
     try {
       await ElMessageBox.confirm(
-        `套用版面模板「${template.name}」会替换当前「${boardViewTitle(options.view(), options.lanesMode()).strong}」视图里的元件位置；没匹配到的元件保持原位。`,
+        `套用版面模板「${template.name}」${sourceNote}会替换当前「${boardViewTitle(targetView, options.lanesMode()).strong}」视图里的元件位置；没匹配到的元件保持原位。`,
         '套用版面模板',
-        { confirmButtonText: '套用', cancelButtonText: '取消', type: 'warning' }
+        {
+          confirmButtonText: '套用',
+          cancelButtonText: '取消',
+          type: 'warning',
+          modalClass: CONFIRM_MODAL_CLASS
+        }
       )
     } catch {
       return
     }
     options.cancelNodeDrag()
-    const result = applyLayoutTemplate(options.model(), template, options.positions())
+    const result = applyLayoutTemplate(options.model(), template, options.positions(), targetView)
     options.positionsByView.value[options.view()] = result.positions
     options.dirty.value = true
     options.clearSelection()
@@ -67,7 +81,8 @@ export function useBoardTemplateActions(options: TemplateActionsOptions) {
       await ElMessageBox.confirm(`删除版面模板「${template.name}」？`, '删除版面模板', {
         confirmButtonText: '删除',
         cancelButtonText: '取消',
-        type: 'warning'
+        type: 'warning',
+        modalClass: CONFIRM_MODAL_CLASS
       })
     } catch {
       return

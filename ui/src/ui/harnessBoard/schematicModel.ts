@@ -364,7 +364,7 @@ const GROUND_W = 100
 const GROUND_H = 38
 const FLOAT_W = 86
 const FLOAT_H = 30
-const BRANCH_SIZE = 24
+export const BRANCH_SIZE = 24
 /** 束线视图的接插件简图尺寸：紧凑卡片，只放编号 / 型号和孔号格。 */
 const BUNDLE_CONN_W = 176
 const BUNDLE_CONN_HEADER_H = 34
