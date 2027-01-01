@@ -94,6 +94,8 @@ export interface CheckIssue {
    * 既没有孔也没有台，光靠 `connectors` / `pins` 在图上什么都挑不出来。
    */
   segments?: string[]
+  /** 涉及的导线 id（问题中心「定位到导线」直接选中并高亮这几根）。 */
+  wires?: string[]
 }
 
 export interface CheckInput {
@@ -431,7 +433,8 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
         title: `导线 ${wire.no || wire.id} 有一端是空的`,
         detail: '一根线两端都要有落点：接插件孔、并接点、搭铁点、器件端口或保险丝端子。空着一端它就不算接进任何东西。',
         connectors: [wire.fromConnector, wire.toConnector].filter((id) => id !== ''),
-        pins: []
+        pins: [],
+        wires: [wire.id]
       })
       continue
     }
@@ -568,7 +571,8 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
         '端子压接、孔载流那几条看孔位表，保险丝匹配看导线表 —— 对不上等于同一条线在两处是两个规格，结论各算各的。' +
         '以实际下料的线径为准，把两处改成一致。',
       connectors: [...new Set(ends.map((end) => end.connector))],
-      pins: ends.map((end) => label(end.connector, end.pin))
+      pins: ends.map((end) => label(end.connector, end.pin)),
+      wires: [wire.id]
     })
   }
 
@@ -591,7 +595,8 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
           '一根线的起点和终点落在同一个落点上：电气上它不接通任何东西，装车时却多占一个端子、多压一根线。' +
           '要么另一端接错了，要么这根线该删。',
         connectors: wire.fromConnector === '' ? [] : [wire.fromConnector],
-        pins: wire.fromConnector === '' ? [] : [label(wire.fromConnector, wire.fromPin)]
+        pins: wire.fromConnector === '' ? [] : [label(wire.fromConnector, wire.fromPin)],
+        wires: [wire.id]
       })
     }
     const len = wire.lengthMm ?? null
@@ -605,7 +610,8 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
           '下料单按线长裁线：这一根空着，到了下料这一步要么手工补、要么整张单子停在这里。' +
           '长度来源（实测 / 估算）也一起填上，别让人分不清哪个数是量过的。',
         connectors: [...new Set([wire.fromConnector, wire.toConnector].filter((id) => id !== ''))],
-        pins: []
+        pins: [],
+        wires: [wire.id]
       })
     }
   }
@@ -629,7 +635,8 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
         `同一束里 ${list.length} 根线的线号都是 ${no}（${list.map((wire) => wire.id).join('、')}）。` +
         '线号是装车查线的唯一凭据，重号了两根线会被当成同一根。改成各自不重复的线号。',
       connectors: [...new Set(list.flatMap((wire) => [wire.fromConnector, wire.toConnector]).filter((id) => id !== ''))],
-      pins: []
+      pins: [],
+      wires: list.map((wire) => wire.id)
     })
   }
 

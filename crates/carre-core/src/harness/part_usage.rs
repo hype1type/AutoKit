@@ -18,6 +18,7 @@ use super::*;
 
 /// 一条使用关系（给界面展示，也用于删除前的影响列表）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct PartUsageRow {
     /// `直接引用` / `BOM 推导`。
     pub role: String,
@@ -32,6 +33,7 @@ pub struct PartUsageRow {
 
 /// 一条物料在当前项目里的全部使用关系。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct PartUsageDoc {
     pub code: String,
     pub kind: String,
@@ -54,6 +56,7 @@ impl PartUsageDoc {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct PartHarnessChange {
     pub harness: String,
     pub harness_code: String,
@@ -62,6 +65,7 @@ pub struct PartHarnessChange {
 
 /// 保存前预览：谁用着它 + 保存后各线束 BOM 会怎么变。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct PartChangePreview {
     pub code: String,
     pub references: Vec<PartUsageRow>,

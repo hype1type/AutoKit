@@ -19,7 +19,7 @@ import {
   type HarnessRow,
   type NumberingPreviewRow
 } from '../api/harness'
-import { listConnectorParts, type PartRow } from '../api/connectorLibrary'
+import { listConnectorParts } from '../api/connectorLibrary'
 import { useAppStore } from '../stores/app'
 import { checkHarness } from '../ui/harnessCheck'
 import {
@@ -34,6 +34,7 @@ const app = useAppStore()
 
 const loading = ref(false)
 const ercError = ref('')
+const ercNotice = ref('')
 const numberingError = ref('')
 const numbering = ref<NumberingPreviewRow | null>(null)
 const entries = ref<ErcEntry[]>([])
@@ -97,7 +98,12 @@ function openEntry(entry: ErcEntry): void {
     return
   }
   if (entry.issue.rule.startsWith('wire-')) {
-    void app.requestNav({ tool: 'wires', harnessId: entry.harnessId, tab: 'wires' })
+    void app.requestNav({
+      tool: 'wires',
+      harnessId: entry.harnessId,
+      tab: 'wires',
+      wireId: entry.issue.wires?.[0] ?? ''
+    })
     return
   }
   void app.requestNav({
@@ -119,6 +125,7 @@ async function loadNumbering(): Promise<void> {
 
 async function loadErc(): Promise<void> {
   ercError.value = ''
+  ercNotice.value = ''
   const rows = await listHarness()
   harnessOptions.value = rows
   if (!rows.length) {
@@ -126,10 +133,18 @@ async function loadErc(): Promise<void> {
     scannedHarnesses.value = 0
     return
   }
+  const notices: string[] = []
   const [terminals, power] = await Promise.all([
-    listConnectorParts('', '端子').catch((): PartRow[] => []),
+    listConnectorParts('', '端子').catch(() => null),
     harnessPower().catch(() => null)
   ])
+  if (!terminals) {
+    notices.push('端子库没读到：端子压接 / 额定电流相关规则这次没有检查')
+  }
+  if (!power) {
+    notices.push('电源分配数据没读到：保险丝与搭铁点容量相关规则这次没有检查')
+  }
+  ercNotice.value = notices.join('；')
   const grounds = power?.grounds.map((item) => ({ ...item.ground })) ?? []
   const fuses = power?.fuses.map((item) => ({ ...item.fuse })) ?? []
   const failures: string[] = []
@@ -154,7 +169,7 @@ async function loadErc(): Promise<void> {
           wires: wireDoc.wires,
           splices: wireDoc.splices,
           tree,
-          terminals,
+          terminals: terminals ?? [],
           grounds,
           fuses
         })
@@ -293,6 +308,7 @@ onMounted(() => {
         </div>
 
         <p v-if="ercError" class="banner bad">{{ ercError }}</p>
+        <p v-if="ercNotice" class="banner notice">{{ ercNotice }}</p>
 
         <div v-if="loading && !entries.length" class="empty">正在逐束检查…</div>
         <div v-else-if="!visibleEntries.length" class="empty">
@@ -570,6 +586,12 @@ onMounted(() => {
   border: 1px solid color-mix(in srgb, var(--card-warn) 45%, var(--border));
   background: color-mix(in srgb, var(--card-warn) 8%, var(--panel));
   color: var(--card-warn);
+}
+
+.banner.notice {
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  background: color-mix(in srgb, var(--accent-soft) 35%, var(--panel));
+  color: var(--text);
 }
 
 .empty {

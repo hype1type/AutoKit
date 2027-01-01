@@ -156,3 +156,32 @@ fn delete_impact_includes_bom_derived_fittings() {
     assert!(impact.broken_count() >= 1);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn usage_and_preview_serialize_camel_case_for_frontend() {
+    let lib = library();
+    let (harness, dir) = sample_harness();
+
+    let usage = part_usage("DJ621-6.3A", std::slice::from_ref(&harness), &lib);
+    let json = serde_json::to_value(&usage).unwrap();
+    assert!(json.get("harnessCount").is_some(), "{json}");
+    assert!(json.get("connectorCount").is_some(), "{json}");
+    assert!(json.get("totalQty").is_some(), "{json}");
+    assert!(json.get("harness_count").is_none(), "{json}");
+    assert!(json["derived"][0].get("harnessCode").is_some(), "{json}");
+    assert!(json["derived"][0].get("harness_code").is_none(), "{json}");
+
+    let original = lib.get("DJ621-6.3A").unwrap().clone();
+    let mut draft = original;
+    if let PartSpec::Terminal(ref mut spec) = draft.spec {
+        spec.wire_hi = Some(30);
+    }
+    let preview = preview_part_change(&draft, std::slice::from_ref(&harness), &lib);
+    let json = serde_json::to_value(&preview).unwrap();
+    assert!(json.get("changeCount").is_some(), "{json}");
+    assert!(json.get("change_count").is_none(), "{json}");
+    assert!(json["changes"][0].get("harnessCode").is_some(), "{json}");
+    assert!(json["changes"][0].get("harness_code").is_none(), "{json}");
+
+    let _ = std::fs::remove_dir_all(dir);
+}
