@@ -129,7 +129,7 @@ function connectorLabel(item: ConnectorRow): string {
   return `${base}（已挂在「${holder.name || holder.connector || holder.id}」）`
 }
 
-/** 长度按毫米填、按毫米存（内部全公制），界面上给个「≈ 米」的换算。 */
+/** 长度按毫米填、按毫米存，界面读数也用毫米，避免录入与换算单位来回切。 */
 function lengthMm(): number | null {
   return edge.value?.lengthMm ?? null
 }
@@ -161,10 +161,10 @@ const DIR_LABEL: Record<string, string> = {
   右: '右：从父节点往前接'
 }
 
-function metersText(): string {
+function readLengthText(): string {
   const mm = lengthMm()
   if (mm === null) return '还没量'
-  return `≈ ${(mm / 1000).toFixed(2)} m`
+  return `${mm} mm`
 }
 </script>
 
@@ -301,7 +301,7 @@ function metersText(): string {
         <span>{{ nameOf(edge.from) }}</span>
         <span class="arrow">→</span>
         <span>{{ nameOf(edge.to) }}</span>
-        <span class="len">{{ metersText() }}</span>
+        <span class="len">{{ readLengthText() }}</span>
       </div>
 
       <div class="grid">

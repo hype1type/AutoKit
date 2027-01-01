@@ -15,7 +15,7 @@ import { computed } from 'vue'
 import { Download, Refresh } from '@element-plus/icons-vue'
 
 import type { BomRow, MaterialRow } from '../../api/harness'
-import { metersText } from '../../ui/harnessWire'
+import { totalLengthText } from '../../ui/harnessWire'
 
 const props = defineProps<{
   /** 还没算过（或那条线束被删了）时是 null。 */
@@ -29,8 +29,8 @@ const emit = defineEmits<{ export: []; refresh: [] }>()
 
 const rows = computed(() => props.bom?.materials ?? [])
 const gaps = computed(() => props.bom?.gaps ?? [])
-/** 导线合计（米）。没有导线就是空串，不显示「0.00」。 */
-const wireMeters = computed(() => metersText(props.bom?.wireLengthMm ?? 0))
+/** 导线合计（毫米）。没有导线就是空串，不显示「0 mm」。 */
+const wireLength = computed(() => totalLengthText(props.bom?.wireLengthMm ?? 0))
 
 /**
  * 按类别分段：类别只出现一次，作为段标题。
@@ -59,7 +59,7 @@ function countText(items: MaterialRow[]): string {
     <div class="bom-head">
       <span class="s">物料 <b>{{ rows.length }}</b> 项</span>
       <span class="s">导线 <b>{{ bom?.wireCount ?? 0 }}</b> 根</span>
-      <span v-if="wireMeters" class="s">合计 <b>{{ wireMeters }}</b> m</span>
+      <span v-if="wireLength" class="s">合计 <b>{{ wireLength }}</b> mm</span>
       <span v-if="stamped" class="s">上次重算 <b>{{ stamped }}</b></span>
       <div class="ops">
         <span class="s muted">改完孔位不会自己变</span>
@@ -122,7 +122,7 @@ function countText(items: MaterialRow[]): string {
               <td class="b-qty num">{{ row.qty }}</td>
               <td class="b-unit muted">{{ row.unit }}</td>
               <td class="b-len num">
-                {{ row.lengthMm ? `${metersText(row.lengthMm)} m` : '' }}
+                {{ row.lengthMm ? `${row.lengthMm} mm` : '' }}
               </td>
               <td class="b-used muted" :title="row.usedIn.join(' ')">
                 {{ row.usedIn.join('、') }}

@@ -24,7 +24,7 @@ import { harnessScore, harnessTodos } from '../../ui/harnessScore'
 
 const props = defineProps<{
   doc: HarnessDoc
-  stats: { connectors: number; pins: number; wires: number; meters: string }
+  stats: { connectors: number; pins: number; wires: number; length: string }
   /** 标签条那份（id / 文案 / 计数 / 角标色）。 */
   tabs: { id: string; label: string; count: number | null; tone: string; hint?: string }[]
   activeTab: string
@@ -160,7 +160,7 @@ function historyText(item: HarnessVersionInfo): string {
               <b>{{ stats.connectors }}</b> 接插件 · <b>{{ stats.pins }}</b> 孔
             </div>
             <div>
-              <b>{{ stats.wires }}</b> 根导线<template v-if="stats.meters"> · <b>{{ stats.meters }}</b> m</template>
+              <b>{{ stats.wires }}</b> 根导线<template v-if="stats.length"> · <b>{{ stats.length }}</b> mm</template>
             </div>
             <div class="note">孔 / 导线 / 走向 / 配对四项均值</div>
           </div>

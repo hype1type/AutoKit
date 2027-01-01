@@ -657,8 +657,8 @@ export function nodeLines(
 /** 分支段上标的长度：**没填就写「未填」**，不能空着让人以为是 0。 */
 export function segmentLabel(segment: PlacedEdge): string {
   if (segment.lengthMm === null || segment.lengthMm === undefined) return '长度未填'
-  const meters = (segment.lengthMm / 1000).toFixed(2)
-  return segment.lengthSrc ? `${meters} m · ${segment.lengthSrc}` : `${meters} m`
+  const millimeters = Math.round(segment.lengthMm)
+  return segment.lengthSrc ? `${millimeters} mm · ${segment.lengthSrc}` : `${millimeters} mm`
 }
 
 // ─────────────────────── 一套名字（图上 / 抽屉同一份） ───────────────────────

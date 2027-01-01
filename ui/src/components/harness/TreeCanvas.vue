@@ -239,7 +239,7 @@ function subOf(id: string): string {
 }
 
 /**
- * 边上那句话：`L3 1.40`（段号 + 米数），没量长度写「未填」。
+ * 边上那句话：`L3 1400`（段号 + 毫米数），没量长度写「未填」。
  *
  * 段号是**派生**的（`segmentNumbers`），不写进数据：改结构时跟着重排，
  * 存死一个号的话人一挪节点就要手工重排。
@@ -247,7 +247,7 @@ function subOf(id: string): string {
 function edgeText(edge: FlowEdge): string {
   const no = numbers.value.get(edge.id) ?? ''
   const mm = edge.lengthMm
-  const len = mm === null ? '未填' : (mm / 1000).toFixed(2)
+  const len = mm === null ? '未填' : String(Math.round(mm))
   return no === '' ? len : `${no} ${len}`
 }
 
@@ -344,7 +344,7 @@ function hitTest(point: Point, ignore: string): string | null {
 }
 
 function onNodeDown(event: PointerEvent, id: string): void {
-  if (!props.editable) return
+  if (!props.editable || event.button !== 0) return
   const point = toContent(event)
   drag.value = { id, x: point.x, y: point.y, moved: false, over: null }
   svg.value?.setPointerCapture(event.pointerId)
@@ -353,7 +353,7 @@ function onNodeDown(event: PointerEvent, id: string): void {
 
 /** 分支段：按下先记着，抬手没长按才选中；触摸按住弹菜单时不抢开属性抽屉。 */
 function onEdgeDown(event: PointerEvent, id: string): void {
-  if (!props.editable) return
+  if (!props.editable || event.button !== 0) return
   edgePress = {
     id,
     x: event.clientX,
@@ -366,6 +366,7 @@ function onEdgeDown(event: PointerEvent, id: string): void {
 
 /** 空白处按下 = 准备平移（只有落在背景上才算，压到节点 / 边上不能拿走）。 */
 function onCanvasDown(event: PointerEvent): void {
+  if (event.button !== 0) return
   const target = event.target as Element | null
   if (target?.classList.contains('backdrop') !== true) return
   panStart = { x: event.clientX, y: event.clientY, tx: tx.value, ty: ty.value, moved: false }

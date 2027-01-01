@@ -49,7 +49,7 @@ export interface SheetInput {
   drawingProps?: DrawingProps
   revisions?: RevisionEntry[]
   meta?: DrawingMeta
-  stats: { connectors: number; pins: number; wires: number; meters: string }
+  stats: { connectors: number; pins: number; wires: number; length: string }
   svg: string
   pinTables: SheetPinTable[]
   bom: BomRow | null
@@ -160,8 +160,7 @@ function bomHtml(bom: BomRow | null): string {
       : `<div class="gaps"><b>算不全的地方（${bom.gaps.length}）：</b><ul>${bom.gaps
           .map((item) => `<li>${esc(item)}</li>`)
           .join('')}</ul></div>`
-  const meters = (bom.wireLengthMm / 1000).toFixed(2)
-  const summary = `导线 ${bom.wireCount} 根 · 合计 ${meters} m · 缺长度 ${bom.wireNoLength} 根 · 缺长度来源 ${bom.wireNoSrc} 根`
+  const summary = `导线 ${bom.wireCount} 根 · 合计 ${bom.wireLengthMm} mm · 缺长度 ${bom.wireNoLength} 根 · 缺长度来源 ${bom.wireNoSrc} 根`
   return `<p class="note">${esc(summary)}</p>
   <div class="tw">
     <table class="grid bom-grid">
@@ -262,7 +261,7 @@ export function buildSheetHtml(input: SheetInput): string {
     `接插件 ${input.stats.connectors} 台`,
     `孔位 ${input.stats.pins} 个`,
     `导线 ${input.stats.wires} 根`,
-    input.stats.meters !== '' ? `导线长度 ${input.stats.meters}` : ''
+    input.stats.length !== '' ? `导线长度 ${input.stats.length} mm` : ''
   ]
     .filter((item) => item !== '')
     .join(' · ')

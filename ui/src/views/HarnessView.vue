@@ -57,7 +57,7 @@ import { writeTextFile } from '../api/system'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { impactMessage, needsImpactConfirm } from '../ui/harnessImpact'
 import { harnessScore, harnessTodos } from '../ui/harnessScore'
-import { metersText } from '../ui/harnessWire'
+import { totalLengthText } from '../ui/harnessWire'
 import { signalUsageOf } from '../ui/signalRules'
 import { isAndroidClient } from '../ui/platform'
 import { useAppStore } from '../stores/app'
@@ -308,12 +308,12 @@ const pinCount = computed(() =>
   }, 0)
 )
 
-/** 页头带的四个指标。米数来自物料清单（现算的），没有就不显示。 */
+/** 页头带的四个指标。长度（毫米）来自物料清单（现算的），没有就不显示。 */
 const headStats = computed(() => ({
   connectors: draft.value?.connectors.length ?? 0,
   pins: pinCount.value,
   wires: wires.stats.value?.total ?? wires.rows.value.length,
-  meters: metersText(bom.value?.wireLengthMm ?? 0)
+  length: totalLengthText(bom.value?.wireLengthMm ?? 0)
 }))
 
 /**

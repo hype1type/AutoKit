@@ -91,7 +91,7 @@ function input(extra: Partial<SheetInput> = {}): SheetInput {
     remark: '注意 <外壳> & 防水',
     drawings: ['01/1'],
     dateText: '2026-12-19',
-    stats: { connectors: 1, pins: 2, wires: 1, meters: '1.25 m' },
+    stats: { connectors: 1, pins: 2, wires: 1, length: '1250' },
     svg: '<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>',
     pinTables: tables(),
     bom: bom(),

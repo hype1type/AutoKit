@@ -23,7 +23,7 @@ import { writeTextFile } from '../../api/system'
 import { uiExtraGet, uiExtraSet } from '../../api/uiExtra'
 import { getHarnessBoardLayout, saveHarnessBoardLayout } from '../../api/schematic'
 import { toastError, toastOk } from '../../ui/feedback'
-import { metersText } from '../../ui/harnessWire'
+import { totalLengthText } from '../../ui/harnessWire'
 import {
   readHarnessViewMode,
   saveHarnessViewMode,
@@ -75,7 +75,7 @@ const stats = computed(() => {
     connectors: d?.connectors.length ?? 0,
     pins: pinTotal,
     wires: w?.stats.total ?? w?.wires.length ?? 0,
-    meters: bom.value && bom.value.wireLengthMm > 0 ? `${metersText(bom.value.wireLengthMm)} m` : ''
+    length: totalLengthText(bom.value?.wireLengthMm ?? 0)
   }
 })
 

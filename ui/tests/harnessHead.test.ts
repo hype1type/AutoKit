@@ -27,9 +27,12 @@ function doc(patch: Partial<HarnessDoc> = {}): HarnessDoc {
   } as HarnessDoc
 }
 
-function mountHead(target = doc()) {
+function mountHead(
+  target = doc(),
+  stats?: { connectors: number; pins: number; wires: number; length: string }
+) {
   const wrapper = mount(HarnessHead, {
-    props: { doc: target, dirty: false },
+    props: { doc: target, dirty: false, ...(stats ? { stats } : {}) },
     attachTo: document.body,
     global: { plugins: [ElementPlus] }
   })
@@ -66,6 +69,13 @@ describe('线束头', () => {
     expect(wrapper.find('.name').text()).toBe('前舱线束')
     expect(wrapper.find('.chip').text()).toBe('HX-0101-00/2')
     expect(wrapper.find('input').exists()).toBe(false)
+  })
+
+  it('指标里的长度按毫米显示，不换算成米', () => {
+    const { wrapper } = mountHead(doc(), { connectors: 3, pins: 8, wires: 10, length: '12450' })
+
+    expect(wrapper.find('.hb-stats').text()).toContain('12450 mm')
+    expect(wrapper.find('.hb-stats').text()).not.toContain('12.45')
   })
 
   it('没名字时写「未命名线束」，不留空白', () => {

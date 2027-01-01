@@ -73,7 +73,7 @@ function mountInsp(
   return mount(HarnessInspector, {
     props: {
       doc: doc(),
-      stats: { connectors: 3, pins: 8, wires: 10, meters: '12.45' },
+      stats: { connectors: 3, pins: 8, wires: 10, length: '12450' },
       tabs: TABS,
       activeTab: 'wires',
       wires: wireStats(),
@@ -151,7 +151,7 @@ describe('线束检查器（三栏右栏）', () => {
     const wrapper = mountInsp()
     expect(wrapper.find('.pct').text()).toContain('75')
     expect(wrapper.find('.brief').text()).toContain('3 接插件 · 8 孔')
-    expect(wrapper.find('.brief').text()).toContain('10 根导线 · 12.45 m')
+    expect(wrapper.find('.brief').text()).toContain('10 根导线 · 12450 mm')
     expect(wrapper.find('.parts').text()).toContain('孔 5/8')
   })
 
@@ -219,7 +219,7 @@ describe('线束检查器（三栏右栏）', () => {
     const wrapper = mount(HarnessInspector, {
       props: {
         doc: doc(),
-        stats: { connectors: 3, pins: 8, wires: 10, meters: '' },
+        stats: { connectors: 3, pins: 8, wires: 10, length: '' },
         tabs: TABS,
         activeTab: 'tree',
         wires: wireStats(),
