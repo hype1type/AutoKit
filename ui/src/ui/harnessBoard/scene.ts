@@ -650,9 +650,10 @@ function routeEdge(
     const goal = { x: b.x + b.dx * stub, y: b.y + b.dy * stub }
     const routed = routeAvoidingBoxes(start, goal, obstacles, {
       clearance: 10,
-      bendPenalty: 18,
+      bendPenalty: 80,
       startAxis: a.axis,
-      escape
+      escape,
+      maxBends: 4
     })
     const full = simplify([
       { x: a.x, y: a.y },

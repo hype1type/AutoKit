@@ -265,8 +265,10 @@ export interface FlowLayout {
 export interface FlowLayoutOptions {
   /** 平板触屏字号整体放大倍率，默认 1。 */
   scale?: number
-  /** 节点下方两行字需要的宽度（已含左右留白）。 */
+  /** 节点文字块需要的宽度（已含左右留白）。 */
   nodeWidth?: (id: string) => number
+  /** 节点文字块的高度：上下都要留出这么高，节点文字才不会被竖向走线穿过。 */
+  nodeLabelHeight?: number
   /** 分支段标签文字需要的宽度。 */
   edgeWidth?: (segment: TreeSegmentRow) => number
 }
@@ -278,6 +280,7 @@ export interface FlowLayoutOptions {
  * 向上的那几支要往上长（y 变小），只记一个总高就没法算「上一支到哪儿结束」。
  */
 interface FlowBlock {
+  left: number
   right: number
   up: number
   down: number
@@ -308,14 +311,16 @@ export function layoutFlow(
   options: FlowLayoutOptions = {}
 ): FlowLayout {
   const scale = Math.max(1, options.scale ?? 1)
-  const selfUp = SELF_UP * scale
-  const selfDown = SELF_DOWN * scale
+  const labelHeight = Math.max(0, options.nodeLabelHeight ?? 0)
+  const selfUp = Math.max(SELF_UP * scale, labelHeight > 0 ? 16 * scale + labelHeight : 0)
+  const selfDown = Math.max(SELF_DOWN * scale, labelHeight > 0 ? 16 * scale + labelHeight : 0)
   const legGap = FLOW_LEG_GAP * scale
   const legMin = FLOW_LEG_W * scale
   const flowDy = FLOW_DY * scale
   const minGapBase = FLOW_MIN_GAP * scale
   const widthOf = (id: string): number => Math.max(0, options.nodeWidth?.(id) ?? 0)
   const hasNodeWidth = options.nodeWidth !== undefined
+  const textLayout = hasNodeWidth || labelHeight > 0
   const flowNodes = nodes.filter((node) => node.kind !== '并接点' && node.kind !== 'splice')
   const known = new Set(flowNodes.map((node) => node.id).filter((id) => id !== ''))
   const byId = new Map(flowNodes.map((node) => [node.id, node]))
@@ -383,16 +388,18 @@ export function layoutFlow(
     const done = blocks.get(id)
     if (done !== undefined) return done
     // 环：返回只有自己的范围，让上一层照常摆，不在环上转死
-    if (measuring.has(id)) return { right: widthOf(id) / 2 + 8, up: selfUp, down: selfDown }
+    if (measuring.has(id)) return { left: widthOf(id) / 2 + 8, right: widthOf(id) / 2 + 8, up: selfUp, down: selfDown }
     measuring.add(id)
 
     const list = kids.get(id) ?? []
     const trunk = pickTrunk(list)
 
     let right = hasNodeWidth ? widthOf(id) / 2 + 8 : 0
+    let left = hasNodeWidth ? widthOf(id) / 2 + 8 : 0
     let up = selfUp
     let down = selfDown
     let sideRight = 0
+    let sideLeft = 0
     let sides = 0
     /*
      * 上 / 下两侧各自的横向游标（相对父节点：右为正、左为负）与档位序号。
@@ -441,8 +448,9 @@ export function layoutFlow(
        * （同一个 `railY`），这里也取同一档深度 —— 各自按自己段长算出 `lift`，
        * 所以「这根支吊得比那根深」照样看得出来。
        */
-      const depth = flowDy + lift + sub.up
-      const span = depth + sub.down
+      // 侧枝最近的一边离主轴保持 flowDy + lift；向上取子树下沿、向下取子树上沿来定节点中心。
+      const depth = flowDy + lift + (upwards ? sub.down : sub.up)
+      const span = depth + (upwards ? sub.up : sub.down)
       if (upwards) {
         // 负偏移：这一支的顶边离主轴还有 FLOW_DY
         offsets.set(segment.id, -depth)
@@ -486,11 +494,21 @@ export function layoutFlow(
       const base = dirOf(segment) === 'right' ? stepOf(segment) : 0
       if (base > 0) shift += base
       legDxOf.set(segment.id, shift)
-      // 簇的右边界：正中那支按自己的子树算，右边那几支整格都要算进来，不然主轴会压在它身上
-      sideRight = Math.max(sideRight, shift > 0 ? shift + slot : Math.max(shift + sub.right, sub.right))
+      // 簇的左右边界：同侧多支往左/右铺时，整棵子树都要算进来
+      if (shift > 0) {
+        sideRight = Math.max(sideRight, shift + Math.max(slot, sub.right))
+        sideLeft = Math.max(sideLeft, Math.max(0, sub.left - shift))
+      } else if (shift < 0) {
+        sideLeft = Math.max(sideLeft, -shift + Math.max(slot, sub.left))
+        sideRight = Math.max(sideRight, Math.max(0, shift + sub.right))
+      } else {
+        sideRight = Math.max(sideRight, Math.max(slot / 2, sub.right))
+        sideLeft = Math.max(sideLeft, Math.max(slot / 2, sub.left))
+      }
     }
 
     right = Math.max(right, sideRight)
+    left = Math.max(left, sideLeft)
 
     if (trunk !== undefined) {
       const sub = measure(trunk.to)
@@ -498,6 +516,7 @@ export function layoutFlow(
       // 判据是「簇真的占了横向」（`sideRight`），不看有几支是自动方向：
       // 全部显式标了上/下时 `sides` 还是 0，以前就这么被吃掉，簇会钻到主轴节点底下
       const labelAdvance = hasNodeWidth ? (widthOf(id) + widthOf(trunk.to)) / 2 + 14 : 0
+      // 主轴只往右走：避让右侧侧枝簇即可，左侧侧枝不影响主轴推进距离。
       const advance = Math.max(
         stepOf(trunk),
         sideRight > 0 ? sideRight + legGap : 0,
@@ -505,13 +524,14 @@ export function layoutFlow(
       )
       advanceOf.set(id, advance)
       right = Math.max(right, advance + sub.right)
+      left = Math.max(left, Math.max(0, sub.left - advance))
       // 主轴是一条水平线：上下都按并集取，别让侧枝伸出主轴子树的范围
       up = Math.max(up, sub.up)
       down = Math.max(down, sub.down)
     }
 
     measuring.delete(id)
-    const block = { right, up, down }
+    const block = { left, right, up, down }
     blocks.set(id, block)
     return block
   }
@@ -533,6 +553,7 @@ export function layoutFlow(
     pos.set(id, { x, y })
     // 边界按子树范围算：只按标记中心会把最后一段的标签裁掉
     maxX = Math.max(maxX, x + block.right)
+    minX = Math.min(minX, x - block.left)
     minY = Math.min(minY, y - block.up)
     maxY = Math.max(maxY, y + block.down)
     if (hasNodeWidth) {
@@ -571,7 +592,11 @@ export function layoutFlow(
   // 向上的侧枝把 y 拉到负数了：整幅往下匀一次，左上角仍是 `FLOW_PAD_T`。
   // 节点文字更宽时，左边超出去的部分同理整体右移，保证靠边的名字不被裁掉。
   const shiftY = FLOW_PAD_T - minY
-  const shiftX = hasNodeWidth ? Math.max(0, FLOW_PAD_L - minX) : 0
+  // 节点文字可能落在节点左侧（占整段文字宽度，超过半宽占位），左右各多留 70px。
+  const sidePad = hasNodeWidth ? 70 : 0
+  const shiftX = textLayout ? Math.max(0, FLOW_PAD_L + sidePad - minX) : 0
+  const padRight = FLOW_PAD_R + sidePad
+  const padBottom = FLOW_PAD_B + (labelHeight > 0 ? Math.ceil(labelHeight / 2) : 0)
   const placed: PlacedNode[] = flowNodes
     .filter((node) => pos.has(node.id))
     .map((node) => {
@@ -595,8 +620,8 @@ export function layoutFlow(
   return {
     nodes: placed,
     edges,
-    width: maxX + shiftX + FLOW_PAD_R,
-    height: maxY - minY + FLOW_PAD_T + FLOW_PAD_B,
+    width: maxX + shiftX + padRight,
+    height: maxY - minY + FLOW_PAD_T + padBottom,
     trunkOrder
   }
 }

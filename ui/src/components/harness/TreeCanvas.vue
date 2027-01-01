@@ -37,8 +37,10 @@ import {
 import {
   estimateTextWidth,
   layoutRouteLabels,
-  routeEdgeBendY,
+  polylinePath,
+  routeEdgePolyline,
   routeFontMetrics,
+  routeNodeLabelHeight,
   routeNodeLabelWidth,
   type RouteEdgePlacement
 } from '../../ui/routeLabels'
@@ -132,6 +134,7 @@ const routeSplices = computed(() => {
 const layoutOptions = computed<FlowLayoutOptions>(() => ({
   scale: touchMode.value ? 1.2 : 1,
   nodeWidth: (id) => routeNodeLabelWidth(titleOf(id), subOf(id), metrics.value),
+  nodeLabelHeight: routeNodeLabelHeight(metrics.value),
   edgeWidth: (segment) => estimateTextWidth(edgeTextFor(segment), metrics.value.edgeFont, true)
 }))
 
@@ -305,54 +308,15 @@ function edgeTextFor(segment: { id: string; lengthMm?: number | null }): string 
   return no === '' ? len : `${no} ${len}`
 }
 
-function isVertical(edge: FlowEdge): boolean {
-  const from = points.value.get(edge.from)
-  const to = points.value.get(edge.to)
-  if (!from || !to) return false
-  return Math.abs(to.x - from.x) < 2
-}
-
 /**
- * 侧枝为了避开同侧另一支而横向让开时，横段落在哪条 y 上（`null` = 不是这种斜折）。
- *
- * 同一分支点分出两条、又都吊在同一边时，第 2 条在 `x` 上让开一格 —— 这时若照老规矩
- * 画成一条斜线，读起来像「这两个点斜着走」，还会从主干那一横上穿过去。改成
- * 竖 → 横 → 竖：分叉的位置在父节点下方一点点，和图纸的「从这一点分出去」一致。
+ * 分支段路径统一走 `routeEdgePolyline`：画出来的线、标签避让、测试用的是同一份折点。
+ * 所有段严格正交，最多两个拐弯，不再有斜线兜底。
  */
-function legBendY(edge: FlowEdge): number | null {
-  const from = points.value.get(edge.from)
-  const to = points.value.get(edge.to)
-  if (!from || !to) return null
-  return routeEdgeBendY(from, to, edge.dir)
-}
-
 function edgePath(edge: FlowEdge): string {
   const from = points.value.get(edge.from)
   const to = points.value.get(edge.to)
   if (!from || !to) return ''
-  /*
-   * `右` 向支：先横再竖（像一段真的横着走出去再下落的束），不要拉成斜线 ——
-   * 斜线在结构图里会被读成「这两点之间是斜着走的」，而线束不会斜着长。
-   */
-  if (edge.dir === '右' && Math.abs(to.x - from.x) > 2 && Math.abs(to.y - from.y) > 2) {
-    const vx = to.x
-    const step = to.y > from.y ? 1 : -1
-    return `M ${from.x + 7} ${from.y} L ${vx} ${from.y} L ${vx} ${to.y - 8 * step}`
-  }
-  // 同侧多支错开：竖 → 横 → 竖
-  const bend = legBendY(edge)
-  if (bend !== null) {
-    const step = to.y > from.y ? 1 : -1
-    return `M ${from.x} ${from.y + 8 * step} L ${from.x} ${bend} L ${to.x} ${bend} L ${to.x} ${to.y - 8 * step}`
-  }
-  // 端点各自朝「远离自己」的方向让 8px：向上的吊线和向下的吊线不一样，
-  // 一律写死 `+8` 会让线头从标记里穿出去
-  if (isVertical(edge)) {
-    const dir = to.y > from.y ? 1 : -1
-    return `M ${from.x} ${from.y + 8 * dir} L ${to.x} ${to.y - 8 * dir}`
-  }
-  const dir = to.x > from.x ? 1 : -1
-  return `M ${from.x + 7 * dir} ${from.y} L ${to.x - 7 * dir} ${to.y}`
+  return polylinePath(routeEdgePolyline(from, to, edge.dir))
 }
 
 /** 段标签位置来自避让结果；拿不到时退回边中点。 */
@@ -957,8 +921,18 @@ watch(
             />
             <circle v-else class="mark junc" cx="0" cy="0" r="5.2" />
 
-            <text class="nlab t" x="0" :y="metrics.titleY">{{ titleOf(node.id) }}</text>
-            <text class="nlab s" x="0" :y="metrics.subY">{{ subOf(node.id) }}</text>
+            <text
+              class="nlab t"
+              :x="(labelLayout.nodeLabels.get(node.id)?.titleX ?? node.x) - node.x"
+              :y="(labelLayout.nodeLabels.get(node.id)?.titleY ?? node.y + metrics.titleY) - node.y"
+              :text-anchor="labelLayout.nodeLabels.get(node.id)?.anchor ?? 'middle'"
+            >{{ titleOf(node.id) }}</text>
+            <text
+              class="nlab s"
+              :x="(labelLayout.nodeLabels.get(node.id)?.subX ?? node.x) - node.x"
+              :y="(labelLayout.nodeLabels.get(node.id)?.subY ?? node.y + metrics.subY) - node.y"
+              :text-anchor="labelLayout.nodeLabels.get(node.id)?.anchor ?? 'middle'"
+            >{{ subOf(node.id) }}</text>
           </g>
 
           <!-- 分支段标签：统一放在所有线、节点之后，位置由避让结果决定 -->
@@ -1449,7 +1423,6 @@ watch(
 }
 
 .nlab {
-  text-anchor: middle;
   paint-order: stroke;
   stroke: var(--sheet-bg);
   stroke-width: 2.6px;

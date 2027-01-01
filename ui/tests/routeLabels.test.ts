@@ -7,7 +7,11 @@ import {
   layoutRouteLabels,
   nodeFootprint,
   overlaps,
+  polylineBendCount,
+  polylineIntersectsRect,
+  routeEdgePolyline,
   routeFontMetrics,
+  routeNodeLabelHeight,
   routeNodeLabelWidth
 } from '../src/ui/routeLabels'
 
@@ -56,6 +60,7 @@ function compute(touch: boolean, splices: { id: string; name: string; anchor: st
   const layout = layoutFlow(nodes, segments, {
     scale: touch ? 1.2 : 1,
     nodeWidth: (id) => routeNodeLabelWidth(text.get(id)?.title ?? '', text.get(id)?.sub ?? '', metrics),
+    nodeLabelHeight: routeNodeLabelHeight(metrics),
     edgeWidth: (seg) => estimateTextWidth(`L1 ${Math.round(seg.lengthMm ?? 0)}`, metrics.edgeFont, true)
   })
   const labels = layoutRouteLabels({
@@ -71,6 +76,16 @@ function compute(touch: boolean, splices: { id: string; name: string; anchor: st
   return { layout, labels }
 }
 
+function linesOf(layout: ReturnType<typeof layoutFlow>, segments: TreeSegmentRow[]) {
+  const points = new Map(layout.nodes.map((n) => [n.id, { x: n.x, y: n.y }]))
+  return layout.edges.map((edge) => {
+    const from = points.get(edge.from)!
+    const to = points.get(edge.to)!
+    const dir = segments.find((s) => s.id === edge.id)?.dir ?? ''
+    return routeEdgePolyline(from, to, dir)
+  })
+}
+
 describe('routeLabels（走向图文字度量与避让）', () => {
   it('文字宽度按字号和全角/半角区分', () => {
     expect(estimateTextWidth('HX-0101', 10)).toBeGreaterThan(estimateTextWidth('HX', 10))
@@ -82,7 +97,8 @@ describe('routeLabels（走向图文字度量与避让）', () => {
     const { nodes, segments, text } = denseFixture()
     const metrics = routeFontMetrics(false)
     const layout = layoutFlow(nodes, segments, {
-      nodeWidth: (id) => routeNodeLabelWidth(text.get(id)?.title ?? '', text.get(id)?.sub ?? '', metrics)
+      nodeWidth: (id) => routeNodeLabelWidth(text.get(id)?.title ?? '', text.get(id)?.sub ?? '', metrics),
+      nodeLabelHeight: routeNodeLabelHeight(metrics)
     })
     const c01 = layout.nodes.find((item) => item.id === 'c01')!
     const c04 = layout.nodes.find((item) => item.id === 'c04')!
@@ -100,15 +116,35 @@ describe('routeLabels（走向图文字度量与避让）', () => {
     }
   })
 
-  it('桌面与触屏：段标签都不压节点、不压其他段标签', () => {
+  it('桌面与触屏：段标签都不压节点、不压其他段标签，也不与任何走线相交', () => {
     for (const touch of [false, true]) {
+      const { segments } = denseFixture()
       const { layout, labels } = compute(touch)
-      const nodes = [...labels.nodeBoxes.values()]
+      const lines = linesOf(layout, segments)
+      const nodeBoxes = [...labels.nodeBoxes.values()]
+      const nodeTextBoxes = [...labels.nodeLabels.values()].map((item) => item.box)
+      // 节点文字之间不能互相压住，文字框（不含标记圆）也不能被线段穿过
+      for (let i = 0; i < nodeTextBoxes.length; i += 1) {
+        const box = nodeTextBoxes[i]
+        expect(box.x >= 0 && box.y >= 0 && box.x + box.w <= layout.width && box.y + box.h <= layout.height, `node text ${i} 出画布`).toBe(true)
+        for (let l = 0; l < lines.length; l += 1) {
+          expect(polylineIntersectsRect(lines[l], nodeTextBoxes[i]), `node text ${i} vs line ${l}`).toBe(false)
+        }
+        for (let j = i + 1; j < nodeTextBoxes.length; j += 1) {
+          expect(overlaps(nodeTextBoxes[i], nodeTextBoxes[j]), `node text ${i}/${j}`).toBe(false)
+        }
+      }
       const placed = [...labels.edges.values()]
       expect(placed).toHaveLength(layout.edges.length)
       for (let i = 0; i < placed.length; i += 1) {
-        for (const box of nodes) {
+        for (const box of nodeBoxes) {
           expect(overlaps(placed[i].box, box), `edge ${placed[i].id} vs node`).toBe(false)
+        }
+        for (let l = 0; l < lines.length; l += 1) {
+          expect(
+            polylineIntersectsRect(lines[l], placed[i].box),
+            `edge ${placed[i].id} vs line ${l}`
+          ).toBe(false)
         }
         for (let j = i + 1; j < placed.length; j += 1) {
           expect(overlaps(placed[i].box, placed[j].box), `${placed[i].id}/${placed[j].id}`).toBe(false)
@@ -117,14 +153,16 @@ describe('routeLabels（走向图文字度量与避让）', () => {
     }
   })
 
-  it('并接点按锚点只读叠加：多个并接点错开，且不压节点和段标签', () => {
+  it('并接点按锚点只读叠加：多个并接点错开，且不压节点、段标签和走线', () => {
     const splices = [
       { id: 'n-101', name: '466', anchor: 'c' },
       { id: 'n-102', name: '467', anchor: 'c' },
       { id: 'n-103', name: '468', anchor: 'c' },
       { id: 'n-104', name: '定位不到', anchor: 'missing' }
     ]
+    const { segments } = denseFixture()
     const { layout, labels } = compute(false, splices)
+    const lines = linesOf(layout, segments)
     expect(labels.splices).toHaveLength(3)
     const anchor = layout.nodes.find((item) => item.id === 'c')!
     const occupied = [
@@ -139,9 +177,45 @@ describe('routeLabels（走向图文字度量与避让）', () => {
       for (const box of occupied) {
         expect(overlaps(item.box, box), `splice ${item.id}`).toBe(false)
       }
+      for (let l = 0; l < lines.length; l += 1) {
+        expect(polylineIntersectsRect(lines[l], item.box), `splice ${item.id} vs line ${l}`).toBe(false)
+      }
       for (let j = i + 1; j < labels.splices.length; j += 1) {
         expect(overlaps(item.box, labels.splices[j].box), `${item.id}/${labels.splices[j].id}`).toBe(false)
       }
+    }
+  })
+
+  it('走向折线严格正交：错位分支先竖颈后横折，最多两个拐弯，没有斜线段、不走回头路', () => {
+    const from = { x: 100, y: 100 }
+    const cases: { to: { x: number; y: number }; dir: string }[] = [
+      { to: { x: 240, y: 190 }, dir: '' },
+      { to: { x: 260, y: 160 }, dir: '右' },
+      { to: { x: 240, y: 106 }, dir: '' },
+      { to: { x: 240, y: 115 }, dir: '' },
+      { to: { x: 240, y: 85 }, dir: '' },
+      { to: { x: 103, y: 160 }, dir: '右' },
+      { to: { x: 100, y: 240 }, dir: '' }
+    ]
+    for (const item of cases) {
+      const points = routeEdgePolyline(from, item.to, item.dir)
+      expect(points.length).toBeGreaterThanOrEqual(2)
+      let previous: { x: number; y: number } | null = null
+      for (let i = 0; i + 1 < points.length; i += 1) {
+        const a = points[i]
+        const b = points[i + 1]
+        expect(Math.abs(a.x - b.x) < 0.5 || Math.abs(a.y - b.y) < 0.5).toBe(true)
+        if (previous !== null) {
+          const vx = a.x - previous.x
+          const vy = a.y - previous.y
+          const wx = b.x - a.x
+          const wy = b.y - a.y
+          // 同一轴上的连续两段不能反向折回（掉头）
+          expect(vx * wx + vy * wy, `backtrack at ${i}`).toBeGreaterThanOrEqual(-0.001)
+        }
+        previous = a
+      }
+      expect(polylineBendCount(points)).toBeLessThanOrEqual(2)
     }
   })
 })

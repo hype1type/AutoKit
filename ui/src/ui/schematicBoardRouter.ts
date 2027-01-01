@@ -234,9 +234,10 @@ function routeAroundObstacles(a: Anchor, b: Anchor, boxes: Box[]): BoardPoint[] 
     const goal = anchorStub(b, lead)
     const path = routeAvoidingBoxes(start, goal, boxes, {
       clearance: 10,
-      bendPenalty: 20,
+      bendPenalty: 60,
       startAxis: a.axis,
-      escape: { axis: a.axis, dir: a.dir }
+      escape: { axis: a.axis, dir: a.dir },
+      maxBends: 4
     })
     if (!path) continue
     const full = [a.point, ...path, b.point]

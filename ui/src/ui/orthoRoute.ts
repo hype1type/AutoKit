@@ -23,6 +23,11 @@ export interface OrthoRouteOptions {
   bendPenalty?: number
   /** 起点离开锚点后的初始方向，避免第一步就按拐弯计费。 */
   startAxis?: 'h' | 'v'
+  /**
+   * 最多允许几个拐弯（不传 = 不限制，兼容旧调用）。线束图默认给 4：
+   * 标准走线直连 / 1~2 拐，局部绕障碍最多再加 2 拐，不允许蛇形迷宫。
+   */
+  maxBends?: number
 }
 
 export interface OrthoEscape {
@@ -196,9 +201,14 @@ export function routeOrthogonal(
   blocked[startVertex] = 0
   blocked[goalVertex] = 0
 
-  // 每个网格点 3 个状态：0=上一步横向，1=上一步纵向，2=起点尚未移动。
-  const STATES = 3
-  const total = nx * ny * STATES
+  // 状态：上一步方向（0=横向，1=纵向，2=起点尚未移动）× 已用拐弯数（仅设置 maxBends 时展开）。
+  const bounded = options.maxBends !== undefined
+  const maxBends = bounded ? Math.max(0, Math.floor(options.maxBends ?? 0)) : 0
+  const buckets = maxBends + 1
+  const perVertex = 3 * buckets
+  const total = nx * ny * perVertex
+  const stateOf = (vertex: number, dir: number, bends: number): number =>
+    vertex * perVertex + dir * buckets + bends
   const gScore = new Float64Array(total)
   gScore.fill(Infinity)
   const cameFrom = new Int32Array(total)
@@ -206,7 +216,7 @@ export function routeOrthogonal(
   const closed = new Uint8Array(total)
 
   const initialDir = options.startAxis === 'v' ? 1 : options.startAxis === 'h' ? 0 : 2
-  const startState = startVertex * STATES + initialDir
+  const startState = stateOf(startVertex, initialDir, 0)
   gScore[startState] = 0
   const heuristic = (vertex: number): number => {
     const xi = vertex % nx
@@ -222,12 +232,14 @@ export function routeOrthogonal(
     const state = item.state
     if (closed[state]) continue
     closed[state] = 1
-    const vertex = Math.floor(state / STATES)
+    const vertex = Math.floor(state / perVertex)
+    const rem = state % perVertex
+    const dir = Math.floor(rem / buckets)
+    const bends = rem % buckets
     if (vertex === goalVertex) {
       bestGoalState = state
       break
     }
-    const dir = state % STATES
     const xi = vertex % nx
     const yi = Math.floor(vertex / nx)
     const moves: [number, number, number][] = []
@@ -245,8 +257,11 @@ export function routeOrthogonal(
       const y2 = ys[nyi]
       if (segmentBlocked(x1, y1, x2, y2, boxes)) continue
       const step = Math.abs(x2 - x1) + Math.abs(y2 - y1)
-      const bend = dir !== 2 && dir !== moveDir ? bendPenalty : 0
-      const nextState = nVertex * STATES + moveDir
+      const turned = dir !== 2 && dir !== moveDir
+      const bend = turned ? bendPenalty : 0
+      const nextBends = bounded ? bends + (turned ? 1 : 0) : 0
+      if (bounded && nextBends > maxBends) continue
+      const nextState = stateOf(nVertex, moveDir, nextBends)
       const nextG = gScore[state] + step + bend
       if (nextG + 1e-6 < gScore[nextState]) {
         gScore[nextState] = nextG
@@ -261,7 +276,7 @@ export function routeOrthogonal(
   const path: OrthoPoint[] = []
   let cur = bestGoalState
   while (cur >= 0) {
-    const vertex = Math.floor(cur / STATES)
+    const vertex = Math.floor(cur / perVertex)
     const xi = vertex % nx
     const yi = Math.floor(vertex / nx)
     path.push({ x: xs[xi], y: ys[yi] })
@@ -416,7 +431,8 @@ export function routeAvoidingBoxes(
       const path = routeOrthogonal(start, goal, boxes, {
         clearance,
         bendPenalty,
-        startAxis
+        startAxis,
+        maxBends: options.maxBends
       })
       if (path === null || pathTouchesBoxes(path, boxes)) continue
       if (firstStepBacktracks(path, options.escape)) {

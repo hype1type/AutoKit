@@ -745,7 +745,7 @@ function routePolyline(
 
 const ROUTE_STUB = 14
 const ROUTE_CLEARANCE = 10
-const ROUTE_BEND_PENALTY = 34
+const ROUTE_BEND_PENALTY = 80
 
 function escapeOfSide(side?: SchematicExitSide | BundlePortSide): OrthoEscape | undefined {
   if (side === 'left') return { axis: 'h', dir: -1 }
@@ -775,7 +775,8 @@ function routeFromStub(
     clearance: ROUTE_CLEARANCE,
     bendPenalty: ROUTE_BEND_PENALTY,
     startAxis: preferred,
-    escape
+    escape,
+    maxBends: 4
   })
 }
 
@@ -811,9 +812,10 @@ function routeAvoiding(
     clearance: ROUTE_CLEARANCE,
     bendPenalty: ROUTE_BEND_PENALTY,
     startAxis: escape?.axis,
-    escape
+    escape,
+    maxBends: 4
   })
-  const middle = routed ?? routeAvoidingBoxes(a, b, obstacles, { clearance: ROUTE_CLEARANCE, escape })
+  const middle = routed ?? routeAvoidingBoxes(a, b, obstacles, { clearance: ROUTE_CLEARANCE, escape, maxBends: 4 })
   const points = simplifyPoints([{ x: a.x, y: a.y }, ...(middle ?? routePolyline(sa, sb, 'elbow')), { x: b.x, y: b.y }])
   // 极端重叠布局下宁可保留最短兜底，也不额外制造新的穿卡路径；正常布局均由上面的避障保证。
   return points
