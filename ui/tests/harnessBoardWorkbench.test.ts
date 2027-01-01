@@ -912,6 +912,106 @@ describe('线束图画板工作台', () => {
     wrapper.unmount()
   })
 
+  it('节点属性侧栏的「操作」按钮可打开节点菜单，菜单可进入节点属性编辑', async () => {
+    fakeResizeObserver()
+    const wrapper = mount(HarnessBoardWorkbench, {
+      props: { harnessId: 'h-1' },
+      global: { stubs }
+    })
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+
+    const layerVm = wrapper.findComponent({ name: 'HarnessSchematicLayer' }).vm
+    layerVm.$emit('pick-node', 'house:c-1')
+    await nextTick()
+
+    const moreBtn = wrapper.find('.hb-node-more-btn')
+    expect(moreBtn.exists()).toBe(true)
+    expect(moreBtn.text()).toBe('操作')
+    await moreBtn.trigger('click')
+    await nextTick()
+    const menu = wrapper.findComponent({ name: 'ContextMenu' })
+    expect(menu.props('open')).toBe(true)
+    const items = menu.props('items') as { kind?: string; label?: string }[]
+    expect(items.some((item) => item.kind === 'edit-node-props')).toBe(true)
+
+    menu.vm.$emit('pick', 'edit-node-props')
+    await nextTick()
+    expect(wrapper.find('.hb-node-edit-btn').text()).toBe('完成')
+    expect(
+      (wrapper.find('.hb-field input[placeholder="如 分支点 A / 顶灯 1"]').element as HTMLInputElement).disabled
+    ).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('长按打开节点菜单时会收掉未完成的节点拖动，松手不写版面', async () => {
+    fakeResizeObserver()
+    vi.mocked(saveHarnessBoardLayout).mockClear()
+    const wrapper = mount(HarnessBoardWorkbench, {
+      props: { harnessId: 'h-1' },
+      global: { stubs }
+    })
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+
+    const layerVm = wrapper.findComponent({ name: 'HarnessSchematicLayer' }).vm
+    layerVm.$emit('node-pointerdown', {
+      key: 'house:c-1',
+      event: {
+        button: 0,
+        shiftKey: false,
+        altKey: false,
+        clientX: 200,
+        clientY: 200,
+        preventDefault(): void {}
+      }
+    })
+    await nextTick()
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 237, clientY: 223, altKey: true }))
+    await nextTick()
+    layerVm.$emit('context-node', {
+      key: 'house:c-1',
+      event: {
+        clientX: 237,
+        clientY: 223,
+        preventDefault(): void {},
+        stopPropagation(): void {}
+      }
+    })
+    await nextTick()
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 237, clientY: 223 }))
+    await flushPromises()
+    expect(saveHarnessBoardLayout).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('安卓「更多」补齐孔位标注、结构编辑、连线与保存入口，全屏时也能操作', async () => {
+    fakeResizeObserver()
+    platformState.android = true
+    const topbarHost = document.createElement('div')
+    topbarHost.id = 'drawing-topbar-actions'
+    document.body.appendChild(topbarHost)
+    const wrapper = mount(HarnessBoardWorkbench, {
+      props: { harnessId: 'h-1' },
+      global: { stubs }
+    })
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+
+    await wrapper.findAll('button').find((b) => b.text() === '更多')!.trigger('click')
+    await nextTick()
+    const labels = wrapper.findAll('.board-more button.menu-item').map((b) => b.text())
+    expect(labels.some((text) => text.includes('孔位标注'))).toBe(true)
+    expect(labels.some((text) => text.includes('结构编辑'))).toBe(true)
+    expect(labels.some((text) => text.includes('连线模式'))).toBe(true)
+    expect(labels.some((text) => text.includes('保存结构'))).toBe(true)
+    wrapper.unmount()
+    topbarHost.remove()
+  })
+
   it('安卓框选：点框选后画板显示取消按钮，点取消退出并隐藏', async () => {
     fakeResizeObserver()
     platformState.android = true

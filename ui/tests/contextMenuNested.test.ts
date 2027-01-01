@@ -75,4 +75,27 @@ describe('ContextMenu 多级子菜单', () => {
     expect(mounted.emitted('pick')).toEqual([['reparent::n-1']])
     expect(mounted.emitted('close')).toBeTruthy()
   })
+
+  it('靠下条目的子菜单向上展开，避免超出窗口底边', async () => {
+    const ITEMS_LONG: ContextMenuRow[] = [
+      { kind: 'a', label: '适应窗口' },
+      { kind: 'b', label: '居中显示' },
+      { kind: 'c', label: '恢复位置' },
+      {
+        kind: 'reparent-menu',
+        label: '改上级…',
+        children: [{ kind: 'reparent::n-1', label: '顶灯 1' }]
+      }
+    ]
+    mounted = mount(ContextMenu, {
+      props: { open: true, x: 20, y: 20, items: ITEMS_LONG },
+      global: { plugins: [ElementPlus] },
+      attachTo: document.body
+    })
+    await nextTick()
+    itemByText(document, '改上级…').click()
+    await nextTick()
+    const sub = document.querySelector('.ctx.sub')
+    expect(sub?.classList.contains('up')).toBe(true)
+  })
 })

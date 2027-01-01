@@ -125,6 +125,15 @@ export function submenuDepth(rows: readonly ContextMenuRow[]): number {
 }
 
 /**
+ * 子菜单纵向展开方向：靠下的菜单项把子菜单底边对齐父项底部（向上展开），
+ * 否则子菜单会顺着最后一条目继续往下排、超出窗口底边。
+ */
+export function submenuOpensUp(index: number, rowCount: number): boolean {
+  if (rowCount <= 0) return false
+  return index >= Math.ceil(rowCount * 0.55)
+}
+
+/**
  * 有多级子菜单时，把根菜单横向挪开一点，保证至少一侧能放下整串子菜单。
  * 只挪到刚好不越界的位置，并优先贴近原本的摆位；实在放不下时原样返回。
  */

@@ -131,6 +131,33 @@ const moreGroups = computed<MoreGroup[]>(() => {
       title: '单线显示',
       items: [
         {
+          key: 'wire-mode-faint',
+          label: '单线：极浅淡显',
+          icon: 'eye',
+          active: wireMode.value === 'faint',
+          run: () => {
+            wireMode.value = 'faint'
+          }
+        },
+        {
+          key: 'wire-mode-hide',
+          label: '单线：隐藏其余',
+          icon: 'eye',
+          active: wireMode.value === 'hide',
+          run: () => {
+            wireMode.value = 'hide'
+          }
+        },
+        {
+          key: 'wire-mode-solo',
+          label: '单线：只留端点',
+          icon: 'eye',
+          active: wireMode.value === 'solo',
+          run: () => {
+            wireMode.value = 'solo'
+          }
+        },
+        {
           key: 'display-lock',
           label: props.displayLocked ? '解除显示锁定' : '锁定显示',
           icon: 'lock',
@@ -141,32 +168,68 @@ const moreGroups = computed<MoreGroup[]>(() => {
       ]
     })
   }
-  groups.push({
-    title: '显示与编辑',
-    items: [
-      {
-        key: 'view-mode',
-        label: viewMode.value === 'bundle' ? '切换到原理图视图' : '切换到束线图视图',
-        icon: 'refresh',
-        active: viewMode.value === 'bundle',
-        run: () => {
-          viewMode.value = viewMode.value === 'bundle' ? 'schematic' : 'bundle'
+  const displayItems: MoreItem[] = [
+    {
+      key: 'view-mode',
+      label: viewMode.value === 'bundle' ? '切换到原理图视图' : '切换到束线图视图',
+      icon: 'refresh',
+      active: viewMode.value === 'bundle',
+      run: () => {
+        viewMode.value = viewMode.value === 'bundle' ? 'schematic' : 'bundle'
+      }
+    },
+    {
+      key: 'link-style',
+      label: linkStyle.value === 'diagonal' ? '切换：折线走线' : '切换：斜线走线',
+      icon: 'refresh',
+      run: () => {
+        linkStyle.value = linkStyle.value === 'elbow' ? 'diagonal' : 'elbow'
+      }
+    },
+    { key: 'marquee', label: '框选', icon: 'select', active: marqueeMode.value, run: () => (marqueeMode.value = !marqueeMode.value) },
+    { key: 'rulers', label: '标尺', icon: 'ruler', active: showRulers.value, run: () => (showRulers.value = !showRulers.value) },
+    { key: 'grid', label: '网格', icon: 'grid', active: showGrid.value, run: () => (showGrid.value = !showGrid.value) },
+    { key: 'minimap', label: '小地图', icon: 'map', active: showMinimap.value, run: () => (showMinimap.value = !showMinimap.value) }
+  ]
+  if (viewMode.value === 'schematic') {
+    displayItems.splice(1, 0, {
+      key: 'pin-labels',
+      label: showPinLabels.value ? '隐藏孔位标注' : '显示孔位标注',
+      icon: 'eye',
+      active: showPinLabels.value,
+      run: () => (showPinLabels.value = !showPinLabels.value)
+    })
+  }
+  groups.push({ title: '显示与编辑', items: displayItems })
+  // 全屏时顶部工具胶囊会隐藏，编辑 / 保存入口必须也能在「更多」里找到
+  if (!props.readonly) {
+    groups.push({
+      title: '结构编辑',
+      items: [
+        {
+          key: 'edit-structure',
+          label: props.editStructure ? '退出结构编辑' : '结构编辑',
+          icon: 'edit',
+          active: props.editStructure,
+          run: () => emit('toggle-edit-structure')
+        },
+        {
+          key: 'connect-mode',
+          label: props.connectMode ? '退出连线模式' : '连线模式',
+          icon: 'network',
+          active: props.connectMode,
+          run: () => emit('toggle-connect')
+        },
+        {
+          key: 'save-tree',
+          label: props.saving ? '保存中…' : '保存结构',
+          icon: 'download',
+          disabled: props.saving || !props.dirty,
+          run: () => emit('save-tree')
         }
-      },
-      {
-        key: 'link-style',
-        label: linkStyle.value === 'diagonal' ? '切换：折线走线' : '切换：斜线走线',
-        icon: 'refresh',
-        run: () => {
-          linkStyle.value = linkStyle.value === 'elbow' ? 'diagonal' : 'elbow'
-        }
-      },
-      { key: 'marquee', label: '框选', icon: 'select', active: marqueeMode.value, run: () => (marqueeMode.value = !marqueeMode.value) },
-      { key: 'rulers', label: '标尺', icon: 'ruler', active: showRulers.value, run: () => (showRulers.value = !showRulers.value) },
-      { key: 'grid', label: '网格', icon: 'grid', active: showGrid.value, run: () => (showGrid.value = !showGrid.value) },
-      { key: 'minimap', label: '小地图', icon: 'map', active: showMinimap.value, run: () => (showMinimap.value = !showMinimap.value) }
-    ]
-  })
+      ]
+    })
+  }
   const extra: MoreItem[] = [{ key: 'meta', label: '图纸属性', icon: 'info', run: () => emit('open-meta') }]
   if (!props.standalone && props.allowMultiWindow !== false) {
     extra.push({ key: 'window', label: '独立窗口', icon: 'expand', run: () => emit('open-window') })

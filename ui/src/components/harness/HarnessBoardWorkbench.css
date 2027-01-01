@@ -931,9 +931,16 @@ html.is-android .hb-stage .stage-hint {
   display: none;
 }
 
-/* 节点信息标题栏里的编辑 / 完成按钮：控制属性侧栏只读与编辑切换 */
-.hb-pin-title .hb-node-edit-btn {
+/* 节点信息标题栏：操作菜单 / 编辑按钮成组靠右，编辑按钮控制属性侧栏只读与编辑切换 */
+.hb-pin-title .hb-node-head-actions {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.hb-pin-title .hb-node-edit-btn,
+.hb-pin-title .hb-node-more-btn {
   height: 24px;
   padding: 0 9px;
   font-size: var(--font-size-2xs);
@@ -941,11 +948,11 @@ html.is-android .hb-stage .stage-hint {
 .hb-pin-title em {
   margin-left: auto;
 }
-.hb-pin-title .hb-node-edit-btn + em,
-.hb-pin-title em + .hb-node-edit-btn {
+.hb-pin-title em + .hb-node-head-actions {
   margin-left: 6px;
 }
-html.is-android .hb-pin-title .hb-node-edit-btn {
+html.is-android .hb-pin-title .hb-node-edit-btn,
+html.is-android .hb-pin-title .hb-node-more-btn {
   height: 34px;
   padding: 0 12px;
   font-size: var(--font-size-md);

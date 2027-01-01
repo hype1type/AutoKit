@@ -1142,6 +1142,8 @@ const legendItems = computed<{ label: string; kind: string }[]>(() =>
         @contextmenu="onNodeContext(branch.key, $event)"
       >
         <title>{{ branch.name }}｜{{ branch.kind }}｜进 {{ branch.pass }} 根 · 分 {{ branch.own }} · 沿 {{ branch.along }}</title>
+        <!-- 透明热区：分支点图形本身只有 20px 左右，触摸长按 / 右键时给手指留出更大的命中范围 -->
+        <circle class="hsl-hit" cx="0" cy="0" r="20" fill="transparent" pointer-events="all" />
         <template v-if="branch.kind === '固定点'">
           <rect
             x="-10"

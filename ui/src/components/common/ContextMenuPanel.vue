@@ -10,6 +10,7 @@ import { ArrowRight, Check } from '@element-plus/icons-vue'
 
 import {
   isContextMenuAction,
+  submenuOpensUp,
   type ContextMenuHeader,
   type ContextMenuRow
 } from '../../ui/contextMenu'
@@ -111,6 +112,7 @@ function isOpen(path: number[]): boolean {
           :sub-width="subWidth"
           :depth="depth + 1"
           :flip="flip"
+          :class="{ up: submenuOpensUp(index, rows.length) }"
           @hover="emit('hover', $event)"
           @click="emit('click', $event)"
         />
@@ -320,6 +322,11 @@ function isOpen(path: number[]): boolean {
   right: 100%;
   margin-left: 0;
   margin-right: 5px;
+}
+/* 靠下的条目：子菜单底边对齐父项底部，避免继续往下排超出窗口 */
+.ctx.sub.up {
+  top: auto;
+  bottom: -6px;
 }
 
 /* Android 平板：手指点按热区加高，长按弹出的菜单也更好认 */

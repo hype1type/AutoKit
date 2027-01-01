@@ -12,7 +12,8 @@ import {
   fitMenuForSubmenus,
   placeMenu,
   placeTouchMenu,
-  submenuDepth
+  submenuDepth,
+  submenuOpensUp
 } from '../src/ui/contextMenu'
 import type { ContextMenuRow } from '../src/ui/contextMenu'
 
@@ -79,6 +80,14 @@ describe('submenuDepth / fitMenuForSubmenus（多级子菜单摆位）', () => {
 
   it('窗口实在放不下整串子菜单时保留原摆位，不把根菜单甩出边界', () => {
     expect(fitMenuForSubmenus(200, 214, 700, 600)).toBe(200)
+  })
+
+  it('靠下的菜单项子菜单向上展开，靠上的仍然向下展开', () => {
+    expect(submenuOpensUp(0, 6)).toBe(false)
+    expect(submenuOpensUp(2, 6)).toBe(false)
+    expect(submenuOpensUp(4, 6)).toBe(true)
+    expect(submenuOpensUp(5, 6)).toBe(true)
+    expect(submenuOpensUp(0, 0)).toBe(false)
   })
 })
 

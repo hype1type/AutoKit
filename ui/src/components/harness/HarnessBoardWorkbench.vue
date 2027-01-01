@@ -1057,6 +1057,8 @@ interface MoveDragItem {
 }
 interface MoveDragState {
   items: MoveDragItem[]
+  /** 拖动前各节点的人工位置快照；长按菜单 / 双指捏合中断拖动时原样还回去。 */
+  previous: Record<string, SchematicPoint | null>
   startX: number
   startY: number
   active: boolean
@@ -1161,11 +1163,22 @@ function onNodeMoveUp(event: PointerEvent): void {
 }
 
 function cancelNodeMove(): void {
-  if (!moveState) return
+  const state = moveState
+  if (!state) return
   window.removeEventListener('pointermove', onNodeMove)
   window.removeEventListener('pointerup', onNodeMoveUp)
   window.removeEventListener('pointercancel', onNodeMoveUp)
   moveState = null
+  if (state.active) {
+    // 取消拖动（长按菜单 / 双指捏合）必须还原拖动前的位置，不能把中途位移留在版面里。
+    const next = { ...layoutPositions.value }
+    for (const item of state.items) {
+      const prev = state.previous[item.key]
+      if (prev) next[item.key] = prev
+      else delete next[item.key]
+    }
+    layoutPositions.value = next
+  }
   dragFrame.value = null
   guides.value = emptyGuides()
   suppressBlankClick = false
@@ -1175,9 +1188,12 @@ function cancelNodeMove(): void {
 function startMoveNode(key: string, event: PointerEvent): void {
   const keys = selectedNodeKeys.value.includes(key) ? selectedNodeKeys.value : [key]
   const items: MoveDragItem[] = []
+  const previous: Record<string, SchematicPoint | null> = {}
   for (const itemKey of keys) {
     const node = nodeByKey.value.get(itemKey)
     if (!node) continue
+    const saved = layoutPositions.value[itemKey]
+    previous[itemKey] = saved ? { ...saved } : null
     items.push({
       key: itemKey,
       origin: { x: node.cx, y: node.cy },
@@ -1191,6 +1207,7 @@ function startMoveNode(key: string, event: PointerEvent): void {
   guides.value = emptyGuides()
   moveState = {
     items,
+    previous,
     startX: event.clientX,
     startY: event.clientY,
     active: false
@@ -1443,9 +1460,46 @@ function onLayerNodeDblClick(key: string): void {
   if (node?.kind === 'connector') focusConnector(node.id)
 }
 
+/** 长按/右键菜单弹出前收掉未完成的手势，避免菜单打开后手指微动把节点拖走。 */
+function settleCanvasGesturesForMenu(): void {
+  cancelPan()
+  cancelNodeMove()
+  cancelReparentDrag()
+}
+
+/**
+ * 属性侧栏的「操作」按钮：和右键 / 长按节点共用同一份节点菜单，
+ * 给不方便右键（Windows）或找不到长按入口（安卓）的场景一个显式入口。
+ */
+function openNodeActionMenu(event: MouseEvent): void {
+  const key = selectedNodeKey.value
+  if (!key) return
+  event.preventDefault()
+  event.stopPropagation()
+  settleCanvasGesturesForMenu()
+  const rect = (event.currentTarget as HTMLElement | null)?.getBoundingClientRect()
+  contextMenu.value = {
+    x: Math.round(rect?.left ?? event.clientX),
+    y: Math.round(rect?.bottom ?? event.clientY) + 4,
+    nodeKey: key,
+    edgeId: '',
+    wireId: ''
+  }
+}
+
+/** 菜单「编辑节点属性…」：选中该节点、打开属性侧栏并切到编辑态。 */
+function editNodePropsFromMenu(key: string): void {
+  if (!treeIdOfNodeKey(key)) return
+  selectNodeByKey(key, true)
+  nodeEditMode.value = true
+  if (android) leftHidden.value = true
+  showInspector()
+}
+
 function onLayerContextNode(payload: { key: string; event: MouseEvent }): void {
   const { key, event } = payload
   if (exporting.value || (connectMode.value && editingStructure.value)) return
+  settleCanvasGesturesForMenu()
   selectNodeByKey(key, true)
   contextMenu.value = {
     x: event.clientX,
@@ -1459,6 +1513,7 @@ function onLayerContextNode(payload: { key: string; event: MouseEvent }): void {
 function onLayerContextEdge(payload: { id: string; event: MouseEvent }): void {
   const { id, event } = payload
   if (exporting.value || (connectMode.value && editingStructure.value)) return
+  settleCanvasGesturesForMenu()
   selectTopoPick({ kind: 'edge', id })
   contextMenu.value = {
     x: event.clientX,
@@ -1472,6 +1527,7 @@ function onLayerContextEdge(payload: { id: string; event: MouseEvent }): void {
 function onLayerContextWire(payload: { wireId: string; event: MouseEvent }): void {
   const { wireId, event } = payload
   if (exporting.value || viewMode.value === 'bundle' || (connectMode.value && editingStructure.value)) return
+  settleCanvasGesturesForMenu()
   if (selectedWireId.value !== wireId) traceWireId(wireId, false)
   contextMenu.value = {
     x: event.clientX,
@@ -1488,6 +1544,7 @@ const contextMenu = ref<{ x: number; y: number; nodeKey: string; edgeId: string;
 function openBlankContextMenu(event: MouseEvent): void {
   if (exporting.value) return
   event.preventDefault()
+  settleCanvasGesturesForMenu()
   contextMenu.value = { x: event.clientX, y: event.clientY, nodeKey: '', edgeId: '', wireId: '' }
 }
 
@@ -1508,7 +1565,14 @@ const contextItems = computed<ContextMenuRow[]>(() => {
   if (!menu) return []
   if (menu.nodeKey) {
     const node = nodeByKey.value.get(menu.nodeKey)
-    const items: ContextMenuRow[] = [{ kind: 'center', label: '居中显示' }]
+    const items: ContextMenuRow[] = []
+    if (!props.readonly && treeIdOfNodeKey(menu.nodeKey) !== '') {
+      items.push(
+        { kind: 'edit-node-props', label: '编辑节点属性…' },
+        { separator: true }
+      )
+    }
+    items.push({ kind: 'center', label: '居中显示' })
     if (menu.nodeKey in layoutPositions.value) {
       items.push({ kind: 'reset-node-pos', label: '恢复自动位置' })
     }
@@ -1665,6 +1729,10 @@ function onContextPick(id: string): void {
   const menu = contextMenu.value
   contextMenu.value = null
   if (!menu) return
+  if (id === 'edit-node-props' && menu.nodeKey) {
+    editNodePropsFromMenu(menu.nodeKey)
+    return
+  }
   if (id.startsWith('reparent:')) {
     if (!editingStructure.value) return
     const [sourceId, targetId] = parseScopedId(id, 'reparent:')
@@ -3059,16 +3127,27 @@ function onKeyDown(event: KeyboardEvent): void {
               <div class="hb-pin-title">
                 <span>节点信息</span>
                 <em v-if="nodePropsEditable">编辑中</em>
-                <button
-                  v-if="!readonly"
-                  type="button"
-                  class="tb-btn hb-node-edit-btn"
-                  :class="{ active: nodePropsEditable }"
-                  :title="nodePropsEditable ? '完成节点属性编辑，切回只读' : '编辑节点属性：名称、类型、上级节点、备注'"
-                  @click="nodeEditMode = !nodeEditMode"
-                >
-                  {{ nodePropsEditable ? '完成' : '编辑' }}
-                </button>
+                <div class="hb-node-head-actions">
+                  <button
+                    type="button"
+                    class="tb-btn hb-node-more-btn"
+                    title="节点操作菜单：改上级、出线方向、居中、删除等"
+                    aria-haspopup="menu"
+                    @click.stop="openNodeActionMenu($event)"
+                  >
+                    操作
+                  </button>
+                  <button
+                    v-if="!readonly"
+                    type="button"
+                    class="tb-btn hb-node-edit-btn"
+                    :class="{ active: nodePropsEditable }"
+                    :title="nodePropsEditable ? '完成节点属性编辑，切回只读' : '编辑节点属性：名称、类型、上级节点、备注'"
+                    @click="nodeEditMode = !nodeEditMode"
+                  >
+                    {{ nodePropsEditable ? '完成' : '编辑' }}
+                  </button>
+                </div>
               </div>
               <div class="hb-node-body">
                 <div v-if="nodePropsEditable" class="hb-form">
