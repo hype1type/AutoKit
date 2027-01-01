@@ -104,7 +104,7 @@ vi.mock('../src/ui/feedback', () => ({
 // store 里有 boot / ping 这类副作用，这里只留页面用到的那几个方法
 vi.mock('../src/stores/app', () => ({
   useAppStore: () => ({
-    info: { version: '1.30.49' },
+    info: { version: '1.30.50' },
     dark: false,
     topmost: false,
     followCursor: false,
@@ -124,6 +124,7 @@ vi.mock('../src/stores/app', () => ({
 
 import SettingsView from '../src/views/SettingsView.vue'
 import LookPane from '../src/components/settings/LookPane.vue'
+import { RELEASES } from '../src/ui/releaseNotes'
 
 const UI = {
   inputPaneVisible: true,
@@ -304,19 +305,21 @@ describe('设置页的分组', () => {
   })
 
   it('更新说明页按双栏版本库展示版本列表与详情', async () => {
+    const total = RELEASES.length
+    const latest = RELEASES[0]!
     const wrapper = mountView()
     await flushPromises()
     await switchTab(wrapper, 'updates')
     expect(wrapper.text()).toContain('更新说明')
     expect(wrapper.find('.settings-top').classes()).toContain('updates-only')
-    expect(wrapper.find('.settings-top .soft-pill').text()).toContain('78')
-    expect(wrapper.find('.settings-top .ver-pill').text()).toContain('当前版本 v1.30.49')
+    expect(wrapper.find('.settings-top .soft-pill').text()).toContain(String(total))
+    expect(wrapper.find('.settings-top .ver-pill').text()).toContain(`当前版本 v${latest.version}`)
     expect(wrapper.find('.settings-top .search-box').exists()).toBe(false)
     expect(wrapper.find('.updates-pane .search-box').exists()).toBe(true)
-    expect(wrapper.findAll('.version-item').length).toBeGreaterThanOrEqual(78)
-    expect(wrapper.find('.version-item.active .item-ver').text()).toBe('v1.30.49')
-    expect(wrapper.find('.release-detail .detail-ver').text()).toBe('v1.30.49')
-    expect(wrapper.find('.release-detail').text()).toContain('线束图交互优化与同步资料库按需选择')
+    expect(wrapper.findAll('.version-item').length).toBe(total)
+    expect(wrapper.find('.version-item.active .item-ver').text()).toBe(`v${latest.version}`)
+    expect(wrapper.find('.release-detail .detail-ver').text()).toBe(`v${latest.version}`)
+    expect(wrapper.find('.release-detail').text()).toContain(latest.title)
 
     const target = wrapper.findAll('.version-item').find((item) => item.text().includes('v1.30.47'))
     expect(target).toBeTruthy()
@@ -330,7 +333,7 @@ describe('设置页的分组', () => {
     const fixChip = wrapper.findAll('.updates-pane .chip').find((chip) => chip.text().includes('修复'))
     expect(fixChip).toBeTruthy()
     await fixChip!.trigger('click')
-    expect(wrapper.findAll('.version-item').length).toBeLessThan(78)
+    expect(wrapper.findAll('.version-item').length).toBeLessThan(total)
 
     // 筛选「修复」后从详情底部导航到不含修复的 v1.30.46：应自动清空筛选并留在详情页
     const fixVersion = wrapper.findAll('.version-item').find((item) => item.text().includes('v1.30.47'))
@@ -344,7 +347,7 @@ describe('设置页的分组', () => {
     expect(wrapper.find('.release-detail .detail-ver').text()).toBe('v1.30.46')
     expect(wrapper.find('.updates-pane').classes()).toContain('show-detail')
     expect(wrapper.find('.updates-pane .chip.active').text()).toContain('全部')
-    expect(wrapper.findAll('.version-item').length).toBe(78)
+    expect(wrapper.findAll('.version-item').length).toBe(total)
   })
 })
 

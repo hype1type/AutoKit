@@ -100,9 +100,10 @@ describe('版本号与筛选规则', () => {
   })
 
   it('搜索文本包含可检索的全部字段，且为小写', () => {
-    const text = releaseSearchText(RELEASES[0]!)
-    expect(text).toContain('1.30.49')
-    expect(text).toContain('v1.30.49')
+    const latest = RELEASES[0]!
+    const text = releaseSearchText(latest)
+    expect(text).toContain(latest.version)
+    expect(text).toContain(`v${latest.version}`)
     expect(text).toContain('线束图')
     expect(text).toBe(text.toLowerCase())
   })
@@ -124,9 +125,15 @@ describe('当前版本与界面提示', () => {
   })
 
   it('详情底部导航按完整历史顺序取更新 / 更早版本', () => {
-    const latest = adjacentReleases(RELEASES, '1.30.49')
-    expect(latest.newer).toBeNull()
-    expect(latest.older?.version).toBe('1.30.48')
+    const latest = RELEASES[0]!
+    const second = RELEASES[1]!
+    const third = RELEASES[2]!
+    const latestNav = adjacentReleases(RELEASES, latest.version)
+    expect(latestNav.newer).toBeNull()
+    expect(latestNav.older?.version).toBe(second.version)
+    const secondNav = adjacentReleases(RELEASES, second.version)
+    expect(secondNav.newer?.version).toBe(latest.version)
+    expect(secondNav.older?.version).toBe(third.version)
 
     const middle = adjacentReleases(RELEASES, '1.30.28')
     expect(middle.newer?.version).toBe('1.30.29')
