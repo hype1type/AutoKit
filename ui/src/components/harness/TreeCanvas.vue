@@ -39,6 +39,7 @@ import {
   layoutRouteLabels,
   polylinePath,
   routeEdgePolyline,
+  routeFlowPolylines,
   routeFontMetrics,
   routeNodeLabelHeight,
   routeNodeLabelWidth,
@@ -140,6 +141,7 @@ const layoutOptions = computed<FlowLayoutOptions>(() => ({
 
 const layout = computed(() => layoutFlow(props.nodes, props.segments, layoutOptions.value))
 const points = computed(() => new Map(layout.value.nodes.map((node) => [node.id, node])))
+const flowLines = computed(() => routeFlowPolylines(layout.value.nodes, layout.value.edges))
 const edgesById = computed(() => new Map(layout.value.edges.map((edge) => [edge.id, edge])))
 
 /** 标签避让：线先画、字后画，段标签避开节点与彼此；并接点标记围绕锚点避让。 */
@@ -316,7 +318,7 @@ function edgePath(edge: FlowEdge): string {
   const from = points.value.get(edge.from)
   const to = points.value.get(edge.to)
   if (!from || !to) return ''
-  return polylinePath(routeEdgePolyline(from, to, edge.dir))
+  return polylinePath(flowLines.value.get(edge.id) ?? routeEdgePolyline(from, to, edge.dir))
 }
 
 /** 段标签位置来自避让结果；拿不到时退回边中点。 */

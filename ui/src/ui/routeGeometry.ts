@@ -178,6 +178,150 @@ export function routeEdgePolyline(
   ]
 }
 
+export interface FlowRouteNode {
+  id: string
+  x: number
+  y: number
+}
+
+export interface FlowRouteEdge {
+  id: string
+  from: string
+  to: string
+  dir?: string
+}
+
+/** 同一父节点下的竖侧枝：按左右分扇面，从节点底/顶的不同位置各自出线。 */
+function siblingStartOffset(index: number, count: number, side: -1 | 0 | 1): number {
+  if (side === 0) return 0
+  if (count <= 1) return side * 4
+  // 左侧从 -8 排到 -2.5，右侧从 +2.5 排到 +8；越靠外的目标出口越靠外。
+  const span = 5.5
+  const distance = 2.5 + (index * span) / (count - 1)
+  return side * distance
+}
+
+/**
+ * 多支竖侧枝的横向跑道：目标越远，横段越靠近父节点（跑道越浅），
+ * 这样近支的竖段落点不会被远支的横段横穿。
+ */
+function siblingLaneOffset(
+  from: Point,
+  to: Point,
+  dir: string,
+  laneIndex: number,
+  laneCount: number
+): number | null {
+  if (laneCount <= 1) return routeEdgeBendY(from, to, dir)
+  const absDy = Math.abs(to.y - from.y)
+  const absDx = Math.abs(to.x - from.x)
+  if (absDx < 1.5 || absDy < 1.5) return null
+  const stub = Math.min(8, absDy / 2.5)
+  const minOffset = stub + 2
+  const maxOffset = absDy - stub - 2
+  if (maxOffset < minOffset) return null
+  const desired = Math.max(18, Math.min(absDy * 0.35, 44))
+  const span = maxOffset - minOffset
+  const spacing = Math.min(12, span / Math.max(1, laneCount - 1))
+  const used = spacing * (laneCount - 1)
+  const start = Math.max(minOffset, Math.min(Math.max(desired, minOffset), maxOffset - used))
+  const offset = Math.min(maxOffset, start + laneIndex * spacing)
+  return from.y + (to.y >= from.y ? 1 : -1) * offset
+}
+
+/**
+ * 走向图所有边的折线（画布、标签避让、几何测试共用同一份）。
+ *
+ * 同父节点的多条竖侧枝如果都从圆心同一竖颈出发，再在同一条 bendY 上分左右，
+ * 重合段会叠成一根线，看起来像只有一条。这里做两件事：
+ * 1. 各支从节点圆周的不同扇点出线（左右分侧、同侧拉开发散）；
+ * 2. 同一侧按目标距离分配不同深度的横向跑道，且横段不落在父节点所在的水平主轴上。
+ * 其余情况仍复用 `routeEdgePolyline`，方向与拐弯上限不变。
+ */
+export function routeFlowPolylines(
+  nodes: FlowRouteNode[],
+  edges: FlowRouteEdge[]
+): Map<string, Point[]> {
+  const points = new Map(nodes.map((node) => [node.id, { x: node.x, y: node.y }]))
+  const result = new Map<string, Point[]>()
+  const groups = new Map<string, FlowRouteEdge[]>()
+  for (const edge of edges) {
+    const from = points.get(edge.from)
+    const to = points.get(edge.to)
+    if (!from || !to) continue
+    const dy = to.y - from.y
+    if (edge.dir === '右' || Math.abs(dy) < 1.5) continue
+    const key = `${edge.from}|${dy >= 0 ? 'd' : 'u'}`
+    const list = groups.get(key)
+    if (list) list.push(edge)
+    else groups.set(key, [edge])
+  }
+
+  const startOffset = new Map<string, number>()
+  const laneIndex = new Map<string, number>()
+  const laneCount = new Map<string, number>()
+  for (const group of groups.values()) {
+    const sides: { side: -1 | 0 | 1; list: FlowRouteEdge[] }[] = [
+      { side: -1, list: [] },
+      { side: 0, list: [] },
+      { side: 1, list: [] }
+    ]
+    for (const edge of group) {
+      const from = points.get(edge.from)!
+      const to = points.get(edge.to)!
+      const dx = to.x - from.x
+      const side: -1 | 0 | 1 = Math.abs(dx) < 1.5 ? 0 : dx < 0 ? -1 : 1
+      sides.find((item) => item.side === side)!.list.push(edge)
+    }
+    for (const { side, list } of sides) {
+      // 出线扇点：同侧按目标 x 从左到右排，避免扇点交叉。
+      const byX = [...list].sort((a, b) => {
+        const ax = points.get(a.to)!.x
+        const bx = points.get(b.to)!.x
+        return ax - bx || a.id.localeCompare(b.id)
+      })
+      byX.forEach((edge, index) => {
+        startOffset.set(edge.id, siblingStartOffset(index, byX.length, side))
+      })
+      // 横向跑道：同侧目标越远跑道越浅（索引越小），避免横段切到近支竖段。
+      if (side !== 0) {
+        const byDistance = [...list].sort((a, b) => {
+          const from = points.get(a.from)!
+          const da = Math.abs(points.get(a.to)!.x - from.x)
+          const db = Math.abs(points.get(b.to)!.x - from.x)
+          return db - da || a.id.localeCompare(b.id)
+        })
+        byDistance.forEach((edge, index) => {
+          laneIndex.set(edge.id, index)
+          laneCount.set(edge.id, byDistance.length)
+        })
+      }
+    }
+  }
+
+  for (const edge of edges) {
+    const from = points.get(edge.from)
+    const to = points.get(edge.to)
+    if (!from || !to) continue
+    const offset = startOffset.get(edge.id) ?? 0
+    const origin = offset === 0 ? from : { x: from.x + offset, y: from.y }
+    const bend = siblingLaneOffset(
+      origin,
+      to,
+      edge.dir ?? '',
+      laneIndex.get(edge.id) ?? 0,
+      laneCount.get(edge.id) ?? 1
+    )
+    // 只有真正分叉的多支才需要强制指定 bend；单支仍走默认几何，保持原有回归行为。
+    const pointsOfEdge =
+      laneCount.has(edge.id) && laneIndex.has(edge.id)
+        ? routeEdgePolyline(origin, to, edge.dir ?? '', bend)
+        : routeEdgePolyline(origin, to, edge.dir ?? '', undefined)
+    result.set(edge.id, pointsOfEdge)
+  }
+  return result
+}
+
 export function polylinePath(points: Point[]): string {
   if (points.length === 0) return ''
   return points

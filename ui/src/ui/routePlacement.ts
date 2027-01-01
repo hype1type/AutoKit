@@ -10,6 +10,7 @@ import {
   ROUTE_NODE_RADIUS,
   estimateTextWidth,
   routeEdgePolyline,
+  routeFlowPolylines,
   routeFontMetrics,
   routeNodeTextWidth,
   type Point,
@@ -104,9 +105,8 @@ function unionRect(a: Rect, b: Rect): Rect {
 }
 
 /** 从节点中心指向走线短桩，判断这条边占了节点的哪一侧。 */
-function sideFromEdge(edge: FlowEdge, from: Point, to: Point): { from: NodeSide; to: NodeSide } | null {
-  const points = routeEdgePolyline(from, to, edge.dir)
-  if (points.length === 0) return null
+function sideFromEdge(points: Point[] | undefined, from: Point, to: Point): { from: NodeSide; to: NodeSide } | null {
+  if (!points || points.length === 0) return null
   const sideOf = (dx: number, dy: number): NodeSide =>
     Math.abs(dx) > Math.abs(dy)
       ? dx >= 0
@@ -128,6 +128,7 @@ function placeNodeLabels(
   input: RouteLabelInput,
   metrics: RouteFontMetrics,
   lines: EdgeLine[],
+  polylines: Map<string, Point[]>,
   contextBase: { bounds: Rect; markers: Rect[] }
 ): { labels: Map<string, RouteNodeLabelPlacement>; boxes: Map<string, Rect> } {
   const points = new Map(layout.nodes.map((node) => [node.id, { x: node.x, y: node.y }]))
@@ -137,7 +138,7 @@ function placeNodeLabels(
     const from = points.get(edge.from)
     const to = points.get(edge.to)
     if (!from || !to) continue
-    const sides = sideFromEdge(edge, from, to)
+    const sides = sideFromEdge(polylines.get(edge.id), from, to)
     if (!sides) continue
     occupiedSides.get(edge.from)?.add(sides.from)
     occupiedSides.get(edge.to)?.add(sides.to)
@@ -262,16 +263,16 @@ export function layoutRouteLabels(input: RouteLabelInput): RouteLabelResult {
   const bounds: Rect = { x: 0, y: 0, w: Math.max(1, layout.width), h: Math.max(1, layout.height) }
   const markers = layout.nodes.map(markerRect)
 
+  const polylines = routeFlowPolylines(layout.nodes, layout.edges)
   const lineEdges: EdgeLine[] = layout.edges
     .map((edge) => {
-      const from = points.get(edge.from)
-      const to = points.get(edge.to)
-      if (!from || !to) return null
-      return { id: edge.id, points: routeEdgePolyline(from, to, edge.dir) }
+      const pointsOfEdge = polylines.get(edge.id)
+      if (!pointsOfEdge) return null
+      return { id: edge.id, points: pointsOfEdge }
     })
     .filter((item): item is EdgeLine => item !== null)
 
-  const nodeResult = placeNodeLabels(layout, input, metrics, lineEdges, { bounds, markers })
+  const nodeResult = placeNodeLabels(layout, input, metrics, lineEdges, polylines, { bounds, markers })
   const nodeBoxes = nodeResult.boxes
   const nodeObstacles = [...nodeBoxes.values(), ...markers]
 
@@ -289,7 +290,7 @@ export function layoutRouteLabels(input: RouteLabelInput): RouteLabelResult {
         index,
         width: Math.ceil(estimateTextWidth(text, metrics.edgeFont, true) + 6),
         height: Math.ceil(metrics.edgeFont * 1.35) + 2,
-        points: routeEdgePolyline(from, to, edge.dir)
+        points: polylines.get(edge.id) ?? routeEdgePolyline(from, to, edge.dir)
       }
     })
     .filter((item): item is NonNullable<typeof item> => item !== null)

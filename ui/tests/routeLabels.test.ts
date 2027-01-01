@@ -10,6 +10,7 @@ import {
   polylineBendCount,
   polylineIntersectsRect,
   routeEdgePolyline,
+  routeFlowPolylines,
   routeFontMetrics,
   routeNodeLabelHeight,
   routeNodeLabelWidth
@@ -76,14 +77,46 @@ function compute(touch: boolean, splices: { id: string; name: string; anchor: st
   return { layout, labels }
 }
 
-function linesOf(layout: ReturnType<typeof layoutFlow>, segments: TreeSegmentRow[]) {
-  const points = new Map(layout.nodes.map((n) => [n.id, { x: n.x, y: n.y }]))
-  return layout.edges.map((edge) => {
-    const from = points.get(edge.from)!
-    const to = points.get(edge.to)!
-    const dir = segments.find((s) => s.id === edge.id)?.dir ?? ''
-    return routeEdgePolyline(from, to, dir)
-  })
+function linesOf(layout: ReturnType<typeof layoutFlow>) {
+  const polylines = routeFlowPolylines(layout.nodes, layout.edges)
+  return layout.edges.map((edge) => polylines.get(edge.id)!).filter(Boolean)
+}
+
+/** 两条线段是否共线且重叠（交叉不算，只有压在同一根线上才算重合）。 */
+function collinearOverlap(
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+  c: { x: number; y: number },
+  d: { x: number; y: number }
+): boolean {
+  const aHorizontal = Math.abs(a.y - b.y) < 0.5
+  const cHorizontal = Math.abs(c.y - d.y) < 0.5
+  if (aHorizontal && cHorizontal && Math.abs(a.y - c.y) < 0.5) {
+    const lo = Math.min(a.x, b.x)
+    const hi = Math.max(a.x, b.x)
+    const lo2 = Math.min(c.x, d.x)
+    const hi2 = Math.max(c.x, d.x)
+    return Math.min(hi, hi2) - Math.max(lo, lo2) > 0.5
+  }
+  const aVertical = Math.abs(a.x - b.x) < 0.5
+  const cVertical = Math.abs(c.x - d.x) < 0.5
+  if (aVertical && cVertical && Math.abs(a.x - c.x) < 0.5) {
+    const lo = Math.min(a.y, b.y)
+    const hi = Math.max(a.y, b.y)
+    const lo2 = Math.min(c.y, d.y)
+    const hi2 = Math.max(c.y, d.y)
+    return Math.min(hi, hi2) - Math.max(lo, lo2) > 0.5
+  }
+  return false
+}
+
+function hasCollinearOverlap(pointsA: { x: number; y: number }[], pointsB: { x: number; y: number }[]) {
+  for (let i = 0; i + 1 < pointsA.length; i += 1) {
+    for (let j = 0; j + 1 < pointsB.length; j += 1) {
+      if (collinearOverlap(pointsA[i], pointsA[i + 1], pointsB[j], pointsB[j + 1])) return true
+    }
+  }
+  return false
 }
 
 describe('routeLabels（走向图文字度量与避让）', () => {
@@ -118,9 +151,8 @@ describe('routeLabels（走向图文字度量与避让）', () => {
 
   it('桌面与触屏：段标签都不压节点、不压其他段标签，也不与任何走线相交', () => {
     for (const touch of [false, true]) {
-      const { segments } = denseFixture()
       const { layout, labels } = compute(touch)
-      const lines = linesOf(layout, segments)
+      const lines = linesOf(layout)
       const nodeBoxes = [...labels.nodeBoxes.values()]
       const nodeTextBoxes = [...labels.nodeLabels.values()].map((item) => item.box)
       // 节点文字之间不能互相压住，文字框（不含标记圆）也不能被线段穿过
@@ -160,9 +192,8 @@ describe('routeLabels（走向图文字度量与避让）', () => {
       { id: 'n-103', name: '468', anchor: 'c' },
       { id: 'n-104', name: '定位不到', anchor: 'missing' }
     ]
-    const { segments } = denseFixture()
     const { layout, labels } = compute(false, splices)
-    const lines = linesOf(layout, segments)
+    const lines = linesOf(layout)
     expect(labels.splices).toHaveLength(3)
     const anchor = layout.nodes.find((item) => item.id === 'c')!
     const occupied = [
@@ -183,6 +214,36 @@ describe('routeLabels（走向图文字度量与避让）', () => {
       for (let j = i + 1; j < labels.splices.length; j += 1) {
         expect(overlaps(item.box, labels.splices[j].box), `${item.id}/${labels.splices[j].id}`).toBe(false)
       }
+    }
+  })
+
+  it('同一分支点分出的多支侧枝不共线重合，各自从节点不同扇点出线且不压水平主干', () => {
+    const { layout } = compute(false)
+    const polylines = routeFlowPolylines(layout.nodes, layout.edges)
+    const lines = layout.edges.map((edge) => ({ id: edge.id, points: polylines.get(edge.id)! }))
+    for (let i = 0; i < lines.length; i += 1) {
+      for (let j = i + 1; j < lines.length; j += 1) {
+        expect(
+          hasCollinearOverlap(lines[i].points, lines[j].points),
+          `${lines[i].id} / ${lines[j].id} 共线重合`
+        ).toBe(false)
+      }
+    }
+    const hub = layout.nodes.find((item) => item.id === 'c')!
+    const side = layout.edges.filter((edge) => edge.from === 'c' && edge.id !== 'c-b')
+    expect(side).toHaveLength(4)
+    const starts = side.map((edge) => polylines.get(edge.id)![0].x)
+    expect(new Set(starts.map((x) => Math.round(x * 10))).size).toBe(side.length)
+    for (const edge of side) {
+      const points = polylines.get(edge.id)!
+      for (let i = 0; i + 1 < points.length; i += 1) {
+        const a = points[i]
+        const b = points[i + 1]
+        const horizontal = Math.abs(a.y - b.y) < 0.5
+        if (horizontal) expect(Math.abs(a.y - hub.y) > 1).toBe(true)
+        expect(Math.abs(a.x - b.x) < 0.5 || horizontal).toBe(true)
+      }
+      expect(polylineBendCount(points)).toBeLessThanOrEqual(2)
     }
   })
 
