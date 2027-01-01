@@ -21,6 +21,7 @@ import { externalEndpointLabel, isExternalEndpoint } from '../harnessWire'
 
 import { buildBoard, type BoardScope, type BoardSource } from './boardModel'
 import { readFlow } from './boardFlow'
+import { assignBranchSides, type RouteSide } from './branchSides'
 import { bundleDia, trunkWidth } from './boardMetrics'
 import { pinsOfSet } from './pinTable'
 import {
@@ -445,13 +446,14 @@ function simplifyPoints(points: SchematicPoint[]): SchematicPoint[] {
 function bundlePortLinkPoints(
   port: { x: number; y: number; side: BundlePortSide },
   target: { x: number; y: number },
-  obstacles: OrthoBox[] = []
+  obstacles: OrthoBox[] = [],
+  targetSide?: RouteSide
 ): SchematicPoint[] {
   const stub = 16
   const dx = port.side === 'left' ? -1 : port.side === 'right' ? 1 : 0
   const dy = port.side === 'up' ? -1 : port.side === 'down' ? 1 : 0
   const lead = { x: port.x + dx * stub, y: port.y + dy * stub }
-  const routed = routeFromStub(lead, target, port.side, obstacles)
+  const routed = routeFromStub(lead, target, port.side, obstacles, targetSide)
   if (routed !== null) {
     return simplifyPoints([{ x: port.x, y: port.y }, ...routed])
   }
@@ -765,19 +767,24 @@ function routeFromStub(
   lead: SchematicPoint,
   target: SchematicPoint,
   side: SchematicExitSide | undefined,
-  obstacles: OrthoBox[]
+  obstacles: OrthoBox[],
+  targetSide?: SchematicExitSide
 ): OrthoPoint[] | null {
   const escape = escapeOfSide(side)
+  const offB = stubOffsetOf(targetSide, ROUTE_STUB)
+  const goal = targetSide ? { x: target.x + offB.x, y: target.y + offB.y } : target
   const preferred: 'h' | 'v' =
     escape?.axis ??
-    (Math.abs(target.x - lead.x) >= Math.abs(target.y - lead.y) ? 'h' : 'v')
-  return routeAvoidingBoxes(lead, target, obstacles, {
+    (Math.abs(goal.x - lead.x) >= Math.abs(goal.y - lead.y) ? 'h' : 'v')
+  const routed = routeAvoidingBoxes(lead, goal, obstacles, {
     clearance: ROUTE_CLEARANCE,
     bendPenalty: ROUTE_BEND_PENALTY,
     startAxis: preferred,
     escape,
     maxBends: 4
   })
+  if (routed === null) return null
+  return targetSide ? simplifyPoints([...routed, target]) : routed
 }
 
 interface SchematicPortPoint {
@@ -1676,46 +1683,6 @@ export function buildHarnessSchematicBoard(
     box: { x1: house.x, y1: house.y, x2: house.x + house.w, y2: house.y + house.h }
   }))
 
-  const edges: SchematicEdge[] = []
-  for (const seg of visibleSegments) {
-    const fromKey = findTreeNodeKey(seg.from)
-    const toKey = findTreeNodeKey(seg.to)
-    if (fromKey === '' || toKey === '') continue
-    const a = portOfKey(fromKey)
-    const b = portOfKey(toKey)
-    if (a === null || b === null) continue
-    const points = routeAvoiding(a, b, style, obstaclesExcept())
-    const mid = midpointAlong(points)
-    const xs = points.map((p) => p.x)
-    const ys = points.map((p) => p.y)
-    const wires = flow.segFlow.get(seg.id) ?? 0
-    const area = flow.segArea.get(seg.id)
-    const diaMm = area === undefined ? null : bundleDia(area.sumD2, wires)
-    const width = Math.max(2.4, trunkWidth(diaMm))
-    const lenMm = seg.lengthMm ?? null
-    const edge: SchematicEdge = {
-      id: seg.id,
-      fromKey,
-      toKey,
-      points,
-      mid,
-      x1: Math.min(...xs),
-      x2: Math.max(...xs),
-      y: ys.reduce((sum, y) => sum + y, 0) / ys.length,
-      wires,
-      diaMm,
-      width,
-      unknown: area?.unknown ?? 0,
-      lenMm,
-      label:
-        lenMm === null
-          ? null
-          : { x: mid.x, y: mid.y - 9, text: `${Math.round(lenMm)} mm` }
-    }
-    edges.push(edge)
-    visibleEdgeByKey.set(seg.id, edge)
-  }
-
   // ── 出线口（图纸 / 布局层，不进电气模型） ─────────────────────────────
   const bundlePorts: SchematicBundlePort[] = []
   const bundlePortLinks: SchematicBundlePortLink[] = []
@@ -1723,6 +1690,13 @@ export function buildHarnessSchematicBoard(
   for (const branch of branches) linkTargets.set(branch.key, { x: branch.x, y: branch.y })
   for (const splice of splices) linkTargets.set(splice.key, { x: splice.x, y: splice.y })
   const portRows = options.bundlePorts ?? []
+  const pendingBundleLinks: {
+    id: string
+    port: SchematicBundlePort
+    houseKey: string
+    targetKey: string
+    target: SchematicPoint
+  }[] = []
   for (const house of houses) {
     const houseRows = portRows.filter((row) => row.connector === house.id)
     const defaultId = defaultBundlePortId(house.id)
@@ -1765,22 +1739,131 @@ export function buildHarnessSchematicBoard(
       for (const targetKey of links) {
         const target = linkTargets.get(targetKey)
         if (target === undefined) continue
-        const points = bundlePortLinkPoints(
+        pendingBundleLinks.push({
+          id: `link:${port.id}->${targetKey}`,
           port,
-          target,
-          houseObstacles.map((item) => item.box)
-        )
-        bundlePortLinks.push({
-          id: `${port.id}->${targetKey}`,
-          portId: port.id,
-          portKey: port.key,
-          connectorKey: house.key,
+          houseKey: house.key,
           targetKey,
-          points,
-          mid: midpointAlong(points)
+          target
         })
       }
     }
+  }
+
+  // 分支点四向接入：按相邻端点相对分支点的方向给每条边分配上 / 下 / 左 / 右，
+  // 让对向两条共线成十字、不同方向各走各的；否则多条边会一起贴上已有主干造成重合。
+  type BranchIncidentRole = { edgeId: string; role: 'from' | 'to'; x: number; y: number }
+  const branchIncidents = new Map<string, BranchIncidentRole[]>()
+  const pushBranchIncident = (branchKey: string, item: BranchIncidentRole): void => {
+    const list = branchIncidents.get(branchKey) ?? []
+    list.push(item)
+    branchIncidents.set(branchKey, list)
+  }
+  for (const seg of visibleSegments) {
+    const fromKey = findTreeNodeKey(seg.from)
+    const toKey = findTreeNodeKey(seg.to)
+    if (fromKey === '' || toKey === '') continue
+    if (branchByKey.has(fromKey)) {
+      const other = portOfKey(toKey)
+      if (other !== null) pushBranchIncident(fromKey, { edgeId: seg.id, role: 'from', x: other.x, y: other.y })
+    }
+    if (branchByKey.has(toKey)) {
+      const other = portOfKey(fromKey)
+      if (other !== null) pushBranchIncident(toKey, { edgeId: seg.id, role: 'to', x: other.x, y: other.y })
+    }
+  }
+  // 束边先分配四向接入；出线口连线再在剩余侧里分配，不反过来改变束边走线。
+  const branchSideOfEdge = new Map<string, { from?: RouteSide; to?: RouteSide }>()
+  for (const branch of branches) {
+    const incidents = branchIncidents.get(branch.key) ?? []
+    const assigned = assignBranchSides({ x: branch.x, y: branch.y }, incidents)
+    for (const incident of incidents) {
+      const side = assigned.get(incident.edgeId)
+      if (side === undefined) continue
+      const entry = branchSideOfEdge.get(incident.edgeId) ?? {}
+      entry[incident.role] = side
+      branchSideOfEdge.set(incident.edgeId, entry)
+    }
+  }
+  const linkBranchSides = new Map<string, RouteSide>()
+  for (const branch of branches) {
+    const links = pendingBundleLinks.filter((link) => link.targetKey === branch.key)
+    if (links.length === 0) continue
+    const treeTaken = (branchIncidents.get(branch.key) ?? [])
+      .map((incident) => branchSideOfEdge.get(incident.edgeId)?.[incident.role])
+      .filter((side): side is RouteSide => side !== undefined)
+    const assigned = assignBranchSides(
+      { x: branch.x, y: branch.y },
+      links.map((link) => ({ edgeId: link.id, x: link.port.x, y: link.port.y })),
+      treeTaken
+    )
+    for (const link of links) {
+      const side = assigned.get(link.id)
+      if (side !== undefined) linkBranchSides.set(link.id, side)
+    }
+  }
+
+  const edges: SchematicEdge[] = []
+  for (const seg of visibleSegments) {
+    const fromKey = findTreeNodeKey(seg.from)
+    const toKey = findTreeNodeKey(seg.to)
+    if (fromKey === '' || toKey === '') continue
+    const a = portOfKey(fromKey)
+    const b = portOfKey(toKey)
+    if (a === null || b === null) continue
+    const edgeSides = branchSideOfEdge.get(seg.id)
+    if (edgeSides?.from !== undefined) a.side = edgeSides.from
+    if (edgeSides?.to !== undefined) b.side = edgeSides.to
+    const points = routeAvoiding(a, b, style, obstaclesExcept())
+    const mid = midpointAlong(points)
+    const xs = points.map((p) => p.x)
+    const ys = points.map((p) => p.y)
+    const wires = flow.segFlow.get(seg.id) ?? 0
+    const area = flow.segArea.get(seg.id)
+    const diaMm = area === undefined ? null : bundleDia(area.sumD2, wires)
+    const width = Math.max(2.4, trunkWidth(diaMm))
+    const lenMm = seg.lengthMm ?? null
+    const edge: SchematicEdge = {
+      id: seg.id,
+      fromKey,
+      toKey,
+      points,
+      mid,
+      x1: Math.min(...xs),
+      x2: Math.max(...xs),
+      y: ys.reduce((sum, y) => sum + y, 0) / ys.length,
+      wires,
+      diaMm,
+      width,
+      unknown: area?.unknown ?? 0,
+      lenMm,
+      label:
+        lenMm === null
+          ? null
+          : { x: mid.x, y: mid.y - 9, text: `${Math.round(lenMm)} mm` }
+    }
+    edges.push(edge)
+    visibleEdgeByKey.set(seg.id, edge)
+  }
+
+  // ── 出线口连线（按分支点分配到的接入侧生成路径） ──────────────────────
+  for (const link of pendingBundleLinks) {
+    const assigned = link.targetKey.startsWith('branch:') ? linkBranchSides.get(link.id) : undefined
+    const points = bundlePortLinkPoints(
+      link.port,
+      link.target,
+      houseObstacles.map((item) => item.box),
+      assigned
+    )
+    bundlePortLinks.push({
+      id: `${link.port.id}->${link.targetKey}`,
+      portId: link.port.id,
+      portKey: link.port.key,
+      connectorKey: link.houseKey,
+      targetKey: link.targetKey,
+      points,
+      mid: midpointAlong(points)
+    })
   }
 
   // ── 导线路径 ───────────────────────────────────────────────────────

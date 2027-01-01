@@ -320,6 +320,38 @@ const selectedTreeSegment = computed(() => {
   return segments.value.find((item) => item.id === selectedEdgeId.value) ?? null
 })
 
+interface SegmentEndpointInfo {
+  type: string
+  name: string
+}
+
+/** 分支段两端节点：类型 + 准确名称（接插件同时带编号 / 名称，避免只看到内部 id）。 */
+function segmentEndpointInfo(treeId: string): SegmentEndpointInfo {
+  const node = nodes.value.find((item) => item.id === treeId)
+  if (!node) return { type: '未知节点', name: treeId || '—' }
+  if (node.kind !== '接插件') {
+    return { type: node.kind || '节点', name: node.name?.trim() || node.id }
+  }
+  const connector = node.connector ? connectors.value.find((item) => item.id === node.connector) : undefined
+  const code = connector?.code?.trim() ?? ''
+  const connectorName = connector?.name?.trim() ?? ''
+  const nodeName = node.name?.trim() ?? ''
+  const parts: string[] = []
+  if (code !== '') parts.push(code)
+  if (nodeName !== '' && !parts.includes(nodeName)) parts.push(nodeName)
+  if (connectorName !== '' && !parts.includes(connectorName)) parts.push(connectorName)
+  return { type: '接插件', name: parts.join(' · ') || node.id }
+}
+
+const selectedTreeSegmentEndpoints = computed(() => {
+  const segment = selectedTreeSegment.value
+  if (!segment) return null
+  return {
+    from: segmentEndpointInfo(segment.from),
+    to: segmentEndpointInfo(segment.to)
+  }
+})
+
 const connectSourceTreeId = computed(() =>
   connectMode.value && connectSourceKey.value ? treeIdOfNodeKey(connectSourceKey.value) : ''
 )
@@ -3031,6 +3063,20 @@ function onKeyDown(event: KeyboardEvent): void {
               <div class="hb-kv"><span>根数</span><b>{{ topoSelectedRun.wires }}</b></div>
               <div class="hb-kv"><span>段长</span><b>{{ topoSelectedRun.lenMm !== null ? `${topoSelectedRun.lenMm} mm` : '未填' }}</b></div>
               <div class="hb-kv"><span>线径</span><b>{{ topoSelectedRun.diaMm !== null ? `Ø${topoSelectedRun.diaMm} mm` : '未填' }}</b></div>
+            </div>
+            <div v-if="selectedTreeSegmentEndpoints" class="hb-form">
+              <div class="hb-kv">
+                <span>起点</span>
+                <b :title="`${selectedTreeSegmentEndpoints.from.type} · ${selectedTreeSegmentEndpoints.from.name}`">
+                  {{ selectedTreeSegmentEndpoints.from.type }} · {{ selectedTreeSegmentEndpoints.from.name }}
+                </b>
+              </div>
+              <div class="hb-kv">
+                <span>终点</span>
+                <b :title="`${selectedTreeSegmentEndpoints.to.type} · ${selectedTreeSegmentEndpoints.to.name}`">
+                  {{ selectedTreeSegmentEndpoints.to.type }} · {{ selectedTreeSegmentEndpoints.to.name }}
+                </b>
+              </div>
             </div>
             <template v-if="selectedTreeSegment">
               <div class="hb-form">

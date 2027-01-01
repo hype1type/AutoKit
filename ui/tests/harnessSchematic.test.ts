@@ -761,4 +761,53 @@ describe('走线不得接触接插件矩形', () => {
       }
     }
   })
+
+  it('分支点按相邻接插件方位分配四向接入：竖向排布竖着进出、横向排布横着进出', () => {
+    const board = buildHarnessSchematicBoard(fixture(), {
+      positions: {
+        'branch:nJ': { x: 400, y: 300 },
+        'house:cC': { x: 400, y: 60 },
+        'house:cB': { x: 400, y: 560 },
+        'house:cA': { x: 80, y: 300 },
+        'house:cD': { x: 760, y: 300 }
+      }
+    })
+    const branch = board.branches.find((item) => item.id === 'nJ')!
+    const edge = (id: string) => board.edges.find((item) => item.id === id)!
+    const nearBranch = (id: string): { points: { x: number; y: number }[]; index: number } => {
+      const points = edge(id).points
+      const first = points[0]
+      const last = points[points.length - 1]
+      const atStart = Math.hypot(first.x - branch.x, first.y - branch.y) <= Math.hypot(last.x - branch.x, last.y - branch.y)
+      return atStart ? { points, index: 0 } : { points, index: points.length - 1 }
+    }
+    for (const [id, orientation] of [
+      ['s3', 'vertical'],
+      ['s2', 'vertical'],
+      ['s1', 'horizontal'],
+      ['s4', 'horizontal']
+    ] as const) {
+      const { points, index } = nearBranch(id)
+      const next = points[index === 0 ? 1 : index - 1]
+      const tip = points[index]
+      if (orientation === 'vertical') {
+        expect(Math.abs(tip.x - next.x), `${id} 接入分支点应为竖段`).toBeLessThan(0.5)
+        expect(Math.abs(tip.y - next.y), `${id} 接入分支点应为竖段`).toBeGreaterThan(0)
+      } else {
+        expect(Math.abs(tip.y - next.y), `${id} 接入分支点应为横段`).toBeLessThan(0.5)
+        expect(Math.abs(tip.x - next.x), `${id} 接入分支点应为横段`).toBeGreaterThan(0)
+      }
+    }
+    // 上下两条接入前应处在分支点的同一竖线附近，左右两条应处在同一横线附近。
+    for (const id of ['s2', 's3']) {
+      const tip = nearBranch(id)
+      const near = tip.points[tip.index === 0 ? 1 : tip.index - 1]
+      expect(Math.abs(near.x - branch.x), `${id} 竖直接入 x`).toBeLessThan(0.5)
+    }
+    for (const id of ['s1', 's4']) {
+      const tip = nearBranch(id)
+      const near = tip.points[tip.index === 0 ? 1 : tip.index - 1]
+      expect(Math.abs(near.y - branch.y), `${id} 横向接入 y`).toBeLessThan(0.5)
+    }
+  })
 })
