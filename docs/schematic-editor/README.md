@@ -2,6 +2,7 @@
 
 > 状态：第一版已实现（`feat/schematic-editor` / 合并后可用）  
 > 目录用途：存放「原理图绘制模式」及后续「绘图 → 回写 → 数据复用」闭环的设计文档、交互 Demo、数据样例与实施记录。
+> 架构升级设计见 [`architecture-upgrade.md`](./architecture-upgrade.md)（A1/多页图纸、复合符号与器件内部子电路、点选聚焦/全部显示双模式、Canvas/SVG 双后端渲染）。
 
 ## 0. 第一版实现说明（当前代码）
 
