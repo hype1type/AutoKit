@@ -104,7 +104,7 @@ vi.mock('../src/ui/feedback', () => ({
 // store 里有 boot / ping 这类副作用，这里只留页面用到的那几个方法
 vi.mock('../src/stores/app', () => ({
   useAppStore: () => ({
-    info: { version: '1.30.52' },
+    info: { version: '1.30.53' },
     dark: false,
     topmost: false,
     followCursor: false,
