@@ -21,7 +21,7 @@
   - 共享端首次收到资料库清单请求时扫描目录生成清单，并用 `carre/sync/library-hash-cache.json` 按「路径 + 大小 + 修改时间」缓存哈希；之后未变化的文件不再重读，重建共享快照时保留这份缓存。
   - 资料库文件直接从共享端原始 `data/library/` 提供，不预先生成整份图片快照；共享期间清单按首次请求时生成一次，文件被改动时会因大小 / 哈希校验失败而中止同步，重新开启共享可刷新清单。
 - **不会同步**：`carre/config/`（授权、界面偏好、外部程序路径、数据根配置）、日志、`backups/`、`.trash/`、`sync/`、`ai.json`、以及 `.tmp` / `.importing` / SQLite `-wal` / `-shm` / `-journal` 临时文件。
-- **`.trash` 不是同步来的**：两端各自的 `data/.trash/` 都不进清单；覆盖同步写入本机前，会把本机独有的旧文件按原相对路径挪进本机 `data/.trash/sync-overwrite-<时间>/`（增量同步只在「目录要被文件替换」时移入 `sync-incremental-<时间>/`）。选择「不含 library」时本机 `data/library/` 下所有文件都不会被当作「本机独有」清走。Windows 与 Android 的「回收站 → 同步覆盖」都能看到这些快照：行首箭头展开可看具体文件相对路径（接口最多列前 100 份）；小于 1 KB 的大小按 B 显示、不再四舍五入成 `0 KB`；空目录快照不显示。还原只补回当前不存在的路径，同名文件跳过不覆盖；也可以彻底删除 / 清空这一栏。
+- **`.trash` 不是同步来的**：两端各自的 `data/.trash/` 都不进清单（任意层级的 `.trash` / `backups` / `sync` 目录都会被排除与校验拒绝）；覆盖同步写入本机前，会把本机独有的旧文件按原相对路径挪进本机 `data/.trash/sync-overwrite-<时间>/`（增量同步只在「目录要被文件替换」时移入 `sync-incremental-<时间>/`）。选择「不含 library」时本机 `data/library/` 下所有文件都不会被当作「本机独有」清走。Windows 与 Android 的「回收站 → 同步覆盖」都能看到这些快照：行首箭头展开可看具体文件相对路径（接口最多列前 100 份）；小于 1 KB 的大小按 B 显示、不再四舍五入成 `0 KB`；空目录快照不显示。还原只补回当前不存在的路径，同名文件跳过不覆盖；也可以彻底删除 / 清空这一栏。留在 `data/.trash/` 根部、既不是 `sync-*` 快照也不属于原理图 `schematic/` 的历史遗留条目（如 `legacy-json-*`、`storage-legacy-*`、`manual-db-restore-*`、`db-sidecars-*` 和散文件）集中在「回收站 → 历史遗留」，可展开看清单并彻底删除 / 清空；内部路径可能属于旧布局，因此不提供自动还原。
 - 共享端生成快照前会先 `wal_checkpoint(TRUNCATE)` 把 WAL 并回主库。
 
 ## 协议要点
@@ -35,7 +35,7 @@
 | HTTP 路径 | `/autokit-sync/ping`、`/autokit-sync/manifest`、`/autokit-sync/file?i=<index>`、`/autokit-sync/library-manifest`、`/autokit-sync/library/file?i=<index>` |
 
 - 清单包含每个文件的相对路径、大小、FNV-1a 哈希；下载后逐个核对大小与哈希，全部通过才进入备份与应用阶段。
-- 路径校验拒绝绝对路径、反斜杠、盘符、`..`、重复/大小写冲突、`.trash` / `backups` / `sync` 等受保护前缀。
+- 路径校验拒绝绝对路径、反斜杠、盘符、`..`、重复/大小写冲突、任意层级的 `.trash` / `backups` / `sync` 受保护目录。
 - 增量同步在写本机文件前比较两库 `PRAGMA user_version`，不一致直接报错且不改本机数据。
 - 请求/响应为纯 `std::net` 实现，不依赖 WebView 网络栈；Android 端 `usesCleartextTraffic=false` 不影响原生 TCP / UDP。
 

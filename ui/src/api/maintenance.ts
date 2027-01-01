@@ -105,6 +105,24 @@ export const restoreSyncTrash = (dir: string) => call<string>('restore_sync_tras
 export const purgeSyncTrash = (dir: string) => call<void>('purge_sync_trash', { dir })
 export const emptySyncTrash = () => call<[number, number]>('empty_sync_trash')
 
+/** 留在 `data/.trash/` 根部、不是同步快照也不是原理图回收站的历史遗留条目。 */
+export interface LeftoverTrashRow {
+  /** `.trash/` 下的目录名或文件名（彻底删除按它定位）。 */
+  name: string
+  label: string
+  time: string
+  isDir: boolean
+  files: number
+  bytes: number
+  sizeText: string
+  paths: string[]
+}
+
+export const leftoverTrash = () => call<LeftoverTrashRow[]>('leftover_trash')
+export const purgeLeftoverTrash = (name: string) =>
+  call<void>('purge_leftover_trash', { name })
+export const emptyLeftoverTrash = () => call<[number, number]>('empty_leftover_trash')
+
 export const listBackups = () => call<BackupRow[]>('list_backups')
 // 三个长任务都收 `jobId`：进度走 `job:progress` 事件，取消靠 `cancel_job`。
 // id 由前端先传进来（见 `api/jobs.ts` 的说明），不传也能跑，只是没有进度和取消。
