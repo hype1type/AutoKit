@@ -12,7 +12,7 @@
  * 每个字段都长着输入框边框，读的时候一直在提示「你能改我」。标题本身也能点开
  * 弹窗，给「不知道点编辑」的人留一条路。
  *
- * 指标由父算好传进来：孔数是 `draft.pins` 的行数之和，米数来自物料清单
+ * 指标由父算好传进来：孔数是 `draft.pins` 的行数之和，长度（毫米）来自物料清单
  * （**不在这里再算一遍** —— 前端算一套就会和导出、和批量导入算出不同结果）。
  */
 import { ref } from 'vue'
@@ -28,8 +28,8 @@ const props = defineProps<{
   dirty: boolean
   /** 正在存盘。 */
   busy?: boolean
-  /** 页头带上的四个指标（父算好；`meters` 空串就不显示）。 */
-  stats?: { connectors: number; pins: number; wires: number; meters: string }
+  /** 页头带上的四个指标（父算好；`length` 是毫米数，空串就不显示）。 */
+  stats?: { connectors: number; pins: number; wires: number; length: string }
   /** 平板布局（Android）：隐藏左侧常驻清单与检查器，入口收进页头。 */
   tablet?: boolean
   /** 平板第二行的完成度胶囊：与检查器同一份 harnessScore / harnessTodos 结果。 */
@@ -133,7 +133,7 @@ function applyInfo(info: {
         <span class="stat-pill"><b>{{ stats.connectors }}</b> 接插件</span>
         <span class="stat-pill"><b>{{ stats.pins }}</b> 孔</span>
         <span class="stat-pill"><b>{{ stats.wires }}</b> 导线</span>
-        <span v-if="stats.meters" class="stat-pill"><b>{{ stats.meters }}</b> m</span>
+        <span v-if="stats.length" class="stat-pill"><b>{{ stats.length }}</b> mm</span>
       </div>
       <button v-if="score" type="button" class="score-chip" title="打开线束检查器" @click="emit('inspect')">
         <svg class="score-ring" viewBox="0 0 18 18" aria-hidden="true">
@@ -179,7 +179,7 @@ function applyInfo(info: {
       <span><b>{{ stats.connectors }}</b> 接插件</span>
       <span><b>{{ stats.pins }}</b> 孔</span>
       <span><b>{{ stats.wires }}</b> 导线</span>
-      <span v-if="stats.meters"><b>{{ stats.meters }}</b> m</span>
+      <span v-if="stats.length"><b>{{ stats.length }}</b> mm</span>
     </div>
 
     <div class="hb-ops">

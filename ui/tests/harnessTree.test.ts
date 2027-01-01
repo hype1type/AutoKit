@@ -5,7 +5,7 @@
  * 1. **一棵树不许叠** —— 兄弟之间的竖直间距不小于节点框高（叠了图就没法看）；
  * 2. **父节点居中于子节点之间**，单子节点与父同一行（不然画出来是折的）；
  * 3. **坏数据不许崩**：环、两个上级、孤立节点、找不到根，都要给出坐标；
- * 4. 长度没填就说「未填」，不许显示 0.00 m（那是假数据）。
+ * 4. 长度没填就说「未填」，不许显示 0 mm（那是假数据）。
  *
  * 坐标不进领域数据，所以这里不测「存盘后还在不在」—— 它本来就不存。
  */
@@ -189,11 +189,11 @@ describe('segmentLabel', () => {
     expect(segmentLabel(layout.edges[0])).toBe('长度未填')
   })
 
-  it('长度按米显示，来源跟在后面', () => {
+  it('长度按毫米显示，来源跟在后面', () => {
     const layout = layoutTree([node('a'), node('b')], [
       { ...segment('a', 'b', 1250), lengthSrc: '实测' }
     ])
-    expect(segmentLabel(layout.edges[0])).toBe('1.25 m · 实测')
+    expect(segmentLabel(layout.edges[0])).toBe('1250 mm · 实测')
   })
 })
 

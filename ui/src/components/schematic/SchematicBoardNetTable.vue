@@ -114,8 +114,8 @@ function netSubtitle(row: NetTableRow): string {
   return signals.length > 0 ? signals.join(' · ') : '未填端子代号'
 }
 
-function fmtM(mm: number): string {
-  return mm > 0 ? `${(mm / 1000).toFixed(2)} m` : '—'
+function fmtMm(mm: number): string {
+  return mm > 0 ? `${Math.round(mm)} mm` : '—'
 }
 
 interface EndDisplay {
@@ -325,7 +325,7 @@ function edgeTooltip(wire: BoardWire): string {
         font-size="10.5"
         :font-family="palette.mono"
         pointer-events="none"
-      >{{ row.wires.length }} 根线 · {{ fmtM(row.totalMm) }}</text>
+      >{{ row.wires.length }} 根线 · {{ fmtMm(row.totalMm) }}</text>
 
       <!-- 导线轨道 -->
       <g

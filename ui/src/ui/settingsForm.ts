@@ -7,7 +7,7 @@
 
 import type { PlatformCapabilities } from '../api/system'
 
-export type SettingsTab = 'look' | 'terminal' | 'harness-code' | 'connector-code' | 'harness-colors' | 'paths' | 'data' | 'sync' | 'mcp' | 'clean' | 'about'
+export type SettingsTab = 'look' | 'terminal' | 'harness-code' | 'connector-code' | 'harness-colors' | 'paths' | 'data' | 'sync' | 'mcp' | 'clean' | 'updates' | 'about'
 
 export interface TabDef {
   value: SettingsTab
@@ -37,6 +37,7 @@ export function visibleTabs(caps: PlatformCapabilities | null | undefined): read
     'harness-colors',
     'sync',
     'mcp',
+    'updates',
     'about'
   ])
   return TABS.filter((tab) => allowed.has(tab.value))
@@ -108,6 +109,12 @@ export const TABS: readonly TabDef[] = [
     label: '清理',
     navDesc: '孤儿图片与回收站',
     pageDesc: '扫描孤儿图片、管理图片回收站；清理前不会改动现有页面数据。'
+  },
+  {
+    value: 'updates',
+    label: '更新说明',
+    navDesc: '每个版本的新增、优化与修复',
+    pageDesc: '按版本浏览完整更新记录；左侧选择版本，右侧查看这一版的全部更新说明。'
   },
   {
     value: 'about',

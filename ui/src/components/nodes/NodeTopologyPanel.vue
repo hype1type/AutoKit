@@ -27,7 +27,12 @@ import { openTreeWindow } from '../../api/boardWindow'
 import { useTreeDraft, type TreePick } from '../../composables/useTreeDraft'
 import { confirmAction, toastError, toastOk } from '../../ui/feedback'
 import { branchLabels, incomingOf, mergeLength } from '../../ui/harnessTree'
-import { branchPointWarnings, topologyRows, type TopologyRow } from '../../ui/nodeModule'
+import {
+  branchPointProblemItems,
+  topologyRows,
+  type TopologyRow
+} from '../../ui/nodeModule'
+import { dedupeTreeProblems, type TreeProblem } from '../../ui/treeProblems'
 import {
   TOPOLOGY_VIEW_OPTIONS,
   formatTopologyLength,
@@ -94,6 +99,7 @@ const {
   dirty,
   canUndo,
   canRedo,
+  issueItems,
   issues,
   load,
   clear,
@@ -221,16 +227,22 @@ const selectedConnectorLabel = computed(() => {
   const labels = branchLabels(nodes.value, segments.value)
   return topologyViewLabel(node, props.connectors, labels)
 })
-const branchWarnings = computed(() =>
-  branchPointWarnings(nodes.value, segments.value, props.connectors)
+const branchWarningItems = computed(() =>
+  branchPointProblemItems(nodes.value, segments.value, props.connectors)
 )
-const routeProblems = computed(() => {
+const branchWarnings = computed(() => branchWarningItems.value.map((item) => item.text))
+const routeProblemItems = computed<TreeProblem[]>(() => {
   // 有未保存改动时后端的旧问题清单已经过期，只显示本地能确定的；没改过才合并后端结果。
-  const lines = dirty.value
-    ? [...issues.value, ...branchWarnings.value]
-    : [...backendProblems.value, ...issues.value, ...branchWarnings.value]
-  return [...new Set(lines)]
+  const backend: TreeProblem[] = dirty.value
+    ? []
+    : backendProblems.value.map((text) => ({ text }))
+  return dedupeTreeProblems([
+    ...backend,
+    ...issueItems.value,
+    ...branchWarningItems.value
+  ])
 })
+const routeProblems = computed(() => routeProblemItems.value.map((item) => item.text))
 const shownIssues = computed(() => {
   if (dirty.value) return routeProblems.value
   return [...new Set([...issues.value, ...backendProblems.value, ...branchWarnings.value])]
@@ -299,7 +311,9 @@ watch(shownView, (next) => {
   if (!creating.value && selectedKind.value !== '' && drawerTab.value === null) drawerTab.value = 'props'
 })
 watch(() => picked.value, (next) => {
-  if (shownView.value === 'route' && next !== null && drawerTab.value === null) drawerTab.value = 'props'
+  if (shownView.value === 'route' && next !== null && drawerTab.value === null && !creating.value) {
+    drawerTab.value = 'props'
+  }
 })
 
 watch(dirty, (value) => emit('update:dirty', value), { immediate: true })
@@ -401,6 +415,39 @@ function pickFromCanvas(next: TreePick): void {
 function moveFromCanvas(payload: { id: string; parentId: string }): void {
   const issue = move(payload.id, payload.parentId)
   if (issue) toastError(issue, '换上级')
+}
+
+/** 画布右键 / 长按菜单的动作：仍走现有草稿动作，不在画布组件里直接改数据。 */
+function onCanvasCommand(payload: {
+  kind: 'props' | 'addChild' | 'remove' | 'removeEdge'
+  target: 'node' | 'edge'
+  id: string
+}): void {
+  if (payload.target === 'node') {
+    if (payload.kind === 'remove') {
+      void removeNodeAt(payload.id)
+      return
+    }
+    if (selectedKind.value !== 'node' || selectedId.value !== payload.id) {
+      pick({ kind: 'node', id: payload.id })
+    }
+    if (payload.kind === 'addChild') {
+      creating.value = true
+      drawerTab.value = null
+    } else if (payload.kind === 'props') {
+      drawerTab.value = 'props'
+    }
+    return
+  }
+  if (payload.kind === 'removeEdge') {
+    const segment = segments.value.find((item) => item.id === payload.id)
+    if (segment) void removeEdge(segment.to)
+    return
+  }
+  if (selectedKind.value !== 'edge' || selectedId.value !== payload.id) {
+    pick({ kind: 'edge', id: payload.id })
+  }
+  if (payload.kind === 'props') drawerTab.value = 'props'
 }
 
 function moveSelected(parentId: string): void {
@@ -733,58 +780,40 @@ function onExtras(patch: {
 
     <!-- 走向：唯一结构编辑器；主画布 + 右侧属性 / 工艺附件抽屉 -->
     <template v-if="shownView === 'route'">
-      <div v-if="creating" class="nt-form-wrap">
-        <NodeCreateForm
-          :nodes="nodes"
-          :segments="segments"
-          :connectors="connectors"
-          :busy="busy"
-          :preferred-parent-id="selectedKind === 'node' ? selectedId : ''"
-          @create="createNode"
-          @cancel="creating = false"
-        />
-      </div>
-
       <div class="route-body">
+        <div v-if="creating" class="nt-form-wrap">
+          <NodeCreateForm
+            :nodes="nodes"
+            :segments="segments"
+            :connectors="connectors"
+            :busy="busy"
+            :preferred-parent-id="selectedKind === 'node' ? selectedId : ''"
+            @create="createNode"
+            @cancel="creating = false"
+          />
+        </div>
+
         <div class="route-main">
           <TreeCanvas
             :nodes="nodes"
             :segments="segments"
-            :problems="routeProblems"
+            :problems="routeProblemItems"
             :connectors="connectors"
             :busy="busy || loading"
             :editable="true"
             :selected-id="selectedId"
+            :reset-key="harnessId"
+            :drawer-open="Boolean(drawerTab)"
             @seed="seed"
             @pick="pickFromCanvas"
             @move="moveFromCanvas"
+            @command="onCanvasCommand"
           />
         </div>
 
         <aside v-if="drawerTab" class="route-drawer" aria-label="走向侧边面板">
           <div class="rd-toolbar">
-            <div class="rd-tabs" role="tablist" aria-label="走向侧边面板">
-              <button
-                type="button"
-                role="tab"
-                class="rd-tab"
-                :class="{ active: drawerTab === 'props' }"
-                :aria-selected="drawerTab === 'props'"
-                @click="drawerTab = 'props'"
-              >
-                属性
-              </button>
-              <button
-                type="button"
-                role="tab"
-                class="rd-tab"
-                :class="{ active: drawerTab === 'extras' }"
-                :aria-selected="drawerTab === 'extras'"
-                @click="drawerTab = 'extras'"
-              >
-                工艺与附件
-              </button>
-            </div>
+            <span class="rd-title">{{ drawerTab === 'props' ? '属性' : '工艺与附件' }}</span>
             <button type="button" class="rd-close" title="收起侧边面板" aria-label="收起侧边面板" @click="drawerTab = null">
               ×
             </button>
@@ -1359,10 +1388,19 @@ function onExtras(patch: {
 }
 
 .nt-form-wrap {
-  flex: 0 0 auto;
-  padding: var(--space-4) var(--space-6);
-  border-bottom: 1px solid var(--color-border-subtle);
-  background: var(--color-surface-subtle);
+  position: absolute;
+  left: var(--space-6);
+  top: var(--space-4);
+  z-index: 6;
+  width: min(520px, calc(100% - 32px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-overlay);
 }
 
 /* 查看视图：分组底 + 左列表卡片 + 右详情卡片，左右分布直到窄于 720px 才堆叠。 */
@@ -1810,7 +1848,7 @@ function onExtras(patch: {
   font-weight: var(--font-weight-semibold);
 }
 
-/* 走向画布：主体与侧边检查器左右分布；宽屏抽屉为静态分栏，窄屏浮层。 */
+/* 走向画布：抽屉统一浮在画布右侧，不挤压画布宽度，选中时视角不跳。 */
 .route-body {
   flex: 1;
   min-height: 0;
@@ -1837,8 +1875,12 @@ function onExtras(patch: {
 }
 
 .route-drawer {
-  flex: 0 0 auto;
-  width: 340px;
+  position: absolute;
+  right: var(--space-6);
+  top: var(--space-4);
+  bottom: var(--space-6);
+  z-index: 5;
+  width: min(340px, calc(100% - 32px));
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -1846,6 +1888,7 @@ function onExtras(patch: {
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-panel);
   background: var(--color-surface);
+  box-shadow: var(--shadow-overlay);
 }
 
 .rd-toolbar {
@@ -1855,6 +1898,15 @@ function onExtras(patch: {
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.rd-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+  letter-spacing: 0.02em;
 }
 
 .rd-tabs {
@@ -2144,6 +2196,14 @@ function onExtras(patch: {
   z-index: 5;
   width: min(340px, 86%);
   box-shadow: var(--shadow-overlay);
+}
+
+:global(html.is-android .nt-form-wrap) {
+  left: 8px;
+  top: 8px;
+  width: calc(100% - 16px);
+  max-height: calc(100% - 16px);
+  padding: 12px;
 }
 
 :global(html.is-android .rd-body) {

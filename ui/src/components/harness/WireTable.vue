@@ -11,7 +11,7 @@
  * 2. 线号可以空着，**保存时后端按最大值分配**（人不用记到第几号了）。
  * 3. **填了长度就必须写来源**：实测 / 计算 / 估算。三者可信度差一个量级。
  *
- * 版式：顶上一条统计带（根数 / 合计米 / 最长 / 缺什么），下面一条工具条，
+ * 版式：顶上一条统计带（根数 / 合计毫米 / 最长 / 缺什么），下面一条工具条，
  * 再下面是表。并接点那几根**单列成一段**：它们是「线从哪儿来」的另一种答案。
  *
  * **只渲染看得见的那几十行**（行窗口化）：一屏放不下 195 行，而一行里有 10 个控件
@@ -108,10 +108,10 @@ async function removeAt(index: number): Promise<void> {
   if (ok) emit('remove', index)
 }
 
-/** 合计米数：只加填了长度的（缺长度的已经在统计带上单列，不混进去假算）。 */
-const meters = computed(() => {
+/** 合计毫米数：只加填了长度的（缺长度的已经在统计带上单列，不混进去假算）。 */
+const totalLength = computed(() => {
   const sum = props.rows.reduce((acc, wire) => acc + (wire.lengthMm ?? 0), 0)
-  return sum > 0 ? (sum / 1000).toFixed(2) : ''
+  return sum > 0 ? String(Math.round(sum)) : ''
 })
 
 /** 最长的一根：下料时先看它，太长了就是走向没量对。 */
@@ -345,7 +345,7 @@ function stampText(item: WireHistoryRow): string {
   <div class="wire-table">
     <div class="statbar">
       <span class="s"><b>{{ stats.total }}</b> 根</span>
-      <span v-if="meters" class="s">合计 <b>{{ meters }}</b> m</span>
+      <span v-if="totalLength" class="s">合计 <b>{{ totalLength }}</b> mm</span>
       <span v-if="longest" class="s">最长 <b>{{ longest }}</b> mm</span>
       <span class="s" :class="{ bad: stats.noWire > 0 }" title="有导线没填截面积（mm²），会挡住保存">
         缺线径 <b>{{ stats.noWire }}</b>

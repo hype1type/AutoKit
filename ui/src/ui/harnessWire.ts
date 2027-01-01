@@ -649,14 +649,13 @@ export function lengthText(mm: number | null): string {
 }
 
 /**
- * mm → 米，两位小数（BOM 里报长度用米）。
+ * 线束 / 导线合计长度：统一按毫米整数显示，与下料、导出和导线/段长录入同单位。
  *
- * 表里逐行报毫米会排成一列七八位数，看不出量级；但**下料必须按毫米**，
- * 所以导出的 CSV 里仍然是 mm，这里只改显示。
+ * 0、负数与非数字给空串 —— 没有长度就少显示一项，不画成「0 mm」。
  */
-export function metersText(mm: number): string {
+export function totalLengthText(mm: number): string {
   if (!Number.isFinite(mm) || mm <= 0) return ''
-  return (mm / 1000).toFixed(2)
+  return String(Math.round(mm))
 }
 
 /**

@@ -111,7 +111,7 @@ describe('单文件 HTML 导出内嵌标题栏与图例（1.1 / 1.3）', () => {
       dateText: meta.date,
       meta,
       revisions: meta.revisions,
-      stats: { connectors: 1, pins: 2, wires: 1, meters: '1.2 m' },
+      stats: { connectors: 1, pins: 2, wires: 1, length: '1200' },
       svg: '<svg/>',
       pinTables: [],
       bom: null,

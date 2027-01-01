@@ -8,6 +8,7 @@
  */
 import type { ConnectorRow, TreeNodeRow, TreeSegmentRow } from '../api/harness'
 import { branchLabels, displayName, parentOf, segmentNumbers } from './harnessTree'
+import type { TreeProblem } from './treeProblems'
 
 /** 「拓扑节点」页签能新建 / 改类型的节点。接插件不搬进本模块，并接点另走页签。 */
 export const TOPOLOGY_KINDS = ['分支点', '过孔', '固定点'] as const
@@ -177,23 +178,33 @@ export function childCountOf(
  * 直接下级去向；只有“上级 + 一个下级”的一进一出节点只是过道，不是分支点。
  * 这里只报给人看，不挡保存：建树过程中允许先留中间状态，但不能悄悄通过。
  */
-export function branchPointWarnings(
+export function branchPointProblemItems(
   nodes: TreeNodeRow[],
   segments: TreeSegmentRow[],
   connectors: ConnectorRow[] = []
-): string[] {
+): TreeProblem[] {
   const labels = branchLabels(nodes, segments)
-  const out: string[] = []
+  const out: TreeProblem[] = []
   for (const node of nodes) {
     if (!node.id.trim() || node.kind !== '分支点') continue
     const kids = childCountOf(nodes, segments, node.id)
     if (kids >= 2) continue
     const name = topologyNodeLabel(node, connectors, labels)
-    out.push(
-      kids === 0
-        ? `分支点 ${name} 还没有下级去向：分支点至少要分出两条下级，否则只是一个空点`
-        : `分支点 ${name} 只有 1 条下级去向：一进一出不是分支点，请再挂一条去向或合并这个点`
-    )
+    out.push({
+      text:
+        kids === 0
+          ? `分支点 ${name} 还没有下级去向：分支点至少要分出两条下级，否则只是一个空点`
+          : `分支点 ${name} 只有 1 条下级去向：一进一出不是分支点，请再挂一条去向或合并这个点`,
+      target: { kind: 'node', id: node.id }
+    })
   }
   return out
+}
+
+export function branchPointWarnings(
+  nodes: TreeNodeRow[],
+  segments: TreeSegmentRow[],
+  connectors: ConnectorRow[] = []
+): string[] {
+  return branchPointProblemItems(nodes, segments, connectors).map((item) => item.text)
 }

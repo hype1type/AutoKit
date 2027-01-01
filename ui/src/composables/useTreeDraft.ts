@@ -27,7 +27,7 @@ import {
   addChild,
   attachIssue,
   detach,
-  localTreeIssues,
+  localTreeIssueItems,
   removeNode,
   reparent,
   setNode,
@@ -77,9 +77,10 @@ export function useTreeDraft(connectors: () => ConnectorRow[] = () => []) {
   const dirty = computed(() => snapshot() !== baseline)
   const canUndo = computed(() => undoStack.value.length > 0)
   const canRedo = computed(() => redoStack.value.length > 0)
-  const issues = computed(() =>
-    localTreeIssues({ nodes: nodes.value, segments: segments.value }, connectors())
+  const issueItems = computed(() =>
+    localTreeIssueItems({ nodes: nodes.value, segments: segments.value }, connectors())
   )
+  const issues = computed(() => issueItems.value.map((item) => item.text))
 
   function data(): TreeData {
     return { nodes: nodes.value, segments: segments.value }
@@ -226,6 +227,7 @@ export function useTreeDraft(connectors: () => ConnectorRow[] = () => []) {
     dirty,
     canUndo,
     canRedo,
+    issueItems,
     issues,
     revision,
     load,

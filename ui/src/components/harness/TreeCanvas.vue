@@ -6,8 +6,8 @@
  *
  * 为什么换：`preserveAspectRatio` 那套会让 16 个节点永远缩到能塞进 560px 抽屉，
  * 每个点只剩二十来像素，名字根本读不出来，也不像一张线束走向。现在按
- * `layoutFlow` 摆（主干沿 x 按段长等比、吊线往下排），视口自己平移缩放，
- * 默认**原大打开**：一进来读到的是前几段，后面靠底部概览条跳，而不是一团。
+ * `layoutFlow` 摆（主干沿 x 按段长等比、吊线上下交替），视口自己平移缩放，
+ * 默认**原大打开**：一进来读到的是前几段，后面靠二维小地图跳，而不是一团。
  *
  * 三条仍然成立：只画不存（坐标算出来的）、永远等于草稿里的数据、画不出来时不假装能画。
  * 拖拽语义也没变：**拖到一个节点上 = 挂到它下面**，不是「把盒子挪到那儿」。
@@ -16,6 +16,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import type { ConnectorRow, TreeNodeRow, TreeSegmentRow } from '../../api/harness'
 import {
+  attachIssue,
   branchChainOf,
   branchLabels,
   clipText,
@@ -25,12 +26,17 @@ import {
   type FlowEdge,
   type Point
 } from '../../ui/harnessTree'
+import type { ContextMenuHeader, ContextMenuRow } from '../../ui/contextMenu'
+import type { TreeProblem, TreeProblemTarget } from '../../ui/treeProblems'
 import { usePinchZoom } from '../../composables/usePinchZoom'
+import ContextMenu from '../common/ContextMenu.vue'
+import TreeMinimap from './TreeMinimap.vue'
+import { visibleWorldRect, viewIntersectsContent } from '../../ui/treeMinimap'
 const props = defineProps<{
   nodes: TreeNodeRow[]
   segments: TreeSegmentRow[]
-  /** 后端算的问题 + 本地看出来的问题：非空时头部挂一个胶囊，点开列。 */
-  problems: string[]
+  /** 后端算的问题 + 本地看出来的问题：非空时头部挂一个胶囊，点开列；带 target 的可点定位。 */
+  problems: TreeProblem[]
   /** 接插件：节点上要显示编号与型号。 */
   connectors: ConnectorRow[]
   /** 正在铺初版（按钮转圈）。 */
@@ -39,6 +45,10 @@ const props = defineProps<{
   editable?: boolean
   /** 当前选中的节点 / 分支段 id。 */
   selectedId?: string
+  /** 切换线束 / 重读时变化，用来把视口复位到合适位置。 */
+  resetKey?: string
+  /** 属性 / 工艺侧边抽屉是否展开：展开时选中项若被抽屉盖住，自动挪到剩余可见区。 */
+  drawerOpen?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -47,6 +57,14 @@ const emit = defineEmits<{
   pick: [payload: { kind: 'node' | 'edge'; id: string } | null]
   /** 把 `id` 挂到 `parentId` 下面（拖拽落点）。 */
   move: [payload: { id: string; parentId: string }]
+  /** 画布右键 / 长按菜单里选的动作，真正改草稿仍由父组件做。 */
+  command: [
+    payload: {
+      kind: 'props' | 'addChild' | 'remove' | 'removeEdge'
+      target: 'node' | 'edge'
+      id: string
+    }
+  ]
 }>()
 
 /**
@@ -63,6 +81,7 @@ const seedLabel = computed(() => (props.nodes.length === 0 ? '按接插件铺一
 const layout = computed(() => layoutFlow(props.nodes, props.segments))
 const byId = computed(() => new Map(props.nodes.map((node) => [node.id, node])))
 const points = computed(() => new Map(layout.value.nodes.map((node) => [node.id, node])))
+const edgesById = computed(() => new Map(layout.value.edges.map((edge) => [edge.id, edge])))
 
 /** 名字与段号都是派生的：与画板同一份 `branchLabels` / `segmentNumbers`。 */
 const labels = computed(() => branchLabels(props.nodes, props.segments))
@@ -84,10 +103,18 @@ const touched = ref(false)
 
 const MIN_K = 0.3
 const MAX_K = 2.6
-/** 底部概览条占的高度：内容不许躲到它后面。 */
-const MINI_H = 52
 
-const usable = computed(() => ({ w: size.value.w, h: Math.max(80, size.value.h - MINI_H) }))
+/** 触屏端（安卓平板 / 粗指针）：字号、热区和手势阈值都要比桌面大一档。 */
+function detectTouchMode(): boolean {
+  if (typeof document === 'undefined') return false
+  if (document.documentElement.classList.contains('is-android')) return true
+  return typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true
+}
+const touchMode = ref(detectTouchMode())
+const hitRadius = computed(() => (touchMode.value ? 22 : 13))
+
+/** 不再给底部概览条留高度：小地图是浮层，画布整块可用。 */
+const usable = computed(() => ({ w: size.value.w, h: Math.max(80, size.value.h) }))
 
 let observer: ResizeObserver | null = null
 
@@ -172,10 +199,6 @@ function isUnnamed(id: string): boolean {
   return (node.name ?? '').trim() === ''
 }
 
-function isPlug(id: string): boolean {
-  return byId.value.get(id)?.kind === '接插件'
-}
-
 function kindClass(id: string): string {
   switch (byId.value.get(id)?.kind) {
     case '接插件':
@@ -216,7 +239,7 @@ function subOf(id: string): string {
 }
 
 /**
- * 边上那句话：`L3 1.40`（段号 + 米数），没量长度写「未填」。
+ * 边上那句话：`L3 1400`（段号 + 毫米数），没量长度写「未填」。
  *
  * 段号是**派生**的（`segmentNumbers`），不写进数据：改结构时跟着重排，
  * 存死一个号的话人一挪节点就要手工重排。
@@ -224,7 +247,7 @@ function subOf(id: string): string {
 function edgeText(edge: FlowEdge): string {
   const no = numbers.value.get(edge.id) ?? ''
   const mm = edge.lengthMm
-  const len = mm === null ? '未填' : (mm / 1000).toFixed(2)
+  const len = mm === null ? '未填' : String(Math.round(mm))
   return no === '' ? len : `${no} ${len}`
 }
 
@@ -305,10 +328,10 @@ const drag = ref<{ id: string; x: number; y: number; moved: boolean; over: strin
 const panning = ref(false)
 let panStart: { x: number; y: number; tx: number; ty: number; moved: boolean } | null = null
 
-/** 指针落在哪个节点上（标记只有几像素，给 16px 的宽容）。 */
+/** 指针落在哪个节点上（标记只有几像素，给 16px 的宽容；触屏放宽）。 */
 function hitTest(point: Point, ignore: string): string | null {
   let best: string | null = null
-  let bestDist = 16
+  let bestDist = touchMode.value ? 30 : 16
   for (const node of layout.value.nodes) {
     if (node.id === ignore) continue
     const dist = Math.hypot(point.x - node.x, point.y - node.y)
@@ -321,14 +344,29 @@ function hitTest(point: Point, ignore: string): string | null {
 }
 
 function onNodeDown(event: PointerEvent, id: string): void {
-  if (!props.editable) return
+  if (!props.editable || event.button !== 0) return
   const point = toContent(event)
   drag.value = { id, x: point.x, y: point.y, moved: false, over: null }
   svg.value?.setPointerCapture(event.pointerId)
+  startLongPress(event, 'node', id)
+}
+
+/** 分支段：按下先记着，抬手没长按才选中；触摸按住弹菜单时不抢开属性抽屉。 */
+function onEdgeDown(event: PointerEvent, id: string): void {
+  if (!props.editable || event.button !== 0) return
+  edgePress = {
+    id,
+    x: event.clientX,
+    y: event.clientY,
+    pointerId: event.pointerId
+  }
+  svg.value?.setPointerCapture(event.pointerId)
+  startLongPress(event, 'edge', id)
 }
 
 /** 空白处按下 = 准备平移（只有落在背景上才算，压到节点 / 边上不能拿走）。 */
 function onCanvasDown(event: PointerEvent): void {
+  if (event.button !== 0) return
   const target = event.target as Element | null
   if (target?.classList.contains('backdrop') !== true) return
   panStart = { x: event.clientX, y: event.clientY, tx: tx.value, ty: ty.value, moved: false }
@@ -359,17 +397,21 @@ usePinchZoom({
     ty.value += dy
   },
   onPinchStart: () => {
+    cancelLongPress()
     drag.value = null
+    edgePress = null
     panStart = null
     panning.value = false
   }
 })
 
 function onPointerMove(event: PointerEvent): void {
+  maybeCancelLongPress(event)
   const current = drag.value
   if (current) {
     const point = toContent(event)
-    if (!current.moved && Math.hypot(point.x - current.x, point.y - current.y) < 4) return
+    const dragThreshold = touchMode.value ? 6 : 4
+    if (!current.moved && Math.hypot(point.x - current.x, point.y - current.y) < dragThreshold) return
     current.moved = true
     current.x = point.x
     current.y = point.y
@@ -386,7 +428,23 @@ function onPointerMove(event: PointerEvent): void {
   ty.value = panStart.ty + dy
 }
 
+function onPointerCancel(): void {
+  cancelLongPress()
+  drag.value = null
+  edgePress = null
+  panStart = null
+  panning.value = false
+}
+
 function onPointerUp(event: PointerEvent): void {
+  cancelLongPress()
+  if (edgePress && edgePress.pointerId === event.pointerId) {
+    const pressed = edgePress
+    edgePress = null
+    svg.value?.releasePointerCapture(event.pointerId)
+    emit('pick', { kind: 'edge', id: pressed.id })
+    return
+  }
   const current = drag.value
   if (current) {
     drag.value = null
@@ -411,39 +469,230 @@ function onPointerUp(event: PointerEvent): void {
 /** 拖到没有节点的地方 = 什么也不做（松开在原地，数据一点没变）。 */
 const dragFrom = computed(() => (drag.value ? points.value.get(drag.value.id) ?? null : null))
 
-// ───────────────────────────── 概览条 ─────────────────────────────
-
-const miniDots = computed(() =>
-  layout.value.nodes.map((node) => ({
-    id: node.id,
-    left: (node.x / (layout.value.width || 1)) * 100,
-    plug: isPlug(node.id),
-    trunk: layout.value.trunkOrder.includes(node.id),
-    hi: node.id === focusId.value
-  }))
-)
-
-/** 当前视口在整条上的位置（百分比），概览条那个框。 */
-const viewRect = computed(() => {
-  const w = layout.value.width || 1
-  const left = (0 - tx.value) / k.value / w * 100
-  const right = (size.value.w - tx.value) / k.value / w * 100
-  const L = Math.max(-1, Math.min(100, left))
-  const R = Math.max(L, Math.min(101, right))
-  return { left: L, width: Math.max(0.6, R - L) }
+/** 拖到某节点上会不会被拒（自己 / 已是下级 / 成环）。先算出来，拖的时候就能标红。 */
+const dragIssue = computed(() => {
+  const current = drag.value
+  if (!current || !current.moved || !current.over) return ''
+  return attachIssue(props.nodes, props.segments, current.id, current.over) ?? ''
 })
 
-/** 点概览条哪儿，就把视口中心挪到哪一段（8 米的束靠它跳）。 */
-function jumpMini(event: PointerEvent): void {
-  const bar = (event.currentTarget as HTMLElement).getBoundingClientRect()
-  const pct = Math.min(1, Math.max(0, (event.clientX - bar.left) / bar.width))
-  touched.value = true
-  tx.value = usable.value.w / 2 - pct * layout.value.width * k.value
+const dragHint = computed(() => {
+  const current = drag.value
+  if (!current || !current.moved) return ''
+  if (!current.over) return '拖到另一个节点上即可改上级'
+  if (dragIssue.value) return dragIssue.value
+  return `松手挂到「${titleOf(current.over)}」下面`
+})
+
+// ───────────────────────────── 右键 / 长按菜单 ─────────────────────────────
+
+type CanvasMenuTarget = 'node' | 'edge'
+const menu = ref<{ x: number; y: number; target: CanvasMenuTarget; id: string } | null>(null)
+
+const menuHeader = computed<ContextMenuHeader | null>(() => {
+  const current = menu.value
+  if (!current) return null
+  if (current.target === 'node') {
+    return { title: titleOf(current.id), badge: byId.value.get(current.id)?.kind ?? '' }
+  }
+  const edge = layout.value.edges.find((item) => item.id === current.id)
+  return { title: edge ? `分支段 ${edgeText(edge)}` : '分支段', badge: numbers.value.get(current.id) ?? '' }
+})
+
+const menuItems = computed<ContextMenuRow[]>(() => {
+  const current = menu.value
+  if (!current) return []
+  if (current.target === 'node') {
+    const node = byId.value.get(current.id)
+    if (!node) return []
+    const isConnector = node.kind === '接插件'
+    const rows: ContextMenuRow[] = [
+      { kind: 'props', label: '编辑属性' },
+      { kind: 'addChild', label: '加下级' },
+      { separator: true }
+    ]
+    if (isConnector) {
+      rows.push({ hintText: '接插件节点由线束清单维护，这里只能调走向' })
+    } else {
+      rows.push({ kind: 'remove', label: '删除节点', danger: true })
+    }
+    return rows
+  }
+  return [
+    { kind: 'props', label: '编辑分支段' },
+    { separator: true },
+    { kind: 'removeEdge', label: '删除分支段', danger: true }
+  ]
+})
+
+function openCanvasMenu(x: number, y: number, target: CanvasMenuTarget, id: string): void {
+  menu.value = { x, y, target, id }
 }
+
+function onMenuPick(kind: string): void {
+  const current = menu.value
+  menu.value = null
+  if (!current) return
+  if (kind !== 'props' && kind !== 'addChild' && kind !== 'remove' && kind !== 'removeEdge') return
+  emit('command', { kind, target: current.target, id: current.id })
+}
+
+function onCanvasContext(event: MouseEvent): void {
+  event.preventDefault()
+  if (!props.editable) return
+  const el = event.target as Element | null
+  const nodeEl = el?.closest?.('[data-node-id]') ?? null
+  if (nodeEl) {
+    const id = nodeEl.getAttribute('data-node-id') ?? ''
+    if (id) openCanvasMenu(event.clientX, event.clientY, 'node', id)
+    return
+  }
+  const edgeEl = el?.closest?.('[data-edge-id]') ?? null
+  if (edgeEl) {
+    const id = edgeEl.getAttribute('data-edge-id') ?? ''
+    if (id) openCanvasMenu(event.clientX, event.clientY, 'edge', id)
+    return
+  }
+  menu.value = null
+}
+
+// 触摸长按：按住节点 / 分支段 550ms 弹同一套菜单；动一下就取消，不和拖拽抢。
+let edgePress: { id: string; x: number; y: number; pointerId: number } | null = null
+let longPress: {
+  timer: number
+  pointerId: number
+  x: number
+  y: number
+  target: CanvasMenuTarget
+  id: string
+} | null = null
+
+function cancelLongPress(): void {
+  if (!longPress) return
+  window.clearTimeout(longPress.timer)
+  longPress = null
+}
+
+function startLongPress(event: PointerEvent, target: CanvasMenuTarget, id: string): void {
+  cancelLongPress()
+  if (!touchMode.value || (event.pointerType !== 'touch' && event.pointerType !== 'pen')) return
+  const x = event.clientX
+  const y = event.clientY
+  longPress = {
+    timer: window.setTimeout(() => {
+      longPress = null
+      if (target === 'node') {
+        drag.value = null
+        panning.value = false
+      } else if (target === 'edge') {
+        edgePress = null
+      }
+      openCanvasMenu(x, y, target, id)
+    }, 550),
+    pointerId: event.pointerId,
+    x,
+    y,
+    target,
+    id
+  }
+}
+
+function maybeCancelLongPress(event: PointerEvent): void {
+  if (!longPress) return
+  if (Math.hypot(event.clientX - longPress.x, event.clientY - longPress.y) > 8) {
+    cancelLongPress()
+  }
+}
+
+// ───────────────────────────── 小地图 ─────────────────────────────
+
+/** 主画布当前可见的内容区域：横向 + 纵向都算，小地图据此画视口框。 */
+const viewport = computed(() =>
+  visibleWorldRect(tx.value, ty.value, k.value, usable.value.w, usable.value.h)
+)
+
+/** 小地图拖视口：直接改平移，内容不动、只挪视角。 */
+function onMiniPan(next: { tx: number; ty: number }): void {
+  touched.value = true
+  tx.value = next.tx
+  ty.value = next.ty
+}
+
+const hintText = computed(() => {
+  if (!props.editable) return '只读'
+  return touchMode.value
+    ? '拖节点＝改上级；拖空白平移，双指缩放'
+    : '拖节点＝改上级；滚轮缩放，拖空白平移'
+})
 
 // ───────────────────────────── 问题胶囊 ─────────────────────────────
 
 const issueOpen = ref(false)
+
+/** 侧边抽屉展开时右侧被盖住的宽度：只有宽画布才让位，窄屏/安卓覆盖抽屉不留一条缝。 */
+function drawerReserve(open: boolean): number {
+  if (!open) return 0
+  const w = usable.value.w
+  if (w < 600) return 0
+  return Math.min(364, Math.round(w * 0.36))
+}
+
+function pointOfTarget(target: TreeProblemTarget | undefined): Point | null {
+  if (!target) return null
+  if (target.kind === 'node') {
+    const p = points.value.get(target.id)
+    return p ? { x: p.x, y: p.y } : null
+  }
+  const edge = edgesById.value.get(target.id)
+  if (!edge) return null
+  const a = points.value.get(edge.from)
+  const b = points.value.get(edge.to)
+  if (!a || !b) return a ?? b ?? null
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+}
+
+/** 把某个内容坐标挪到剩余可见区的中心（右边留出抽屉宽度）。 */
+function centerOnPoint(p: Point, reserve: number): void {
+  touched.value = true
+  const cx = Math.max(48, (usable.value.w - reserve) / 2)
+  const cy = Math.max(40, usable.value.h / 2)
+  tx.value = cx - p.x * k.value
+  ty.value = cy - p.y * k.value
+}
+
+/** 点问题列表里的一条：选中并把画布挪到出问题的地方。 */
+function focusProblem(problem: TreeProblem): void {
+  const target = problem.target
+  if (!target) return
+  const p = pointOfTarget(target)
+  issueOpen.value = false
+  if (!p) return
+  emit('pick', { kind: target.kind, id: target.id })
+  centerOnPoint(p, drawerReserve(props.drawerOpen === true))
+}
+
+/** 抽屉展开 / 选中项变化：选中目标若压在抽屉下面（或跑出可视区），自动挪回可见区。 */
+watch(
+  () => [props.selectedId, props.drawerOpen, layout.value] as const,
+  () => {
+    if (!props.drawerOpen || !props.selectedId || drag.value || panning.value) return
+    const id = props.selectedId
+    const target: TreeProblemTarget = byId.value.has(id)
+      ? { kind: 'node', id }
+      : { kind: 'edge', id }
+    const p = pointOfTarget(target)
+    if (!p) return
+    const reserve = drawerReserve(true)
+    if (reserve <= 0) return
+    const sx = p.x * k.value + tx.value
+    const sy = p.y * k.value + ty.value
+    const right = usable.value.w - reserve - 18
+    if (sx > right || sx < 18 || sy < 18 || sy > usable.value.h - 18) {
+      centerOnPoint(p, reserve)
+    }
+  },
+  { flush: 'post' }
+)
 
 // ───────────────────────────── 生命周期 ─────────────────────────────
 
@@ -462,7 +711,11 @@ onMounted(() => {
   measure()
   home()
 })
-onBeforeUnmount(() => observer?.disconnect())
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  cancelLongPress()
+  edgePress = null
+})
 
 watch(
   stage,
@@ -475,23 +728,42 @@ watch(
 )
 
 watch(
-  () => [layout.value.nodes.length, layout.value.width],
+  () => [layout.value.nodes.length, layout.value.width, layout.value.height],
   () => {
-    if (!touched.value) home()
+    if (!touched.value) {
+      home()
+      return
+    }
+    // 切了线束 / 重铺后内容整个换了：旧视口压在新树上完全看不见，就回默认视角
+    if (!viewIntersectsContent(viewport.value, layout.value.width, layout.value.height)) {
+      touched.value = false
+      home()
+    }
   }
+)
+
+/** 显式切换线束 / 重读：无论之前有没有动过视口，都回到新线束的默认视角。 */
+watch(
+  () => props.resetKey,
+  () => {
+    touched.value = false
+    home()
+  },
+  { flush: 'post' }
 )
 </script>
 
 <template>
-  <div class="panel" :class="{ panning }">
+  <div class="panel" :class="{ panning, touch: touchMode }">
     <div class="head">
-      <span class="note">{{ editable ? '拖节点＝挂到它下面；滚轮缩放，拖空白平移' : '只读' }}</span>
+      <span class="note" :class="{ bad: Boolean(dragIssue) }">{{ dragHint || hintText }}</span>
       <span class="fill" />
       <button
         v-if="problems.length"
         type="button"
         class="pill warn"
-        :title="problems.join('\n')"
+        :title="problems.map((item) => item.text).join('\n')"
+        :aria-expanded="issueOpen"
         @click="issueOpen = !issueOpen"
       >
         <span class="dot" />{{ problems.length }} 处待核
@@ -500,6 +772,7 @@ watch(
       <el-button
         v-if="canSeed"
         size="small"
+        :class="{ subtle: nodes.length > 0 }"
         :loading="busy"
         :title="nodes.length === 0 ? '把接插件按顺序串成一条链，再在上面改' : '清掉现有的分支点与段长，只按接插件重排一条链（接插件节点 id 不变）'"
         @click="emit('seed')"
@@ -510,7 +783,19 @@ watch(
 
     <div v-if="issueOpen && problems.length" class="plist">
       <ul>
-        <li v-for="(text, index) in problems" :key="index">{{ text }}</li>
+        <li v-for="(problem, index) in problems" :key="`${problem.text}-${index}`">
+          <button
+            v-if="problem.target"
+            type="button"
+            class="plink"
+            title="点击定位到画布"
+            @click="focusProblem(problem)"
+          >
+            {{ problem.text }}
+            <span class="ploc">定位</span>
+          </button>
+          <span v-else class="ptext">{{ problem.text }}</span>
+        </li>
       </ul>
     </div>
 
@@ -534,7 +819,8 @@ watch(
         @pointerdown="onCanvasDown"
         @pointermove="onPointerMove"
         @pointerup="onPointerUp"
-        @pointercancel="onPointerUp"
+        @pointercancel="onPointerCancel"
+        @contextmenu.prevent="onCanvasContext"
         @wheel.prevent="onWheel"
       >
         <rect class="backdrop" x="0" y="0" :width="size.w" :height="size.h" />
@@ -545,6 +831,7 @@ watch(
             v-for="edge in layout.edges"
             :key="edge.id"
             class="seg"
+            :data-edge-id="edge.id"
             :class="{
               on: selectedId === edge.id,
               dim: dimmed.has(edge.from) || dimmed.has(edge.to)
@@ -555,7 +842,7 @@ watch(
               v-if="editable"
               class="edge-hit"
               :d="edgePath(edge)"
-              @pointerdown.stop="emit('pick', { kind: 'edge', id: edge.id })"
+              @pointerdown.stop="onEdgeDown($event, edge.id)"
             />
             <text
               class="seglab"
@@ -579,6 +866,7 @@ watch(
           <circle
             v-if="drag && drag.moved && drag.over"
             class="ghost-ring"
+            :class="{ bad: Boolean(dragIssue) }"
             :cx="points.get(drag.over as string)?.x ?? 0"
             :cy="points.get(drag.over as string)?.y ?? 0"
             r="15"
@@ -589,12 +877,14 @@ watch(
             v-for="node in layout.nodes"
             :key="node.id"
             class="node"
+            :data-node-id="node.id"
             :class="{
               on: selectedId === node.id,
               unnamed: isUnnamed(node.id),
               dimnode: dimmed.has(node.id),
               dragging: drag?.id === node.id && drag.moved,
-              over: drag?.over === node.id
+              over: drag?.over === node.id,
+              'over-bad': drag?.over === node.id && Boolean(dragIssue)
             }"
             :transform="`translate(${node.x} ${node.y})`"
             @pointerenter="hoverId = node.id"
@@ -628,8 +918,8 @@ watch(
             />
             <circle v-else class="mark junc" cx="0" cy="0" r="5.2" />
 
-            <text class="nlab t" x="0" y="18">{{ titleOf(node.id) }}</text>
-            <text class="nlab s" x="0" y="29">{{ subOf(node.id) }}</text>
+            <text class="nlab t" x="0" :y="touchMode ? 20 : 18">{{ titleOf(node.id) }}</text>
+            <text class="nlab s" x="0" :y="touchMode ? 32 : 29">{{ subOf(node.id) }}</text>
           </g>
 
           <!-- 命中层：透明圆压在所有线之上，点节点一定先中节点，不会被 15px 宽的线段抢走 -->
@@ -638,9 +928,10 @@ watch(
               v-for="node in layout.nodes"
               :key="`hit-${node.id}`"
               class="hit"
+              :data-node-id="node.id"
               :cx="node.x"
               :cy="node.y"
-              r="13"
+              :r="hitRadius"
               @pointerdown.stop="onNodeDown($event, node.id)"
               @pointerenter="hoverId = node.id"
               @pointerleave="hoverId = hoverId === node.id ? '' : hoverId"
@@ -657,21 +948,30 @@ watch(
         <button type="button" class="fit" title="整棵塞进一屏" @click="fit">适应</button>
       </div>
 
-      <!-- 概览条：整条按 x 比例摊成一轨，框是当前视口，点哪儿跳哪儿 -->
-      <div class="mini" title="点一下把视口移到这一段" @pointerdown="jumpMini">
-        <div class="mline" />
-        <span
-          v-for="dot in miniDots"
-          :key="dot.id"
-          class="mdot"
-          :class="{ c: dot.plug, t: dot.trunk, hi: dot.hi }"
-          :style="{ left: `${dot.left.toFixed(3)}%` }"
-        />
-        <div class="mvp" :style="{ left: `${viewRect.left}%`, width: `${viewRect.width}%` }" />
-        <span class="mlab">整条 · 点这里跳</span>
-      </div>
+      <!-- 二维小地图：浮在左下，不占画布高度；可折叠、可点跳、可拖视口 -->
+      <TreeMinimap
+        :layout="layout"
+        :nodes="nodes"
+        :selected-id="selectedId"
+        :focus-id="focusId"
+        :view="viewport"
+        :zoom="k"
+        :reset-key="resetKey"
+        @pan="onMiniPan"
+      />
       </div>
     </template>
+
+    <ContextMenu
+      :open="Boolean(menu)"
+      :x="menu?.x ?? 0"
+      :y="menu?.y ?? 0"
+      :items="menuItems"
+      :header="menuHeader"
+      :width="204"
+      @pick="onMenuPick"
+      @close="menu = null"
+    />
   </div>
 </template>
 
@@ -711,11 +1011,29 @@ watch(
   font-size: var(--font-size-xs);
 }
 
+/* 已有节点时「重铺一版」是低频破坏性动作，降到轻量文字按钮，别和问题胶囊抢注意力 */
+.head :deep(.el-button.subtle) {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+.head :deep(.el-button.subtle:hover) {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+
 .fill {
   flex: 1;
 }
 
+.note.bad {
+  color: var(--danger);
+  font-weight: 600;
+}
+
 .note {
+  min-width: 0;
   color: var(--hint-text);
   font-size: var(--font-size-xs);
   white-space: nowrap;
@@ -778,10 +1096,46 @@ watch(
 
 .plist li {
   list-style: none;
-  padding: 5px 12px;
+  padding: 0;
   font-size: var(--font-size-sm);
   line-height: 1.6;
   color: var(--danger);
+}
+
+.plist .ptext {
+  display: block;
+  padding: 5px 12px;
+}
+
+.plist .plink {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.plist .plink:hover,
+.plist .plink:focus-visible {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.plist .ploc {
+  flex: none;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: rgba(217, 59, 48, 0.1);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
 }
 
 .empty {
@@ -800,7 +1154,7 @@ watch(
   max-width: 560px;
 }
 
-/* 画布那一块：头部以下、概览条以上，viewBox 与它同尺寸，点击才 1:1 */
+/* 画布那一块：头部以下整块可用，viewBox 与它同尺寸，点击才 1:1 */
 .stage {
   position: relative;
   flex: 1;
@@ -885,6 +1239,10 @@ watch(
   stroke-dasharray: 5 3;
 }
 
+.ghost-ring.bad {
+  stroke: var(--danger);
+}
+
 .node {
   cursor: pointer;
 }
@@ -966,6 +1324,10 @@ watch(
   stroke-dasharray: 5 3;
 }
 
+.node.over-bad .nh {
+  stroke: var(--danger);
+}
+
 .nlab {
   text-anchor: middle;
   paint-order: stroke;
@@ -988,11 +1350,11 @@ watch(
   fill: var(--accent-deep);
 }
 
-/* 缩放条：浮在画布右下，概览条上方 */
+/* 缩放条：浮在画布右下，和小地图左右错开 */
 .zoombar {
   position: absolute;
   right: 10px;
-  bottom: 60px;
+  bottom: 10px;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -1035,71 +1397,25 @@ watch(
   color: var(--muted);
 }
 
-/* 概览条 */
-.mini {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 52px;
-  overflow: hidden;
-  background: rgba(255, 255, 255, 0.95);
-  border-top: 1px solid var(--border);
-  cursor: crosshair;
-  z-index: 2;
+/* 触屏端：字与线的命中区都放大一档，别按桌面的像素尺寸硬点 */
+.panel.touch .seglab {
+  font-size: 10px;
 }
 
-.mline {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 27px;
-  height: 2px;
-  background: #dfe4eb;
+.panel.touch .nlab.t {
+  font-size: 12px;
 }
 
-.mdot {
-  position: absolute;
-  top: 23px;
-  width: 6px;
-  height: 6px;
-  margin-left: -3px;
-  border-radius: 50%;
-  background: #98a1b0;
+.panel.touch .nlab.s {
+  font-size: 10px;
 }
 
-.mdot.c {
-  width: 7px;
-  height: 7px;
-  margin-left: -3.5px;
-  top: 22.5px;
-  border-radius: var(--radius-micro);
-  background: var(--accent);
+.panel.touch .seg .edge-hit {
+  stroke-width: 24;
 }
 
-.mdot.t {
-  background: var(--text);
-}
-
-.mdot.hi {
-  background: var(--accent-deep);
-  box-shadow: 0 0 0 2px rgba(74, 105, 189, 0.22);
-}
-
-.mvp {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  border: 1px solid var(--accent);
-  background: rgba(74, 105, 189, 0.1);
-}
-
-.mlab {
-  position: absolute;
-  left: 8px;
-  bottom: 4px;
-  font-size: 9.5px;
-  color: var(--hint-text);
-  pointer-events: none;
+.panel.touch .zoombar button {
+  width: var(--control-h-xl);
+  height: var(--control-h-xl);
 }
 </style>

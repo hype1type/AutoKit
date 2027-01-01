@@ -11,7 +11,16 @@
 - `crates/carre-tauri/tauri.conf.json` 的 `version`
 - `ui/package.json` 的 `version`
 
-## 2. 写更新说明并打标签
+## 2. 补更新说明页记录
+
+设置 → 更新说明的内容来自 `ui/src/ui/releaseNotesData.json`（随安装包内置，无需联网）。每次升版本号时同步在数组最前面补一条记录，字段为：
+
+- `version`、`date`、`title`、`summary`、`modules`
+- `sections`：按 `feat`（新功能）、`opt`（优化）、`fix`（修复）分组的 `items`
+
+`ui/tests/releaseNotes.test.ts` 会校验最新记录的版本号与 `ui/package.json` 一致，并检查数据顺序与字段完整性；补完再跑单测，避免升了版本却漏写更新说明。
+
+## 3. 写更新说明并打标签
 
 用附注标签（`-a`）写更新说明，`--cleanup=verbatim` 用来保留 Markdown 标题前的 `#`（Git 默认会把它当注释删掉）：
 
@@ -27,7 +36,7 @@ git push origin v1.30.28
 
 说明可以只写要点；如果只是轻量标签（没写说明），工作流会自动用「上一个 `v*` 标签..当前标签」的提交标题生成更新说明。首个版本没有上一个标签时，最多列出最近 20 条提交。
 
-## 3. Release 页面会自动包含
+## 4. Release 页面会自动包含
 
 - **更新说明**：附注标签正文（没有正文时自动生成）+ 上一个版本以来的提交记录
 - **下载列表**：

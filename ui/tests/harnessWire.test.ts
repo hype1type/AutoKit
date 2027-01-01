@@ -37,7 +37,7 @@ import {
   lengthText,
   localIssues,
   localStats,
-  metersText,
+  totalLengthText,
   parseLengthMm,
   splitEndpoint,
   wireColorLabel
@@ -293,12 +293,13 @@ describe('即时统计', () => {
     expect(stats.duplicateNo).toBe(2)
   })
 
-  it('长度显示：毫米进、米出，0 与负数给空串（不是 0.00）', () => {
-    expect(metersText(1500)).toBe('1.50')
-    expect(metersText(2000)).toBe('2.00')
-    expect(metersText(250)).toBe('0.25')
-    expect(metersText(0)).toBe('')
-    expect(metersText(-5)).toBe('')
+  it('长度合计按毫米显示，0 与负数给空串（不是 0 mm）', () => {
+    expect(totalLengthText(1500)).toBe('1500')
+    expect(totalLengthText(2000)).toBe('2000')
+    expect(totalLengthText(250)).toBe('250')
+    expect(totalLengthText(1234.6)).toBe('1235')
+    expect(totalLengthText(0)).toBe('')
+    expect(totalLengthText(-5)).toBe('')
   })
 })
 
