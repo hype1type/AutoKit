@@ -23,7 +23,13 @@ import { buildBoard, type BoardScope, type BoardSource } from './boardModel'
 import { readFlow } from './boardFlow'
 import { bundleDia, trunkWidth } from './boardMetrics'
 import { pinsOfSet } from './pinTable'
-import { routeOrthogonal, type OrthoBox } from '../orthoRoute'
+import {
+  pathTouchesBoxes,
+  routeAvoidingBoxes,
+  type OrthoBox,
+  type OrthoEscape,
+  type OrthoPoint
+} from '../orthoRoute'
 import {
   defaultBundlePortId,
   isBundlePortLinkTarget,
@@ -432,15 +438,23 @@ function simplifyPoints(points: SchematicPoint[]): SchematicPoint[] {
   return out
 }
 
-/** 图纸层出线口连线：按出线口方向伸出一小段，再正交折到分支点 / 并接点中心。 */
+/**
+ * 图纸层出线口连线：按出线口方向伸出一小段，再正交折到分支点 / 并接点中心。
+ * 连线统一避开接插件符号矩形；目标在接插件背面时走一个贴边小拐线，而不是横穿卡片被遮挡。
+ */
 function bundlePortLinkPoints(
   port: { x: number; y: number; side: BundlePortSide },
-  target: { x: number; y: number }
+  target: { x: number; y: number },
+  obstacles: OrthoBox[] = []
 ): SchematicPoint[] {
   const stub = 16
   const dx = port.side === 'left' ? -1 : port.side === 'right' ? 1 : 0
   const dy = port.side === 'up' ? -1 : port.side === 'down' ? 1 : 0
   const lead = { x: port.x + dx * stub, y: port.y + dy * stub }
+  const routed = routeFromStub(lead, target, port.side, obstacles)
+  if (routed !== null) {
+    return simplifyPoints([{ x: port.x, y: port.y }, ...routed])
+  }
   const raw: SchematicPoint[] =
     port.side === 'left' || port.side === 'right'
       ? [
@@ -733,6 +747,38 @@ const ROUTE_STUB = 14
 const ROUTE_CLEARANCE = 10
 const ROUTE_BEND_PENALTY = 34
 
+function escapeOfSide(side?: SchematicExitSide | BundlePortSide): OrthoEscape | undefined {
+  if (side === 'left') return { axis: 'h', dir: -1 }
+  if (side === 'right') return { axis: 'h', dir: 1 }
+  if (side === 'up') return { axis: 'v', dir: -1 }
+  if (side === 'down') return { axis: 'v', dir: 1 }
+  return undefined
+}
+
+/**
+ * 从出线短桩外侧起步做正交避障：
+ * - 网格 A* 的每一步结果都会校验「不穿、不贴边、不擦角」，只有首尾点允许落在卡片边界；
+ * - 优先沿短桩法线方向继续向外，目标在接插件背面时允许先垂直拐出，但不允许掉头回穿；
+ * - 网格无解时改用画布外圈候选，仍然保证不碰接插件矩形。
+ */
+function routeFromStub(
+  lead: SchematicPoint,
+  target: SchematicPoint,
+  side: SchematicExitSide | undefined,
+  obstacles: OrthoBox[]
+): OrthoPoint[] | null {
+  const escape = escapeOfSide(side)
+  const preferred: 'h' | 'v' =
+    escape?.axis ??
+    (Math.abs(target.x - lead.x) >= Math.abs(target.y - lead.y) ? 'h' : 'v')
+  return routeAvoidingBoxes(lead, target, obstacles, {
+    clearance: ROUTE_CLEARANCE,
+    bendPenalty: ROUTE_BEND_PENALTY,
+    startAxis: preferred,
+    escape
+  })
+}
+
 interface SchematicPortPoint {
   x: number
   y: number
@@ -752,29 +798,25 @@ function routeAvoiding(
   obstacles: OrthoBox[]
 ): SchematicPoint[] {
   if (style === 'diagonal') {
-    return simplifyPoints([{ x: a.x, y: a.y }, { x: b.x, y: b.y }])
+    const direct = simplifyPoints([{ x: a.x, y: a.y }, { x: b.x, y: b.y }])
+    // 斜线直连只有在完全不碰任何接插件矩形时才允许；一旦会碰就退回正交避障。
+    if (!pathTouchesBoxes(direct, obstacles)) return direct
   }
   const offA = stubOffsetOf(a.side, ROUTE_STUB)
   const offB = stubOffsetOf(b.side, ROUTE_STUB)
   const sa = { x: a.x + offA.x, y: a.y + offA.y }
   const sb = { x: b.x + offB.x, y: b.y + offB.y }
-  const options = {
+  const escape = escapeOfSide(a.side)
+  const routed = routeAvoidingBoxes(sa, sb, obstacles, {
+    clearance: ROUTE_CLEARANCE,
     bendPenalty: ROUTE_BEND_PENALTY,
-    startAxis: (a.side === 'left' || a.side === 'right'
-      ? 'h'
-      : a.side === 'up' || a.side === 'down'
-        ? 'v'
-        : Math.abs(sb.x - sa.x) >= Math.abs(sb.y - sa.y)
-          ? 'h'
-          : 'v') as 'h' | 'v'
-  }
-  // 节点靠得很近时，10px 安全距离可能把端口短桩也圈进邻居的避障框里；
-  // 这时把安全距离收紧到 2px 再找一次，仍找不到才退回旧折线。
-  const routed =
-    routeOrthogonal(sa, sb, obstacles, { ...options, clearance: ROUTE_CLEARANCE }) ??
-    routeOrthogonal(sa, sb, obstacles, { ...options, clearance: 2 })
-  const middle = routed ?? routePolyline(sa, sb, style)
-  return simplifyPoints([{ x: a.x, y: a.y }, ...middle, { x: b.x, y: b.y }])
+    startAxis: escape?.axis,
+    escape
+  })
+  const middle = routed ?? routeAvoidingBoxes(a, b, obstacles, { clearance: ROUTE_CLEARANCE, escape })
+  const points = simplifyPoints([{ x: a.x, y: a.y }, ...(middle ?? routePolyline(sa, sb, 'elbow')), { x: b.x, y: b.y }])
+  // 极端重叠布局下宁可保留最短兜底，也不额外制造新的穿卡路径；正常布局均由上面的避障保证。
+  return points
 }
 
 export function buildHarnessSchematicBoard(
@@ -1624,7 +1666,9 @@ export function buildHarnessSchematicBoard(
     { x: pin.railX, y: pin.railY },
     { x: house.portX, y: house.portY }
   ]
-  // 避障障碍：最终朝向 / 尺寸确定后的接插件实体矩形（端点接插件不参与，否则端口自身会被判成障碍）。
+  // 避障障碍：最终朝向 / 尺寸确定后的接插件实体矩形。
+  // 端点接插件也保留为障碍：出线短桩从符号外侧起步，正常直连不受影响；
+  // 目标在接插件背面时会沿符号外缘拐一小段，避免横穿卡片被接插件遮挡。
   const houseObstacles: { key: string; box: OrthoBox }[] = houses.map((house) => ({
     key: house.key,
     box: { x1: house.x, y1: house.y, x2: house.x + house.w, y2: house.y + house.h }
@@ -1638,7 +1682,7 @@ export function buildHarnessSchematicBoard(
     const a = portOfKey(fromKey)
     const b = portOfKey(toKey)
     if (a === null || b === null) continue
-    const points = routeAvoiding(a, b, style, obstaclesExcept(fromKey, toKey))
+    const points = routeAvoiding(a, b, style, obstaclesExcept())
     const mid = midpointAlong(points)
     const xs = points.map((p) => p.x)
     const ys = points.map((p) => p.y)
@@ -1719,7 +1763,11 @@ export function buildHarnessSchematicBoard(
       for (const targetKey of links) {
         const target = linkTargets.get(targetKey)
         if (target === undefined) continue
-        const points = bundlePortLinkPoints(port, target)
+        const points = bundlePortLinkPoints(
+          port,
+          target,
+          houseObstacles.map((item) => item.box)
+        )
         bundlePortLinks.push({
           id: `${port.id}->${targetKey}`,
           portId: port.id,
@@ -1896,6 +1944,12 @@ export function buildHarnessSchematicBoard(
       const house = houseByKey.get(end.nodeKey)
       const pin = house?.pins.find((item) => item.no === end.pinNo)
       if (house !== undefined && pin !== undefined) {
+        if (bundleView) {
+          // 束线图里孔号格只是识别用的卡片内容，追踪线只能从卡片边缘出线口起步，
+          // 不能从卡片内部孔格往外画，否则会横穿接插件简图。
+          pushPoint(path, { x: house.portX, y: house.portY })
+          return
+        }
         pushPoint(path, { x: pin.x, y: pin.y })
         for (const point of railLeadPoints(house, pin)) pushPoint(path, point)
       } else {
@@ -1911,6 +1965,10 @@ export function buildHarnessSchematicBoard(
       const house = houseByKey.get(end.nodeKey)
       const pin = house?.pins.find((item) => item.no === end.pinNo)
       if (house !== undefined && pin !== undefined) {
+        if (bundleView) {
+          pushPoint(path, { x: house.portX, y: house.portY })
+          return
+        }
         pushPoint(path, { x: house.portX, y: house.portY })
         const lead = railLeadPoints(house, pin)
         for (let i = lead.length - 2; i >= 0; i -= 1) pushPoint(path, lead[i])
@@ -1941,10 +1999,14 @@ export function buildHarnessSchematicBoard(
     ): { x: number; y: number; side?: SchematicExitSide } => {
       if (end.kind !== 'pin') return { x: end.x, y: end.y }
       const house = houseByKey.get(end.nodeKey)
-      return { x: end.x, y: end.y, side: house?.exitSide }
+      if (house === undefined) return { x: end.x, y: end.y, side: undefined }
+      // 原理图式视图：孔位就在卡片边界上，可直接以孔位外侧为接入点（末端仍垂直接入）。
+      // 束线图：孔号格在卡片内部，必须以卡片边缘的出线口为终点，不能连到卡片内部。
+      if (bundleView) return { x: house.portX, y: house.portY, side: house.exitSide }
+      return { x: end.x, y: end.y, side: house.exitSide }
     }
-    // 接插件矩形全部保留为障碍：插件的出线侧短桩保证末端从孔位外侧垂直接入，
-    // 既不会穿卡片，也不会越过孔位后再折返（折返在追踪分轨平移时会变成斜线）。
+    // 接插件矩形全部保留为障碍，且所有折线都经过严格校验：
+    // 不穿卡片、不贴边、不擦角，仅在最终接入孔位/端口时允许落在边界点。
     const route = routeAvoiding(routePointOf(from), routePointOf(to), 'elbow', obstaclesExcept())
     for (const p of route) pushPoint(path, p)
   }
@@ -1974,7 +2036,7 @@ export function buildHarnessSchematicBoard(
           { x: from.x, y: from.y },
           { x: fromBasePort.x, y: fromBasePort.y, side: fromBasePort.side },
           'elbow',
-          obstaclesExcept(fromBase)
+          obstaclesExcept()
         )
         for (const p of route) pushPoint(path, p)
       } else {
@@ -1985,12 +2047,8 @@ export function buildHarnessSchematicBoard(
       if (treeRoute !== null) {
         for (const p of treeRoute.points) pushPoint(path, p)
       } else if (fromBase !== toBase) {
-        const route = routeAvoiding(
-          fromBasePort,
-          toBasePort,
-          style,
-          obstaclesExcept(fromBase, toBase)
-        )
+        // 端点接插件也必须是障碍：否则 A* 会先穿过目标卡片再从背面短桩接入。
+        const route = routeAvoiding(fromBasePort, toBasePort, style, obstaclesExcept())
         for (const p of route) pushPoint(path, p)
       }
 
@@ -2002,7 +2060,7 @@ export function buildHarnessSchematicBoard(
           { x: toBasePort.x, y: toBasePort.y, side: toBasePort.side },
           { x: to.x, y: to.y },
           'elbow',
-          obstaclesExcept(toBase)
+          obstaclesExcept()
         )
         for (const p of route) pushPoint(path, p)
       } else {

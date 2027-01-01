@@ -25,6 +25,12 @@ export interface OrthoRouteOptions {
   startAxis?: 'h' | 'v'
 }
 
+export interface OrthoEscape {
+  axis: 'h' | 'v'
+  /** 从节点内部朝外的方向：水平 ±1，垂直 ±1。 */
+  dir: 1 | -1
+}
+
 interface HeapItem {
   state: number
   f: number
@@ -263,4 +269,183 @@ export function routeOrthogonal(
   }
   path.reverse()
   return simplifyPath(path)
+}
+
+const TOUCH_EPS = 0.05
+
+function intersectionExtents(a: OrthoPoint, b: OrthoPoint, box: OrthoBox): { w: number; h: number } | null {
+  const minX = Math.min(a.x, b.x)
+  const maxX = Math.max(a.x, b.x)
+  const minY = Math.min(a.y, b.y)
+  const maxY = Math.max(a.y, b.y)
+  const ix1 = Math.max(minX, Math.min(box.x1, box.x2))
+  const ix2 = Math.min(maxX, Math.max(box.x1, box.x2))
+  if (ix1 > ix2 + TOUCH_EPS) return null
+  const iy1 = Math.max(minY, Math.min(box.y1, box.y2))
+  const iy2 = Math.min(maxY, Math.max(box.y1, box.y2))
+  if (iy1 > iy2 + TOUCH_EPS) return null
+  return { w: Math.max(0, ix2 - ix1), h: Math.max(0, iy2 - iy1) }
+}
+
+/**
+ * 折线是否与节点矩形发生接触 / 碰撞。
+ *
+ * 规则比 A* 的「不穿内部」更严：
+ * - 线段穿过矩形内部、压在矩形边上、或仅在矩形角上擦过，都算碰撞；
+ * - 只有折线**首尾端点**可以落在矩形边界上（接插件孔位 / 出线口的正常接入点）；
+ *   中间拐点即使只碰到矩形角也不允许。
+ */
+export function pathTouchesBoxes(
+  points: OrthoPoint[],
+  boxes: OrthoBox[],
+  eps = TOUCH_EPS
+): boolean {
+  if (points.length < 2) return false
+  const first = points[0]
+  const last = points[points.length - 1]
+  for (let i = 0; i + 1 < points.length; i += 1) {
+    const a = points[i]
+    const b = points[i + 1]
+    for (const box of boxes) {
+      const hit = intersectionExtents(a, b, box)
+      if (hit === null) continue
+      // 有长度的重叠一定是穿入内部或贴边。
+      if (hit.w > eps || hit.h > eps) return true
+      // 单点接触只允许发生在整条折线的终点（孔位 / 出线口）。
+      const px = a.x === b.x ? a.x : Math.max(Math.min(a.x, b.x), Math.min(box.x1, box.x2))
+      const py = a.y === b.y ? a.y : Math.max(Math.min(a.y, b.y), Math.min(box.y1, box.y2))
+      const atStart =
+        i === 0 && Math.abs(px - first.x) <= eps && Math.abs(py - first.y) <= eps
+      const atEnd =
+        i === points.length - 2 && Math.abs(px - last.x) <= eps && Math.abs(py - last.y) <= eps
+      if (!atStart && !atEnd) return true
+    }
+  }
+  return false
+}
+
+function cleanOrthoPath(points: OrthoPoint[]): OrthoPoint[] {
+  const out: OrthoPoint[] = []
+  for (const pt of points) {
+    while (out.length >= 2) {
+      const a = out[out.length - 2]
+      const b = out[out.length - 1]
+      const sameX = Math.abs(a.x - b.x) < 0.5 && Math.abs(b.x - pt.x) < 0.5
+      const sameY = Math.abs(a.y - b.y) < 0.5 && Math.abs(b.y - pt.y) < 0.5
+      if (!sameX && !sameY) break
+      out.pop()
+    }
+    out.push(pt)
+  }
+  return out
+}
+
+function firstStepBacktracks(path: OrthoPoint[], escape?: OrthoEscape): boolean {
+  if (!escape || path.length < 2) return false
+  const a = path[0]
+  const b = path[1]
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return false
+  if (escape.axis === 'h') {
+    if (Math.abs(dy) >= 0.01) return false
+    return escape.dir > 0 ? dx < -0.5 : dx > 0.5
+  }
+  if (Math.abs(dx) >= 0.01) return false
+  return escape.dir > 0 ? dy < -0.5 : dy > 0.5
+}
+
+function outsideCandidates(
+  start: OrthoPoint,
+  goal: OrthoPoint,
+  boxes: OrthoBox[],
+  margin: number
+): OrthoPoint[][] {
+  if (boxes.length === 0) {
+    return [
+      cleanOrthoPath([start, { x: goal.x, y: start.y }, goal]),
+      cleanOrthoPath([start, { x: start.x, y: goal.y }, goal])
+    ]
+  }
+  const minX = Math.min(...boxes.map((b) => Math.min(b.x1, b.x2)))
+  const maxX = Math.max(...boxes.map((b) => Math.max(b.x1, b.x2)))
+  const minY = Math.min(...boxes.map((b) => Math.min(b.y1, b.y2)))
+  const maxY = Math.max(...boxes.map((b) => Math.max(b.y1, b.y2)))
+  const left = minX - margin
+  const right = maxX + margin
+  const top = minY - margin
+  const bottom = maxY + margin
+  const raw: OrthoPoint[][] = [
+    [start, { x: goal.x, y: start.y }, goal],
+    [start, { x: start.x, y: goal.y }, goal],
+    [start, { x: start.x, y: top }, { x: goal.x, y: top }, goal],
+    [start, { x: start.x, y: bottom }, { x: goal.x, y: bottom }, goal],
+    [start, { x: left, y: start.y }, { x: left, y: goal.y }, goal],
+    [start, { x: right, y: start.y }, { x: right, y: goal.y }, goal]
+  ]
+  for (const x of [left, right]) {
+    for (const y of [top, bottom]) {
+      raw.push([start, { x, y: start.y }, { x, y }, { x: goal.x, y }, goal])
+      raw.push([start, { x: start.x, y }, { x, y }, { x, y: goal.y }, goal])
+    }
+  }
+  return raw.map(cleanOrthoPath)
+}
+
+/**
+ * 避障 + 结果校验 + 外圈兜底：
+ * - 先用可见性网格 A*（优先 10px 安全距离，逐级放宽到 6 / 4 / 1 / 0.2px）找路，并校验折线不碰任何矩形；
+ * - 网格无解时再走画布外圈候选，外圈候选同样逐条校验；
+ * - 返回路径保证不穿过、不贴边、不擦角，只有首尾点允许落在障碍边界上。
+ */
+export function routeAvoidingBoxes(
+  start: OrthoPoint,
+  goal: OrthoPoint,
+  boxes: OrthoBox[],
+  options: OrthoRouteOptions & { escape?: OrthoEscape } = {}
+): OrthoPoint[] | null {
+  const bendPenalty = options.bendPenalty ?? 24
+  const preferred: 'h' | 'v' =
+    options.startAxis ??
+    (options.escape?.axis ??
+      (Math.abs(goal.x - start.x) >= Math.abs(goal.y - start.y) ? 'h' : 'v'))
+  const alternate: 'h' | 'v' = preferred === 'h' ? 'v' : 'h'
+  let backtrackFallback: OrthoPoint[] | null = null
+  for (const clearance of [options.clearance ?? 10, 6, 4, 1, 0.2]) {
+    for (const startAxis of [preferred, alternate]) {
+      const path = routeOrthogonal(start, goal, boxes, {
+        clearance,
+        bendPenalty,
+        startAxis
+      })
+      if (path === null || pathTouchesBoxes(path, boxes)) continue
+      if (firstStepBacktracks(path, options.escape)) {
+        if (backtrackFallback === null) backtrackFallback = path
+        continue
+      }
+      return path
+    }
+  }
+  if (backtrackFallback !== null) return backtrackFallback
+
+  let best: OrthoPoint[] | null = null
+  let bestLen = Number.POSITIVE_INFINITY
+  const valid: OrthoPoint[][] = []
+  for (const cand of outsideCandidates(start, goal, boxes, 16)) {
+    if (pathTouchesBoxes(cand, boxes)) continue
+    let len = 0
+    for (let i = 0; i + 1 < cand.length; i += 1) {
+      len += Math.abs(cand[i + 1].x - cand[i].x) + Math.abs(cand[i + 1].y - cand[i].y)
+    }
+    if (firstStepBacktracks(cand, options.escape)) {
+      valid.push(cand)
+      continue
+    }
+    if (len < bestLen) {
+      bestLen = len
+      best = cand
+    }
+  }
+  if (best !== null) return best
+  return valid.length > 0 ? valid[0] : null
 }

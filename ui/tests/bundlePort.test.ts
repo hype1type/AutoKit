@@ -16,6 +16,7 @@ import {
   normalizeHarnessBoardLayout
 } from '../src/ui/harnessBoard/schematicModel'
 import { diagramFrameOf } from '../src/ui/harnessBoard/diagramDocument'
+import { pathTouchesBoxes } from '../src/ui/orthoRoute'
 import HarnessSchematicLayer from '../src/components/harness/HarnessSchematicLayer.vue'
 
 function connector(id: string, code: string, name: string): ConnectorRow {
@@ -298,6 +299,36 @@ describe('出线口图纸模型与图层', () => {
     expect(board.bundlePortLinks.map((link) => link.targetKey)).toEqual(['splice:sp1'])
   })
 
+  it('出线口图纸连线也会避开接插件符号，目标在背面时贴边拐一小段', () => {
+    const source = fixture()
+    const board = buildHarnessSchematicBoard(source, {
+      exits: { 'house:c1': 'left' },
+      positions: {
+        'house:c1': { x: 200, y: 320 },
+        'branch:nb': { x: 560, y: 320 },
+        'house:c2': { x: 860, y: 320 }
+      },
+      bundlePorts: [
+        { id: 'port-c1', connector: 'c1', name: '出线口', links: ['branch:nb'] }
+      ]
+    })
+    const link = board.bundlePortLinks.find((item) => item.id === 'port-c1->branch:nb')!
+    expect(link.points.length).toBeGreaterThan(2)
+    for (let i = 0; i + 1 < link.points.length; i += 1) {
+      const a = link.points[i]
+      const b = link.points[i + 1]
+      expect(Math.abs(a.x - b.x) < 0.01 || Math.abs(a.y - b.y) < 0.01).toBe(true)
+      for (const t of [0.25, 0.5, 0.75]) {
+        const px = a.x + (b.x - a.x) * t
+        const py = a.y + (b.y - a.y) * t
+        for (const house of board.houses) {
+          const inside = px > house.x && px < house.x + house.w && py > house.y && py < house.y + house.h
+          expect(inside).toBe(false)
+        }
+      }
+    }
+  })
+
   it('出线口和图纸连线不改变束边、导线路径、孔位与节点统计', () => {
     const source = fixture()
     const plain = buildHarnessSchematicBoard(source)
@@ -337,5 +368,32 @@ describe('出线口图纸模型与图层', () => {
     await wrapper.setProps({ selectedWireId: 'w1' })
     expect(wrapper.find('.hsl-bundle-ports').exists()).toBe(false)
     expect(wrapper.find('.hsl-bundle-links').exists()).toBe(false)
+  })
+
+  it('束线图出线口连线在卡片背向目标时也只贴外缘拐行，不接触接插件简图', () => {
+    const board = buildHarnessSchematicBoard(fixture(), {
+      viewMode: 'bundle',
+      positions: {
+        'house:c1': { x: 100, y: 320 },
+        'branch:nb': { x: 420, y: 320 },
+        'house:c2': { x: 700, y: 320 },
+        'splice:sp1': { x: 420, y: 620 }
+      },
+      exits: { 'house:c1': 'left' },
+      bundlePorts: [
+        { id: 'port-c1', connector: 'c1', name: '主出线', links: ['branch:nb', 'splice:sp1'] },
+        { id: 'port-c1-2', connector: 'c1', name: '背面出线', side: 'right', offset: 10, links: ['branch:nb', 'splice:sp1'] }
+      ]
+    })
+    const boxes = board.houses.map((house) => ({
+      x1: house.x,
+      y1: house.y,
+      x2: house.x + house.w,
+      y2: house.y + house.h
+    }))
+    expect(board.bundlePortLinks.length).toBeGreaterThanOrEqual(4)
+    for (const link of board.bundlePortLinks) {
+      expect(pathTouchesBoxes(link.points, boxes), `${link.id} 接触接插件`).toBe(false)
+    }
   })
 })

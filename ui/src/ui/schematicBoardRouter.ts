@@ -7,7 +7,7 @@ import type { BoardEnd, BoardNode } from './schematicBoard'
 import { anchorFor, PART_LEAD, type Anchor } from './schematicBoardAnchors'
 import { planSpliceBusChannels, planSplicePorts, spliceEndKey, type SplicePortPlan } from './schematicBoardSplice'
 import type { BoardPoint, BoardPositions, RenderedBoardEdge } from './schematicBoardLayout'
-import { routeOrthogonal } from './orthoRoute'
+import { pathTouchesBoxes, routeAvoidingBoxes } from './orthoRoute'
 import { fitWireAnnotation, wireLabelSize, type WireAnnotationLevels } from './wireAnnotation'
 
 /** 线段与轴对齐矩形是否相交（Liang–Barsky 裁剪，纯函数；标签避让评分用）。 */
@@ -213,34 +213,37 @@ function labelCandidates(points: BoardPoint[], labelW: number, labelH: number): 
 }
 
 function routeCrossesBox(points: BoardPoint[], boxes: Box[]): boolean {
-  for (let i = 0; i + 1 < points.length; i++) {
-    const seg = { x1: points[i].x, y1: points[i].y, x2: points[i + 1].x, y2: points[i + 1].y }
-    for (const b of boxes) {
-      const inner = { x1: b.x1 + 1, y1: b.y1 + 1, x2: b.x2 - 1, y2: b.y2 - 1 }
-      if (inner.x2 <= inner.x1 || inner.y2 <= inner.y1) continue
-      if (segmentHitsBox(seg, inner)) return true
-    }
-  }
-  return false
+  // 与走线避障共用同一套严格判定：穿内部、贴边、擦角都算碰撞；仅首尾接入点可落在边界。
+  return pathTouchesBoxes(points, boxes)
 }
 
-function anchorStub(anchor: Anchor): BoardPoint {
+function anchorStub(anchor: Anchor, lead = anchor.lead): BoardPoint {
   return anchor.axis === 'h'
-    ? { x: anchor.point.x + anchor.dir * anchor.lead, y: anchor.point.y }
-    : { x: anchor.point.x, y: anchor.point.y + anchor.dir * anchor.lead }
+    ? { x: anchor.point.x + anchor.dir * lead, y: anchor.point.y }
+    : { x: anchor.point.x, y: anchor.point.y + anchor.dir * lead }
 }
 
-/** 正常通道被元件挡住时，用正交可见性网格 A* 从出线留白点绕过去。 */
+/**
+ * 正常通道被元件挡住时，用正交可见性网格 A* 从出线留白点绕过去。
+ * 默认留白桩若正好落进相邻元件，会逐级缩短桩长重试，避免因贴得太近直接放弃避障。
+ */
 function routeAroundObstacles(a: Anchor, b: Anchor, boxes: Box[]): BoardPoint[] | null {
-  const start = anchorStub(a)
-  const goal = anchorStub(b)
-  const path = routeOrthogonal(start, goal, boxes, {
-    clearance: 10,
-    bendPenalty: 20,
-    startAxis: a.axis
-  })
-  if (!path) return null
-  return [a.point, ...path, b.point]
+  const leads = Array.from(new Set([a.lead, b.lead, 8, 4, 2, 1]))
+  for (const lead of leads) {
+    const start = anchorStub(a, lead)
+    const goal = anchorStub(b, lead)
+    const path = routeAvoidingBoxes(start, goal, boxes, {
+      clearance: 10,
+      bendPenalty: 20,
+      startAxis: a.axis,
+      escape: { axis: a.axis, dir: a.dir }
+    })
+    if (!path) continue
+    const full = [a.point, ...path, b.point]
+    if (routeCrossesBox(full, boxes)) continue
+    return full
+  }
+  return null
 }
 
 /**
@@ -314,13 +317,16 @@ export function routeEdges(
   }
   const outer = { top: minY - 64, bottom: maxY + 64 }
   /*
-   * 障碍盒里不能带本线的起止节点：
-   * 并接点的端口在自己的包围盒里，不排除自己的话，
-   * 每条连到并接点的线都会被判定「穿过节点」，触发绕上/绕下，
-   * 拖动并接点时平均高度一变，绕行方向就在上/下之间跳，线看起来一直在晃。
+   * 障碍盒包含本线两端的接插件 / 器件 / 保险丝 / 搭铁：
+   * 出线锚点都在节点边界上，先沿法线走 lead 才到锚点短桩，本身不会碰自己的卡片；
+   * 若 A* 不把端点接插件当障碍，它可能从背面绕过来时直接穿过目标卡片再接到锚点。
+   * 只保留「并接点」的例外：并接端口在节点包围盒内，排除后才不会把每条并接线误判成穿节点。
    */
   const obstaclesOf = (input: EdgeInput): Box[] =>
-    nodeBoxes.filter((box) => box.key !== input.from.nodeKey && box.key !== input.to.nodeKey)
+    nodeBoxes.filter((box) => {
+      if (box.key !== input.from.nodeKey && box.key !== input.to.nodeKey) return true
+      return byKey.get(box.key ?? '')?.kind !== 'splice'
+    })
 
   // 方案 A：并接点有多根出线时，每根出线独占一条竖向通道。
   const busChannelOf = planSpliceBusChannels(

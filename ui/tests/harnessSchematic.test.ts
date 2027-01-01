@@ -10,6 +10,7 @@ import {
   schematicWireTrace
 } from '../src/ui/harnessBoard/schematicModel'
 import { diagramFrameOf } from '../src/ui/harnessBoard/diagramDocument'
+import { pathTouchesBoxes } from '../src/ui/orthoRoute'
 import { schematicPalette } from '../src/ui/schematicStyle'
 import HarnessSchematicLayer from '../src/components/harness/HarnessSchematicLayer.vue'
 
@@ -502,6 +503,36 @@ describe('原理图式线束图层', () => {
     }
   })
 
+  it('横向连到接插件背面时沿符号外缘拐一小段，不从接插件卡片中穿过', () => {
+    const source = fixture()
+    const board = buildHarnessSchematicBoard(source, {
+      exits: { 'house:cA': 'left' },
+      positions: {
+        'house:cA': { x: 200, y: 320 },
+        'branch:nJ': { x: 560, y: 320 },
+        'house:cB': { x: 760, y: 120 },
+        'house:cC': { x: 760, y: 520 },
+        'house:cD': { x: 1000, y: 320 }
+      }
+    })
+    const edge = board.edges.find((item) => item.id === 's1')!
+    expect(orthogonalWithoutBacktrack(edge.points)).toBe(true)
+    for (let i = 0; i + 1 < edge.points.length; i += 1) {
+      const a = edge.points[i]
+      const b = edge.points[i + 1]
+      for (const t of [0.25, 0.5, 0.75]) {
+        const px = a.x + (b.x - a.x) * t
+        const py = a.y + (b.y - a.y) * t
+        for (const house of board.houses) {
+          const inside = px > house.x && px < house.x + house.w && py > house.y && py < house.y + house.h
+          expect(inside).toBe(false)
+        }
+      }
+    }
+    // 不再是穿过卡片的一条直线，而是绕到卡片外缘的小拐线。
+    expect(edge.points.length).toBeGreaterThan(2)
+  })
+
   it('选中单线时隐藏总线，三种单线显示模式生效，双色线用双色虚线', async () => {
     const board = buildHarnessSchematicBoard(fixture())
     const frame = diagramFrameOf(board.bounds)
@@ -627,5 +658,107 @@ describe('原理图式线束图层', () => {
     expect(pointsOf('w3')).not.toBe(pointsOf('w4'))
     expect(pointsOf('w5')).not.toBe(pointsOf('w4'))
     expect(pointsOf('w3')).not.toBe(pointsOf('w5'))
+    // 并轨偏移后的追踪线同样不能接触任何接插件卡片。
+    const boxes = board.houses.map((house) => ({
+      x1: house.x,
+      y1: house.y,
+      x2: house.x + house.w,
+      y2: house.y + house.h
+    }))
+    for (const leg of legs) {
+      const pts = leg
+        .find('polyline')
+        .attributes('points')!
+        .trim()
+        .split(/\s+/)
+        .map((pair) => {
+          const [x, y] = pair.split(',').map(Number)
+          return { x, y }
+        })
+      expect(pathTouchesBoxes(pts, boxes), `追踪线 ${leg.attributes('data-wire')}`).toBe(false)
+    }
+  })
+})
+
+describe('走线不得接触接插件矩形', () => {
+  const boxesOf = (board: ReturnType<typeof buildHarnessSchematicBoard>) =>
+    board.houses.map((house) => ({
+      x1: house.x,
+      y1: house.y,
+      x2: house.x + house.w,
+      y2: house.y + house.h
+    }))
+
+  function expectAllRoutesSafe(board: ReturnType<typeof buildHarnessSchematicBoard>, label: string) {
+    const boxes = boxesOf(board)
+    for (const edge of board.edges) {
+      expect(pathTouchesBoxes(edge.points, boxes), `${label} 边 ${edge.id}`).toBe(false)
+    }
+    for (const wire of board.wirePaths) {
+      expect(pathTouchesBoxes(wire.points, boxes), `${label} 导线 ${wire.wireId}`).toBe(false)
+    }
+    for (const link of board.bundlePortLinks) {
+      expect(pathTouchesBoxes(link.points, boxes), `${label} 出线口连线 ${link.id}`).toBe(false)
+    }
+  }
+
+  it('原理图视角与束线图视角：所有束边、单线路径、出线口连线都不穿/不贴/不擦接插件', () => {
+    const custom = {
+      positions: {
+        'house:cA': { x: 100, y: 400 },
+        'branch:nJ': { x: 300, y: 400 },
+        'house:cC': { x: 600, y: 400 },
+        'house:cB': { x: 900, y: 400 },
+        'house:cD': { x: 600, y: 760 }
+      },
+      exits: { 'house:cA': 'up' as const, 'house:cC': 'left' as const }
+    }
+    for (const viewMode of ['schematic', 'bundle'] as const) {
+      expectAllRoutesSafe(buildHarnessSchematicBoard(fixture(), { viewMode }), `${viewMode} auto`)
+      expectAllRoutesSafe(buildHarnessSchematicBoard(fixture(), { viewMode, ...custom }), `${viewMode} custom`)
+    }
+  })
+
+  it('斜线样式遇到接插件阻挡时也必须退回正交避障，不能直线穿卡', () => {
+    const board = buildHarnessSchematicBoard(fixture(), {
+      linkStyle: 'diagonal',
+      positions: {
+        'branch:nJ': { x: 100, y: 400 },
+        'house:cA': { x: 500, y: 400 },
+        'house:cB': { x: 900, y: 400 },
+        'house:cC': { x: 900, y: 760 },
+        'house:cD': { x: 1200, y: 400 }
+      }
+    })
+    expectAllRoutesSafe(board, 'diagonal')
+    const crossing = board.edges.find((edge) => edge.fromKey === 'branch:nJ' && edge.toKey === 'house:cB')!
+    expect(crossing.points.some((point) => Math.abs(point.y - 400) > 20)).toBe(true)
+  })
+
+  it('束线图单线追踪只从卡片边缘出线口走线，不从卡片内部孔格穿出', () => {
+    const board = buildHarnessSchematicBoard(fixture(), {
+      viewMode: 'bundle',
+      positions: {
+        'house:cA': { x: 100, y: 400 },
+        'branch:nJ': { x: 300, y: 400 },
+        'house:cC': { x: 600, y: 400 },
+        'house:cB': { x: 900, y: 400 },
+        'house:cD': { x: 600, y: 760 }
+      }
+    })
+    expectAllRoutesSafe(board, 'bundle')
+    // 束线图里孔号格在卡片内部，导线路径的接插件端必须落在卡片边缘出线口，而不是内部孔格。
+    for (const wire of board.wirePaths) {
+      for (const [role, end] of [
+        ['from', wire.from],
+        ['to', wire.to]
+      ] as const) {
+        if (end.kind !== 'pin') continue
+        const house = board.houses.find((item) => item.key === end.nodeKey)!
+        const endpoint = role === 'from' ? wire.points[0] : wire.points[wire.points.length - 1]
+        expect(endpoint.x, `${wire.wireId} 接插件端 x`).toBeCloseTo(house.portX, 1)
+        expect(endpoint.y, `${wire.wireId} 接插件端 y`).toBeCloseTo(house.portY, 1)
+      }
+    }
   })
 })
