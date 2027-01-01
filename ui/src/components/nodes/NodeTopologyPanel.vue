@@ -733,19 +733,19 @@ function onExtras(patch: {
 
     <!-- 走向：唯一结构编辑器；主画布 + 右侧属性 / 工艺附件抽屉 -->
     <template v-if="shownView === 'route'">
-      <div v-if="creating" class="nt-form-wrap">
-        <NodeCreateForm
-          :nodes="nodes"
-          :segments="segments"
-          :connectors="connectors"
-          :busy="busy"
-          :preferred-parent-id="selectedKind === 'node' ? selectedId : ''"
-          @create="createNode"
-          @cancel="creating = false"
-        />
-      </div>
-
       <div class="route-body">
+        <div v-if="creating" class="nt-form-wrap">
+          <NodeCreateForm
+            :nodes="nodes"
+            :segments="segments"
+            :connectors="connectors"
+            :busy="busy"
+            :preferred-parent-id="selectedKind === 'node' ? selectedId : ''"
+            @create="createNode"
+            @cancel="creating = false"
+          />
+        </div>
+
         <div class="route-main">
           <TreeCanvas
             :nodes="nodes"
@@ -755,6 +755,7 @@ function onExtras(patch: {
             :busy="busy || loading"
             :editable="true"
             :selected-id="selectedId"
+            :reset-key="harnessId"
             @seed="seed"
             @pick="pickFromCanvas"
             @move="moveFromCanvas"
@@ -1359,10 +1360,19 @@ function onExtras(patch: {
 }
 
 .nt-form-wrap {
-  flex: 0 0 auto;
-  padding: var(--space-4) var(--space-6);
-  border-bottom: 1px solid var(--color-border-subtle);
-  background: var(--color-surface-subtle);
+  position: absolute;
+  left: var(--space-6);
+  top: var(--space-4);
+  z-index: 6;
+  width: min(520px, calc(100% - 32px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-overlay);
 }
 
 /* 查看视图：分组底 + 左列表卡片 + 右详情卡片，左右分布直到窄于 720px 才堆叠。 */
@@ -1810,7 +1820,7 @@ function onExtras(patch: {
   font-weight: var(--font-weight-semibold);
 }
 
-/* 走向画布：主体与侧边检查器左右分布；宽屏抽屉为静态分栏，窄屏浮层。 */
+/* 走向画布：抽屉统一浮在画布右侧，不挤压画布宽度，选中时视角不跳。 */
 .route-body {
   flex: 1;
   min-height: 0;
@@ -1837,8 +1847,12 @@ function onExtras(patch: {
 }
 
 .route-drawer {
-  flex: 0 0 auto;
-  width: 340px;
+  position: absolute;
+  right: var(--space-6);
+  top: var(--space-4);
+  bottom: var(--space-6);
+  z-index: 5;
+  width: min(340px, calc(100% - 32px));
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -1846,6 +1860,7 @@ function onExtras(patch: {
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-panel);
   background: var(--color-surface);
+  box-shadow: var(--shadow-overlay);
 }
 
 .rd-toolbar {
@@ -2144,6 +2159,14 @@ function onExtras(patch: {
   z-index: 5;
   width: min(340px, 86%);
   box-shadow: var(--shadow-overlay);
+}
+
+:global(html.is-android .nt-form-wrap) {
+  left: 8px;
+  top: 8px;
+  width: calc(100% - 16px);
+  max-height: calc(100% - 16px);
+  padding: 12px;
 }
 
 :global(html.is-android .rd-body) {

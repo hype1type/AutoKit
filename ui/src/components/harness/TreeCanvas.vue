@@ -6,8 +6,8 @@
  *
  * 为什么换：`preserveAspectRatio` 那套会让 16 个节点永远缩到能塞进 560px 抽屉，
  * 每个点只剩二十来像素，名字根本读不出来，也不像一张线束走向。现在按
- * `layoutFlow` 摆（主干沿 x 按段长等比、吊线往下排），视口自己平移缩放，
- * 默认**原大打开**：一进来读到的是前几段，后面靠底部概览条跳，而不是一团。
+ * `layoutFlow` 摆（主干沿 x 按段长等比、吊线上下交替），视口自己平移缩放，
+ * 默认**原大打开**：一进来读到的是前几段，后面靠二维小地图跳，而不是一团。
  *
  * 三条仍然成立：只画不存（坐标算出来的）、永远等于草稿里的数据、画不出来时不假装能画。
  * 拖拽语义也没变：**拖到一个节点上 = 挂到它下面**，不是「把盒子挪到那儿」。
@@ -26,6 +26,8 @@ import {
   type Point
 } from '../../ui/harnessTree'
 import { usePinchZoom } from '../../composables/usePinchZoom'
+import TreeMinimap from './TreeMinimap.vue'
+import { visibleWorldRect, viewIntersectsContent } from '../../ui/treeMinimap'
 const props = defineProps<{
   nodes: TreeNodeRow[]
   segments: TreeSegmentRow[]
@@ -39,6 +41,8 @@ const props = defineProps<{
   editable?: boolean
   /** 当前选中的节点 / 分支段 id。 */
   selectedId?: string
+  /** 切换线束 / 重读时变化，用来把视口复位到合适位置。 */
+  resetKey?: string
 }>()
 
 const emit = defineEmits<{
@@ -84,10 +88,18 @@ const touched = ref(false)
 
 const MIN_K = 0.3
 const MAX_K = 2.6
-/** 底部概览条占的高度：内容不许躲到它后面。 */
-const MINI_H = 52
 
-const usable = computed(() => ({ w: size.value.w, h: Math.max(80, size.value.h - MINI_H) }))
+/** 触屏端（安卓平板 / 粗指针）：字号、热区和手势阈值都要比桌面大一档。 */
+function detectTouchMode(): boolean {
+  if (typeof document === 'undefined') return false
+  if (document.documentElement.classList.contains('is-android')) return true
+  return typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true
+}
+const touchMode = ref(detectTouchMode())
+const hitRadius = computed(() => (touchMode.value ? 22 : 13))
+
+/** 不再给底部概览条留高度：小地图是浮层，画布整块可用。 */
+const usable = computed(() => ({ w: size.value.w, h: Math.max(80, size.value.h) }))
 
 let observer: ResizeObserver | null = null
 
@@ -170,10 +182,6 @@ function isUnnamed(id: string): boolean {
   if (node === undefined || node.kind !== '分支点') return false
   if (labels.value.get(id) !== undefined) return false
   return (node.name ?? '').trim() === ''
-}
-
-function isPlug(id: string): boolean {
-  return byId.value.get(id)?.kind === '接插件'
 }
 
 function kindClass(id: string): string {
@@ -305,10 +313,10 @@ const drag = ref<{ id: string; x: number; y: number; moved: boolean; over: strin
 const panning = ref(false)
 let panStart: { x: number; y: number; tx: number; ty: number; moved: boolean } | null = null
 
-/** 指针落在哪个节点上（标记只有几像素，给 16px 的宽容）。 */
+/** 指针落在哪个节点上（标记只有几像素，给 16px 的宽容；触屏放宽）。 */
 function hitTest(point: Point, ignore: string): string | null {
   let best: string | null = null
-  let bestDist = 16
+  let bestDist = touchMode.value ? 30 : 16
   for (const node of layout.value.nodes) {
     if (node.id === ignore) continue
     const dist = Math.hypot(point.x - node.x, point.y - node.y)
@@ -369,7 +377,8 @@ function onPointerMove(event: PointerEvent): void {
   const current = drag.value
   if (current) {
     const point = toContent(event)
-    if (!current.moved && Math.hypot(point.x - current.x, point.y - current.y) < 4) return
+    const dragThreshold = touchMode.value ? 6 : 4
+    if (!current.moved && Math.hypot(point.x - current.x, point.y - current.y) < dragThreshold) return
     current.moved = true
     current.x = point.x
     current.y = point.y
@@ -411,35 +420,26 @@ function onPointerUp(event: PointerEvent): void {
 /** 拖到没有节点的地方 = 什么也不做（松开在原地，数据一点没变）。 */
 const dragFrom = computed(() => (drag.value ? points.value.get(drag.value.id) ?? null : null))
 
-// ───────────────────────────── 概览条 ─────────────────────────────
+// ───────────────────────────── 小地图 ─────────────────────────────
 
-const miniDots = computed(() =>
-  layout.value.nodes.map((node) => ({
-    id: node.id,
-    left: (node.x / (layout.value.width || 1)) * 100,
-    plug: isPlug(node.id),
-    trunk: layout.value.trunkOrder.includes(node.id),
-    hi: node.id === focusId.value
-  }))
+/** 主画布当前可见的内容区域：横向 + 纵向都算，小地图据此画视口框。 */
+const viewport = computed(() =>
+  visibleWorldRect(tx.value, ty.value, k.value, usable.value.w, usable.value.h)
 )
 
-/** 当前视口在整条上的位置（百分比），概览条那个框。 */
-const viewRect = computed(() => {
-  const w = layout.value.width || 1
-  const left = (0 - tx.value) / k.value / w * 100
-  const right = (size.value.w - tx.value) / k.value / w * 100
-  const L = Math.max(-1, Math.min(100, left))
-  const R = Math.max(L, Math.min(101, right))
-  return { left: L, width: Math.max(0.6, R - L) }
-})
-
-/** 点概览条哪儿，就把视口中心挪到哪一段（8 米的束靠它跳）。 */
-function jumpMini(event: PointerEvent): void {
-  const bar = (event.currentTarget as HTMLElement).getBoundingClientRect()
-  const pct = Math.min(1, Math.max(0, (event.clientX - bar.left) / bar.width))
+/** 小地图拖视口：直接改平移，内容不动、只挪视角。 */
+function onMiniPan(next: { tx: number; ty: number }): void {
   touched.value = true
-  tx.value = usable.value.w / 2 - pct * layout.value.width * k.value
+  tx.value = next.tx
+  ty.value = next.ty
 }
+
+const hintText = computed(() => {
+  if (!props.editable) return '只读'
+  return touchMode.value
+    ? '拖节点＝改上级；拖空白平移，双指缩放'
+    : '拖节点＝改上级；滚轮缩放，拖空白平移'
+})
 
 // ───────────────────────────── 问题胶囊 ─────────────────────────────
 
@@ -475,17 +475,35 @@ watch(
 )
 
 watch(
-  () => [layout.value.nodes.length, layout.value.width],
+  () => [layout.value.nodes.length, layout.value.width, layout.value.height],
   () => {
-    if (!touched.value) home()
+    if (!touched.value) {
+      home()
+      return
+    }
+    // 切了线束 / 重铺后内容整个换了：旧视口压在新树上完全看不见，就回默认视角
+    if (!viewIntersectsContent(viewport.value, layout.value.width, layout.value.height)) {
+      touched.value = false
+      home()
+    }
   }
+)
+
+/** 显式切换线束 / 重读：无论之前有没有动过视口，都回到新线束的默认视角。 */
+watch(
+  () => props.resetKey,
+  () => {
+    touched.value = false
+    home()
+  },
+  { flush: 'post' }
 )
 </script>
 
 <template>
-  <div class="panel" :class="{ panning }">
+  <div class="panel" :class="{ panning, touch: touchMode }">
     <div class="head">
-      <span class="note">{{ editable ? '拖节点＝挂到它下面；滚轮缩放，拖空白平移' : '只读' }}</span>
+      <span class="note">{{ hintText }}</span>
       <span class="fill" />
       <button
         v-if="problems.length"
@@ -628,8 +646,8 @@ watch(
             />
             <circle v-else class="mark junc" cx="0" cy="0" r="5.2" />
 
-            <text class="nlab t" x="0" y="18">{{ titleOf(node.id) }}</text>
-            <text class="nlab s" x="0" y="29">{{ subOf(node.id) }}</text>
+            <text class="nlab t" x="0" :y="touchMode ? 20 : 18">{{ titleOf(node.id) }}</text>
+            <text class="nlab s" x="0" :y="touchMode ? 32 : 29">{{ subOf(node.id) }}</text>
           </g>
 
           <!-- 命中层：透明圆压在所有线之上，点节点一定先中节点，不会被 15px 宽的线段抢走 -->
@@ -640,7 +658,7 @@ watch(
               class="hit"
               :cx="node.x"
               :cy="node.y"
-              r="13"
+              :r="hitRadius"
               @pointerdown.stop="onNodeDown($event, node.id)"
               @pointerenter="hoverId = node.id"
               @pointerleave="hoverId = hoverId === node.id ? '' : hoverId"
@@ -657,19 +675,17 @@ watch(
         <button type="button" class="fit" title="整棵塞进一屏" @click="fit">适应</button>
       </div>
 
-      <!-- 概览条：整条按 x 比例摊成一轨，框是当前视口，点哪儿跳哪儿 -->
-      <div class="mini" title="点一下把视口移到这一段" @pointerdown="jumpMini">
-        <div class="mline" />
-        <span
-          v-for="dot in miniDots"
-          :key="dot.id"
-          class="mdot"
-          :class="{ c: dot.plug, t: dot.trunk, hi: dot.hi }"
-          :style="{ left: `${dot.left.toFixed(3)}%` }"
-        />
-        <div class="mvp" :style="{ left: `${viewRect.left}%`, width: `${viewRect.width}%` }" />
-        <span class="mlab">整条 · 点这里跳</span>
-      </div>
+      <!-- 二维小地图：浮在左下，不占画布高度；可折叠、可点跳、可拖视口 -->
+      <TreeMinimap
+        :layout="layout"
+        :nodes="nodes"
+        :selected-id="selectedId"
+        :focus-id="focusId"
+        :view="viewport"
+        :zoom="k"
+        :reset-key="resetKey"
+        @pan="onMiniPan"
+      />
       </div>
     </template>
   </div>
@@ -800,7 +816,7 @@ watch(
   max-width: 560px;
 }
 
-/* 画布那一块：头部以下、概览条以上，viewBox 与它同尺寸，点击才 1:1 */
+/* 画布那一块：头部以下整块可用，viewBox 与它同尺寸，点击才 1:1 */
 .stage {
   position: relative;
   flex: 1;
@@ -988,11 +1004,11 @@ watch(
   fill: var(--accent-deep);
 }
 
-/* 缩放条：浮在画布右下，概览条上方 */
+/* 缩放条：浮在画布右下，和小地图左右错开 */
 .zoombar {
   position: absolute;
   right: 10px;
-  bottom: 60px;
+  bottom: 10px;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -1035,71 +1051,25 @@ watch(
   color: var(--muted);
 }
 
-/* 概览条 */
-.mini {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 52px;
-  overflow: hidden;
-  background: rgba(255, 255, 255, 0.95);
-  border-top: 1px solid var(--border);
-  cursor: crosshair;
-  z-index: 2;
+/* 触屏端：字与线的命中区都放大一档，别按桌面的像素尺寸硬点 */
+.panel.touch .seglab {
+  font-size: 10px;
 }
 
-.mline {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 27px;
-  height: 2px;
-  background: #dfe4eb;
+.panel.touch .nlab.t {
+  font-size: 12px;
 }
 
-.mdot {
-  position: absolute;
-  top: 23px;
-  width: 6px;
-  height: 6px;
-  margin-left: -3px;
-  border-radius: 50%;
-  background: #98a1b0;
+.panel.touch .nlab.s {
+  font-size: 10px;
 }
 
-.mdot.c {
-  width: 7px;
-  height: 7px;
-  margin-left: -3.5px;
-  top: 22.5px;
-  border-radius: var(--radius-micro);
-  background: var(--accent);
+.panel.touch .seg .edge-hit {
+  stroke-width: 24;
 }
 
-.mdot.t {
-  background: var(--text);
-}
-
-.mdot.hi {
-  background: var(--accent-deep);
-  box-shadow: 0 0 0 2px rgba(74, 105, 189, 0.22);
-}
-
-.mvp {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  border: 1px solid var(--accent);
-  background: rgba(74, 105, 189, 0.1);
-}
-
-.mlab {
-  position: absolute;
-  left: 8px;
-  bottom: 4px;
-  font-size: 9.5px;
-  color: var(--hint-text);
-  pointer-events: none;
+.panel.touch .zoombar button {
+  width: var(--control-h-xl);
+  height: var(--control-h-xl);
 }
 </style>
