@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import AppSelect from '../common/AppSelect.vue'
-import { computed, ref } from 'vue'
+import { computed, ref, type Ref } from 'vue'
 
 import type { BoardModel, BoardView, SheetLayoutPreset } from '../../ui/schematicBoard'
 import { boardViewTitle } from '../../ui/schematicBoardCopy'
@@ -21,7 +21,8 @@ const props = defineProps<{
   isNetTable: boolean
   dirty: boolean
   saving: boolean
-  zoom: number
+  /** 稳定的缩放引用盒：由工具栏自己的渲染读取 ref，避免画板主模板跟着缩放重渲染。 */
+  zoomBox: { zoom: Readonly<Ref<number>> }
   marqueeMode: boolean
   showGrid: boolean
   showRulers: boolean
@@ -64,6 +65,7 @@ const emit = defineEmits<{
   (e: 'toggle-full'): void
 }>()
 
+const zoom = computed(() => props.zoomBox.zoom.value)
 const viewTitle = computed(() => boardViewTitle(props.view, props.lanesMode))
 const leftVisible = computed(() => props.leftOpen !== false)
 /** 平板端（Android）：工具栏收成单行常用按钮 + 「更多」底部面板，按钮加大。 */

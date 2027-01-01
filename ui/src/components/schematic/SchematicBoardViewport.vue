@@ -3,7 +3,7 @@
  * 画板世界坐标层：图框 / 分区 / 泳道底图、网络表、导线、元件、对齐参考线和框选选框。
  * 只负责按 props 渲染并向上抛事件，不持有版面状态。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
 import type { BoardGuides } from '../../ui/boardArrange'
 import type { DrawingMeta } from '../../ui/drawingSheet'
@@ -29,7 +29,6 @@ const props = defineProps<{
   netLayout: NetTableLayout
   isNetTable: boolean
   exporting: boolean
-  viewportTransform: string
   focusNet: string
   palette: SchematicPalette
   sheetMeta: DrawingMeta
@@ -64,6 +63,8 @@ const emit = defineEmits<{
 
 const wireMap = computed(() => new Map(props.model.wires.map((wire) => [wire.id, wire])))
 const lockedSet = computed(() => new Set(props.lockedKeys))
+const root = ref<SVGGElement | null>(null)
+defineExpose({ root })
 
 function edgeColor(wireId: string): string {
   const wire = wireMap.value.get(wireId)
@@ -116,7 +117,7 @@ function isNodeSelected(key: string): boolean {
 </script>
 
 <template>
-  <g :transform="viewportTransform" class="viewport">
+  <g ref="root" class="viewport">
     <!-- 图纸：传统电气原理图底图 -->
     <SchematicBoardSheetChrome
       v-if="view === 'sheet'"

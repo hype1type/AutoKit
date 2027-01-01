@@ -221,13 +221,15 @@ const { exporting, exportFile, exportPages } = useSchematicBoardExport({
   activePage: () => activePage.value, setPage: (key) => { activePage.value = key },
   baseMeta: () => baseSheetMeta.value, stem: () => exportStem.value
 })
-const { zoom, pan, panning, stageSize, viewportTransform, measureStage, fitView, zoomBy, zoomAtPoint, setViewport, panBy, onWheel, startPan, cancelPan } =
+const { zoom, pan, panning, stageSize, measureStage, fitView, zoomBy, zoomAtPoint, setViewport, panBy, onWheel, startPan, cancelPan } =
   useBoardViewport({
     stage: () => stageComp.value?.stage ?? null, bounds: () => activeBounds.value,
     isNetTable: () => isNetTable.value, exporting: () => exporting.value,
     onPanMoved: () => markBlankGesture()
   })
 fitViewFn = fitView
+// 稳定的视口状态盒：传给工具栏 / 舞台后，缩放和平移不会让工作台主模板重渲染整棵图纸节点。
+const viewportBox = { zoom, pan, panning }
 
 const {
   guides,
@@ -484,12 +486,12 @@ onMounted(() => {
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
   if (typeof ResizeObserver !== 'undefined' && stageComp.value?.stage) {
     stageObserver = new ResizeObserver(() => {
-      const stage = stageComp.value?.stage
-      if (!stage) return
-      const w = stage.clientWidth || 960
-      const h = stage.clientHeight || 640
-      if (w !== stageSize.value.w || h !== stageSize.value.h) {
-        stageSize.value = { w, h }
+      const beforeW = stageSize.value.w
+      const beforeH = stageSize.value.h
+      measureStage()
+      // 统一用 measureStage 的小数尺寸比较：以前这里直接写 clientWidth 整数，
+      // 紧接着 fitView 再改回小数，stageSize / viewBox 会来回抖一下。
+      if (Math.abs(stageSize.value.w - beforeW) > 0.01 || Math.abs(stageSize.value.h - beforeH) > 0.01) {
         fitView()
       }
     })
@@ -518,7 +520,7 @@ onBeforeUnmount(() => {
       :is-net-table="isNetTable"
       :dirty="dirty"
       :saving="Boolean(saving)"
-      :zoom="zoom"
+      :zoom-box="viewportBox"
       :marquee-mode="marqueeMode"
       :show-grid="showGrid"
       :show-rulers="showRulers"
@@ -596,7 +598,6 @@ onBeforeUnmount(() => {
         :net-layout="netLayout"
         :is-net-table="isNetTable"
         :exporting="exporting"
-        :viewport-transform="viewportTransform"
         :focus-net="focusNet"
         :palette="palette"
         :sheet-meta="sheetMeta"
@@ -616,10 +617,8 @@ onBeforeUnmount(() => {
         :has-active-net="Boolean(activeNet)"
         :wire-tags-by-end="wireTagsByEnd"
         :guides="guides"
-        :panning="panning"
+        :viewport-box="viewportBox"
         :stage-size="stageSize"
-        :pan="pan"
-        :zoom="zoom"
         :show-rulers="showRulers"
         :show-minimap="showMinimap"
         :dirty="dirty"

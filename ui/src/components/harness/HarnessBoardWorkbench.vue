@@ -541,12 +541,6 @@ const sceneViewBox = computed(() =>
     ? `0 0 ${bounds.value.width} ${bounds.value.height}`
     : `0 0 ${Math.max(1, stageSize.value.w)} ${Math.max(1, stageSize.value.h)}`
 )
-/** 线束图画布用 CSS transform（不用 SVG transform 属性）：配合 will-change 走合成层，缩放不逐帧重绘整棵 SVG。 */
-const harnessTransform = computed(() =>
-  exporting.value
-    ? undefined
-    : `translate(${pan.value.x}px, ${pan.value.y}px) scale(${zoom.value})`
-)
 
 const summaryText = computed(() => {
   const s = scene.value.summary
@@ -613,6 +607,20 @@ const {
     clearSelection()
   }
 })
+
+// 稳定视口盒 + DOM 旁路写 transform：缩放 / 平移不再触发整棵线束图模板重渲染。
+const viewportBox = { zoom, pan, panning }
+const hbViewportEl = ref<SVGGElement | null>(null)
+function applyHarnessTransform(): void {
+  const el = hbViewportEl.value
+  if (!el) return
+  if (exporting.value) {
+    el.style.removeProperty('transform')
+    return
+  }
+  el.style.transform = `translate(${pan.value.x}px, ${pan.value.y}px) scale(${zoom.value})`
+}
+watch([zoom, pan, exporting, hbViewportEl], applyHarnessTransform, { immediate: true, flush: 'post' })
 
 function toggleEditStructure(): void {
   if (props.readonly) return
@@ -2473,7 +2481,7 @@ function onKeyDown(event: KeyboardEvent): void {
       :branch-options="branchOptions"
       :feature-value="featureValue"
       :feature-options="featureOptions"
-      :zoom="zoom"
+      :zoom-box="viewportBox"
       :exporting="exporting"
       :standalone="Boolean(standalone)"
       :allow-multi-window="allowMultiWindow"
@@ -2725,7 +2733,7 @@ function onKeyDown(event: KeyboardEvent): void {
             :fill="palette.canvas"
             @click="clearSelectionOnBlank()"
           />
-          <g :style="harnessTransform ? { transform: harnessTransform } : undefined" class="hb-viewport">
+          <g ref="hbViewportEl" class="hb-viewport">
             <!-- 图纸纸面 -->
             <rect
               x="0"
@@ -2861,8 +2869,7 @@ function onKeyDown(event: KeyboardEvent): void {
           <SchematicBoardRulers
             :width="stageSize.w"
             :height="stageSize.h"
-            :pan="pan"
-            :zoom="zoom"
+            :viewport-box="viewportBox"
             :palette="palette"
           />
         </svg>
@@ -2874,8 +2881,7 @@ function onKeyDown(event: KeyboardEvent): void {
           :nodes="topoMinimapNodes"
           :positions="topoMinimapPositions"
           :bounds="topoBounds"
-          :pan="pan"
-          :zoom="zoom"
+          :viewport-box="viewportBox"
           :stage-size="stageSize"
           :palette="palette"
           :selected-keys="topoMinimapSelected"

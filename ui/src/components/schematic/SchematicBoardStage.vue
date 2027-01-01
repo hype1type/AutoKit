@@ -3,7 +3,7 @@
  * 原理图画板的画布舞台：SVG 视口、标尺、框选浮层、搜索、小地图与对齐条。
  * 只渲染 props 并向上转发指针 / 选择事件，不持有版面与选中状态。
  */
-import { ref } from 'vue'
+import { computed, onMounted, ref, watch, type Ref } from 'vue'
 
 import type { AlignMode, BoardGuides, DistributeAxis } from '../../ui/boardArrange'
 import type { BoardSearchHit } from '../../ui/boardSearch'
@@ -31,7 +31,6 @@ const props = defineProps<{
   netLayout: NetTableLayout
   isNetTable: boolean
   exporting: boolean
-  viewportTransform: string
   focusNet: string
   palette: SchematicPalette
   sheetMeta: DrawingMeta
@@ -51,10 +50,13 @@ const props = defineProps<{
   hasActiveNet: boolean
   wireTagsByEnd: Record<string, { id: string; no: string }[]>
   guides: BoardGuides
-  panning: boolean
+  /** 视口状态用稳定对象传入：缩放 / 平移时只让本舞台与标尺小地图更新，不让整棵图纸节点重渲染。 */
+  viewportBox: {
+    zoom: Readonly<Ref<number>>
+    pan: Readonly<Ref<BoardPoint>>
+    panning: Readonly<Ref<boolean>>
+  }
   stageSize: { w: number; h: number }
-  pan: BoardPoint
-  zoom: number
   showRulers: boolean
   showMinimap: boolean
   dirty: boolean
@@ -87,6 +89,32 @@ const android = isAndroidClient()
 const svg = ref<SVGSVGElement | null>(null)
 const marqueeBox = ref<HTMLElement | null>(null)
 const searchRef = ref<InstanceType<typeof SchematicBoardSearch> | null>(null)
+const viewportRef = ref<InstanceType<typeof SchematicBoardViewport> | null>(null)
+
+const zoom = computed(() => props.viewportBox.zoom.value)
+const pan = computed(() => props.viewportBox.pan.value)
+const panning = computed(() => props.viewportBox.panning.value)
+
+/**
+ * 直接改 `<g class="viewport">` 的 SVG transform 属性，而不是把它绑在 Vue 模板里：
+ * 原来 viewportTransform 每次滚轮 / 拖动都变，会带着整棵节点 / 导线模板重新渲染，
+ * 标准横向图纸尤其卡。这里用独立的 watch 旁路写 DOM，保持矢量按屏幕像素重绘不糊。
+ */
+function applyViewportTransform(): void {
+  const el = viewportRef.value?.root ?? null
+  if (!el) return
+  if (props.exporting) {
+    el.removeAttribute('transform')
+    return
+  }
+  el.setAttribute('transform', `translate(${pan.value.x} ${pan.value.y}) scale(${zoom.value})`)
+}
+
+watch([zoom, pan, () => props.exporting, () => viewportRef.value?.root ?? null], applyViewportTransform, {
+  immediate: true,
+  flush: 'post'
+})
+onMounted(applyViewportTransform)
 
 function focusSearch(): void {
   searchRef.value?.focus()
@@ -121,6 +149,7 @@ defineExpose({ stage, svg, marqueeBox, focusSearch })
       />
 
       <SchematicBoardViewport
+        ref="viewportRef"
         :model="model"
         :view="view"
         :geometry="geometry"
@@ -131,7 +160,6 @@ defineExpose({ stage, svg, marqueeBox, focusSearch })
         :net-layout="netLayout"
         :is-net-table="isNetTable"
         :exporting="exporting"
-        :viewport-transform="viewportTransform"
         :focus-net="focusNet"
         :palette="palette"
         :sheet-meta="sheetMeta"
@@ -166,8 +194,7 @@ defineExpose({ stage, svg, marqueeBox, focusSearch })
         v-if="!exporting && showRulers"
         :width="stageSize.w"
         :height="stageSize.h"
-        :pan="pan"
-        :zoom="zoom"
+        :viewport-box="viewportBox"
         :palette="palette"
       />
     </svg>
@@ -187,8 +214,7 @@ defineExpose({ stage, svg, marqueeBox, focusSearch })
       :model="model"
       :positions="positions"
       :bounds="bounds"
-      :pan="pan"
-      :zoom="zoom"
+      :viewport-box="viewportBox"
       :stage-size="stageSize"
       :palette="palette"
       :selected-keys="selectedNodeKeys"

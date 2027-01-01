@@ -19,6 +19,7 @@ import {
   wirePolyline
 } from '../../ui/schematicEditorModel'
 import { nearestJunctionPoint, symbolMarkup } from '../../ui/schematicEditorOps'
+import { clampWheelBurst, wheelZoomFactor } from '../../ui/wheelZoom'
 import type { SymbolDef } from '../../ui/symbolLibrary'
 
 export interface EditorSelection {
@@ -64,6 +65,7 @@ interface DragState {
 }
 
 const wrap = ref<HTMLDivElement | null>(null)
+const worldRef = ref<SVGGElement | null>(null)
 const scale = ref(2.2)
 const tx = ref(40)
 const ty = ref(30)
@@ -76,7 +78,11 @@ let pinchPrev: { dist: number; midX: number; midY: number } | null = null
 
 const size = computed(() => PAPER_SIZES[props.page.paper] ?? PAPER_SIZES['A3-landscape'])
 const symbolMap = computed(() => new Map(props.symbols.map((symbol) => [symbol.id, symbol])))
-const transform = computed(() => `translate(${tx.value} ${ty.value}) scale(${scale.value})`)
+// 世界层 transform 用独立 watch 直接写 DOM，不绑在模板里：缩放拖动时不再重渲染整页符号 / 导线。
+function applyWorldTransform(): void {
+  worldRef.value?.setAttribute('transform', `translate(${tx.value} ${ty.value}) scale(${scale.value})`)
+}
+watch([scale, tx, ty, worldRef], applyWorldTransform, { immediate: true, flush: 'post' })
 const gridSize = GRID_STEP
 const pendingPolyline = computed(() => {
   if (!pending.value) return ''
@@ -137,8 +143,25 @@ function zoomBy(factor: number, clientX?: number, clientY?: number): void {
   }
 }
 
+let wheelRaf = 0
+let wheelPending: { factor: number; x: number; y: number } | null = null
+function flushWheel(): void {
+  wheelRaf = 0
+  const pending = wheelPending
+  wheelPending = null
+  if (pending) zoomBy(clampWheelBurst(pending.factor), pending.x, pending.y)
+}
 function onWheel(event: WheelEvent): void {
-  zoomBy(Math.exp(-event.deltaY * 0.0012), event.clientX, event.clientY)
+  const factor = wheelZoomFactor(event.deltaY, event.deltaMode, 0.0016)
+  if (!Number.isFinite(factor) || factor === 1) return
+  if (wheelPending) {
+    wheelPending.factor *= factor
+    wheelPending.x = event.clientX
+    wheelPending.y = event.clientY
+  } else {
+    wheelPending = { factor, x: event.clientX, y: event.clientY }
+  }
+  if (!wheelRaf) wheelRaf = requestAnimationFrame(flushWheel)
 }
 
 function onBackgroundDown(event: PointerEvent): void {
@@ -317,6 +340,11 @@ onBeforeUnmount(() => {
   window.removeEventListener('pointerup', onPointerUp)
   window.removeEventListener('pointercancel', onPointerUp)
   window.removeEventListener('keydown', onKeyDown)
+  if (wheelRaf) {
+    cancelAnimationFrame(wheelRaf)
+    wheelRaf = 0
+    wheelPending = null
+  }
 })
 
 defineExpose({ resetView, fit, viewportCenter, cancelPending })
@@ -333,7 +361,7 @@ defineExpose({ resetView, fit, viewportCenter, cancelPending })
           <path d="M0,0 L6,3 L0,6 z" fill="#3b6ea5" />
         </marker>
       </defs>
-      <g :transform="transform">
+      <g ref="worldRef">
         <rect x="0" y="0" :width="size.width" :height="size.height" fill="#ffffff" stroke="#9ca3af" stroke-width="1.2" />
         <rect x="0" y="0" :width="size.width" :height="size.height" fill="url(#ed-grid)" pointer-events="none" />
         <rect x="5" y="5" :width="size.width - 10" :height="size.height - 10" fill="none" stroke="#6b7280" stroke-width="0.7" pointer-events="none" />
