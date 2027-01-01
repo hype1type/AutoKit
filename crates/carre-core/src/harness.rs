@@ -43,6 +43,7 @@ mod impact;
 mod junction;
 mod logical_wire;
 mod mates;
+mod part_usage;
 mod power;
 mod project;
 mod recycle;
@@ -68,6 +69,7 @@ pub use impact::*;
 pub use junction::*;
 pub use logical_wire::*;
 pub use mates::*;
+pub use part_usage::*;
 pub use power::*;
 pub use project::*;
 pub use recycle::*;
@@ -501,3 +503,7 @@ mod snapshot_tests;
 #[cfg(test)]
 #[path = "harness/functional_tests.rs"]
 mod functional_tests;
+
+#[cfg(test)]
+#[path = "harness/part_usage_tests.rs"]
+mod part_usage_tests;

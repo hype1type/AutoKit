@@ -470,7 +470,7 @@ fn kind_rank(kind: &str) -> usize {
         .unwrap_or(KIND_ORDER.len())
 }
 
-fn connector_label(connector: &Connector) -> String {
+pub(crate) fn connector_label(connector: &Connector) -> String {
     let code = connector.code.trim();
     if !code.is_empty() {
         return code.to_string();

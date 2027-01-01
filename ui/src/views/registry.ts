@@ -201,6 +201,15 @@ const builtinTools: ToolDef[] = [
   },
 
   {
+    // 规则中心：编号规则预览 + 跨线束 ERC 问题中心。只读当前项目全部线束。
+    id: 'rules',
+    needsProject: true,
+    title: '规则中心',
+    icon: '规',
+    group: GROUP_ELEC,
+    component: defineAsyncComponent(() => import('./RuleCenterView.vue'))
+  },
+  {
     id: 'template',
     title: '数据模板',
     icon: '模',

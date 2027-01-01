@@ -36,6 +36,7 @@ pub use schematic::*;
 pub use splices::*;
 pub use wires::*;
 
+use serde::Serialize;
 use tauri::State;
 
 use carre_core::connector_library::ConnectorLibrary;
@@ -950,7 +951,7 @@ pub fn harness_save_groups(
 ///
 /// 读坏的那条**跳过并记下来**：一条数据坏了不该让整个配对页白屏，但也不能当没
 /// 发生 —— 少一条线束，配对就会显示成「悬空」，人会去改本该正确的数据。
-fn load_all(project: &str) -> (Vec<Harness>, Vec<String>) {
+pub(crate) fn load_all(project: &str) -> (Vec<Harness>, Vec<String>) {
     let mut list = Vec::new();
     let mut notes = Vec::new();
     for head in harness::load_index(project.trim()) {
@@ -1087,6 +1088,18 @@ pub fn index(project: &str) -> CmdResult<IndexDocRow> {
 ///
 /// **只查询、不拦截**：删不删由人定，这一层只把「删了会怎样」说清。
 pub fn impact(project: &str, kind: &str, id: &str, harness_id: &str) -> CmdResult<ImpactDocRow> {
+    impact_with_library(project, kind, id, harness_id, &ConnectorLibrary::empty())
+}
+
+/// 带接插件库快照的变更影响：`part` 除了直接引用的护套，还会把 BOM 推导用到的
+/// 端子 / 防水栓 / 盲堵一起列出来（否则删配件时界面会说「没有影响」）。
+pub fn impact_with_library(
+    project: &str,
+    kind: &str,
+    id: &str,
+    harness_id: &str,
+    library: &ConnectorLibrary,
+) -> CmdResult<ImpactDocRow> {
     let (all, _) = load_all(project);
     let book = harness::MateCatalog::of(&all);
     let id = id.trim();
@@ -1118,7 +1131,7 @@ pub fn impact(project: &str, kind: &str, id: &str, harness_id: &str) -> CmdResul
                 &power.boxes,
             )
         }
-        "part" => harness::part_impact(id, &book),
+        "part" => harness::part_impact_full(&all, library, id),
         other => return Err(bad(format!("不认识的影响类型「{other}」"))),
     };
 
@@ -1156,12 +1169,107 @@ pub fn harness_index(project: String) -> CmdResult<IndexDocRow> {
 
 #[tauri::command]
 pub fn harness_impact(
+    state: State<'_, AppState>,
     project: String,
     kind: String,
     id: String,
     harness_id: String,
 ) -> CmdResult<ImpactDocRow> {
-    impact(&project, &kind, &id, &harness_id)
+    let library = state.connector_library();
+    impact_with_library(&project, &kind, &id, &harness_id, &library)
+}
+
+// ───────────────────────────── 编号规则预览 ─────────────────────────────
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NumberingHarnessRow {
+    pub harness_id: String,
+    pub harness_code: String,
+    pub harness_name: String,
+    pub connector_count: usize,
+    pub next_connector_code: String,
+    pub wire_count: usize,
+    pub next_wire_no: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NumberingDeviceRow {
+    pub kind: String,
+    pub prefix: String,
+    pub existing_count: usize,
+    pub next_tag: String,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NumberingPreviewRow {
+    pub harnesses: Vec<NumberingHarnessRow>,
+    pub devices: Vec<NumberingDeviceRow>,
+    pub notes: Vec<String>,
+}
+
+/// 只读预览当前项目的「下一号」：接插件编号、线号、器件位号。
+///
+/// 规则全在 core 里算（`connector_code` / `wire_no` / `next_device_tag`），
+/// 这里只汇总数据，保证预览和真正新建时发出来的号一致。
+pub fn numbering_preview(project: &str) -> CmdResult<NumberingPreviewRow> {
+    let (all, mut notes) = load_all(project);
+    let mut doc = NumberingPreviewRow::default();
+    for harness in &all {
+        let tables = harness.load_tables();
+        let code = if harness.code.trim().is_empty() {
+            harness.id.clone()
+        } else {
+            harness.code.clone()
+        };
+        doc.harnesses.push(NumberingHarnessRow {
+            harness_id: harness.id.clone(),
+            harness_code: code.clone(),
+            harness_name: if harness.name.trim().is_empty() {
+                code
+            } else {
+                harness.name.clone()
+            },
+            connector_count: harness.connectors.len(),
+            next_connector_code: harness::connector_code(&harness.code, &harness.connectors),
+            wire_count: tables.wires.len(),
+            next_wire_no: harness::wire_no(&tables.wires),
+        });
+    }
+    let devices = harness::load_devices(project.trim());
+    let tags: Vec<&str> = devices.iter().map(|item| item.tag.as_str()).collect();
+    for kind in [
+        "source", "fuse", "fuseBox", "ground", "relay", "switch", "motor", "lamp", "horn",
+        "heater", "valve", "sensor", "module", "diode", "load",
+    ] {
+        let prefix = harness::device_tag_prefix(kind);
+        let existing_count = tags
+            .iter()
+            .filter(|tag| {
+                let raw = tag.trim();
+                raw.strip_prefix(prefix)
+                    .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()))
+            })
+            .count();
+        doc.devices.push(NumberingDeviceRow {
+            kind: kind.to_string(),
+            prefix: prefix.to_string(),
+            existing_count,
+            next_tag: harness::next_device_tag(tags.iter().copied(), kind),
+        });
+    }
+    doc.notes.append(&mut notes);
+    if doc.harnesses.is_empty() {
+        doc.notes.push("当前项目还没有线束".into());
+    }
+    Ok(doc)
+}
+
+#[tauri::command]
+pub fn harness_numbering_preview(project: String) -> CmdResult<NumberingPreviewRow> {
+    numbering_preview(&project)
 }
 
 #[cfg(test)]

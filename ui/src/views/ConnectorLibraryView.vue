@@ -19,6 +19,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { Delete, Plus, Search, Upload } from '@element-plus/icons-vue'
 
 import {
+  connectorLibraryChangePreview,
   connectorLibraryCounts,
   connectorLibraryFillAll,
   connectorLibraryGroups,
@@ -26,11 +27,13 @@ import {
   connectorLibraryHosts,
   connectorLibraryMates,
   connectorLibrarySeries,
+  connectorLibraryUsage,
   listConnectorParts,
   removeConnectorPart,
   saveConnectorPart,
   type PartKind,
-  type PartRow
+  type PartRow,
+  type PartUsageDoc
 } from '../api/connectorLibrary'
 import { harnessImpact } from '../api/harness'
 import ListPane from '../components/common/ListPane.vue'
@@ -42,6 +45,7 @@ import { useMcpRefresh } from '../composables/useMcpRefresh'
 import { useAppStore } from '../stores/app'
 import { alertText, confirmAction, toastError, toastOk } from '../ui/feedback'
 import { impactMessage, needsImpactConfirm } from '../ui/harnessImpact'
+import { changePreviewMessage } from '../ui/partUsage'
 import {
   DEFAULT_GROUP,
   emptyPart,
@@ -82,6 +86,10 @@ const fitsText = ref('')
 /** 适配关系：护套看候选件，非护套看能装进哪些护套。 */
 const mates = ref<Record<string, PartRow[]>>({})
 const hosts = ref<PartRow[]>([])
+const usage = ref<PartUsageDoc | null>(null)
+const usageLoading = ref(false)
+const usageError = ref('')
+let usageSeq = 0
 
 /** 基线：进入这一条时的样子，用来判断有没有改动。 */
 const baseline = ref<PartRow>(emptyPart())
@@ -265,6 +273,39 @@ function apply(part: PartRow): void {
 
   guessInfo.value = null
   void loadRelations()
+  void loadUsage(part)
+}
+
+/** 读这条物料在当前项目的使用关系（护套直接引用 + 配件 BOM 推导）。 */
+async function loadUsage(part: PartRow): Promise<void> {
+  const seq = ++usageSeq
+  const code = part.code.trim()
+  if (!code) {
+    usage.value = null
+    usageError.value = ''
+    usageLoading.value = false
+    return
+  }
+  usageLoading.value = true
+  usageError.value = ''
+  try {
+    const doc = await connectorLibraryUsage(code)
+    if (seq !== usageSeq) return
+    usage.value = doc
+  } catch (err) {
+    if (seq !== usageSeq) return
+    usage.value = null
+    usageError.value = String(err)
+  } finally {
+    if (seq === usageSeq) usageLoading.value = false
+  }
+}
+
+function clearUsage(): void {
+  usageSeq += 1
+  usage.value = null
+  usageError.value = ''
+  usageLoading.value = false
 }
 
 async function startNew(): Promise<void> {
@@ -287,6 +328,7 @@ async function startNew(): Promise<void> {
   guessInfo.value = null
   mates.value = {}
   hosts.value = []
+  clearUsage()
 }
 
 /** 进入编辑模式：只有点侧边栏的「编辑」才允许改已有条目。 */
@@ -311,6 +353,7 @@ async function cancelEdit(): Promise<void> {
     guessInfo.value = null
     mates.value = {}
     hosts.value = []
+    clearUsage()
     if (rows.value.length) apply(rows.value[0])
     return
   }
@@ -327,6 +370,7 @@ async function cancelEdit(): Promise<void> {
   fitsText.value = hasFits(draft.value.kind) ? draft.value.fits.join('、') : ''
   guessInfo.value = null
   void loadRelations()
+  void loadUsage(draft.value)
 }
 
 /**
@@ -422,6 +466,26 @@ async function save(): Promise<void> {
   }
   busy.value = true
   try {
+    // 已存在的物料：保存前把草稿套进库算一遍各线束 BOM，有变化让用户确认。
+    if (!isNew.value && dirty.value) {
+      let preview = null
+      try {
+        preview = await connectorLibraryChangePreview(part)
+      } catch (err) {
+        const ok = await confirmAction(
+          `读取保存前的影响预览失败：${String(err)}\n仍要保存吗？`,
+          { confirmText: '仍然保存' }
+        )
+        if (!ok) return
+      }
+      if (preview && preview.changeCount > 0) {
+        const ok = await confirmAction(changePreviewMessage(preview, part.code), {
+          confirmText: '确认保存',
+          preformatted: true
+        })
+        if (!ok) return
+      }
+    }
     const saved = await saveConnectorPart(part)
     await load()
     apply(saved)
@@ -467,6 +531,7 @@ async function remove(): Promise<void> {
     guessInfo.value = null
     mates.value = {}
     hosts.value = []
+    clearUsage()
     await load()
     toastOk('已删除')
   } catch (err) {
@@ -501,9 +566,11 @@ async function loadRelations(): Promise<void> {
 /** 件号改完（失焦 / 回车）：新增时顺手解析一次，已有条目只刷新适配关系。 */
 function onCodeChange(): void {
   if (isNew.value) {
+    clearUsage()
     void parseCode()
   } else {
     void loadRelations()
+    void loadUsage(draft.value)
   }
 }
 
@@ -633,6 +700,9 @@ watch(
         :group-options="groupOptions"
         :series-options="seriesOptions"
         :fits-text="fitsText"
+        :usage="usage"
+        :usage-loading="usageLoading"
+        :usage-error="usageError"
         @update:part="draft = $event"
         @update:fits-text="fitsText = $event"
         @code-change="onCodeChange"

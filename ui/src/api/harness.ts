@@ -432,6 +432,34 @@ export interface DeviceRow {
 
 export const listHarness = () => harnessCall<HarnessRow[]>('harness_list')
 
+// ─────────────────────── 编号规则预览 ───────────────────────
+
+export interface NumberingHarnessRow {
+  harnessId: string
+  harnessCode: string
+  harnessName: string
+  connectorCount: number
+  nextConnectorCode: string
+  wireCount: number
+  nextWireNo: string
+}
+
+export interface NumberingDeviceRow {
+  kind: string
+  prefix: string
+  existingCount: number
+  nextTag: string
+}
+
+export interface NumberingPreviewRow {
+  harnesses: NumberingHarnessRow[]
+  devices: NumberingDeviceRow[]
+  notes: string[]
+}
+
+/** 当前项目下一号预览：规则由 core 算，和真正新建时发出的号一致。 */
+export const harnessNumberingPreview = () =>
+  harnessCall<NumberingPreviewRow>('harness_numbering_preview')
 export const loadHarness = (id: string) => harnessCall<HarnessDoc>('harness_load', { id })
 
 export const createHarness = (code: string, name: string) =>

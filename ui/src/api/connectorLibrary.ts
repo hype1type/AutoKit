@@ -7,6 +7,7 @@
  */
 
 import { call } from './ipc'
+import { harnessCall } from './harness'
 
 /** 类别。与 core 的 `PartKind::as_str()` 一一对应。 */
 export type PartKind = '护套' | '端子' | '防水栓' | '盲堵' | '其它'
@@ -155,3 +156,47 @@ export const connectorLibraryFillAll = (dryRun = false) => call<ImportResult>('c
 
 /** 删一条。返回「原来有没有」。 */
 export const removeConnectorPart = (code: string) => call<boolean>('connector_library_remove', { code })
+
+// ─────────────────────── 使用关系 / 变更影响预览 ───────────────────────
+
+/** 一条使用关系：护套直接引用，或端子/防水栓/盲堵的 BOM 推导使用。 */
+export interface PartUsageRow {
+  role: string
+  harness: string
+  harnessCode: string
+  place: string
+  qty: number
+  detail: string
+}
+
+export interface PartUsageDoc {
+  code: string
+  kind: string
+  name: string
+  direct: PartUsageRow[]
+  derived: PartUsageRow[]
+  harnessCount: number
+  connectorCount: number
+  totalQty: number
+  notes: string[]
+}
+
+export interface PartHarnessChange {
+  harness: string
+  harnessCode: string
+  lines: string[]
+}
+
+export interface PartChangePreview {
+  code: string
+  references: PartUsageRow[]
+  changes: PartHarnessChange[]
+  changeCount: number
+  notes: string[]
+}
+
+export const connectorLibraryUsage = (code: string) =>
+  harnessCall<PartUsageDoc>('connector_library_usage', { code })
+
+export const connectorLibraryChangePreview = (part: PartRow) =>
+  harnessCall<PartChangePreview>('connector_library_change_preview', { part })

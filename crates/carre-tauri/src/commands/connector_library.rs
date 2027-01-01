@@ -251,6 +251,63 @@ pub fn remove(state: &AppState, code: &str) -> CmdResult<bool> {
 }
 
 // ---------------------------------------------------------------------------
+// 使用关系 / 变更影响预览
+// ---------------------------------------------------------------------------
+
+/// 一条物料在本项目全部线束里的使用关系（护套直接引用 + BOM 推导的配件）。
+pub fn usage(
+    state: &AppState,
+    project: &str,
+    code: &str,
+) -> CmdResult<carre_core::harness::PartUsageDoc> {
+    let code = code.trim();
+    if code.is_empty() {
+        return Err(invalid("件号为空，无法查询使用关系"));
+    }
+    let library = state.connector_library();
+    let (harnesses, mut notes) = super::harness::load_all(project);
+    let mut doc = carre_core::harness::part_usage(code, &harnesses, &library);
+    doc.notes.append(&mut notes);
+    Ok(doc)
+}
+
+/// 保存前预览：把草稿套进库里算一遍，各线束 BOM 会变什么、当前谁用着它。
+pub fn change_preview(
+    state: &AppState,
+    project: &str,
+    row: PartRow,
+) -> CmdResult<carre_core::harness::PartChangePreview> {
+    let code = row.code.trim().to_string();
+    if code.is_empty() {
+        return Err(invalid("件号为空，无法预览变更影响"));
+    }
+    let library = state.connector_library();
+    let (harnesses, mut notes) = super::harness::load_all(project);
+    let draft = row.into_part();
+    let mut preview = carre_core::harness::preview_part_change(&draft, &harnesses, &library);
+    preview.notes.append(&mut notes);
+    Ok(preview)
+}
+
+#[tauri::command]
+pub fn connector_library_usage(
+    state: State<'_, AppState>,
+    project: String,
+    code: String,
+) -> CmdResult<carre_core::harness::PartUsageDoc> {
+    usage(&state, &project, &code)
+}
+
+#[tauri::command]
+pub fn connector_library_change_preview(
+    state: State<'_, AppState>,
+    project: String,
+    part: PartRow,
+) -> CmdResult<carre_core::harness::PartChangePreview> {
+    change_preview(&state, &project, part)
+}
+
+// ---------------------------------------------------------------------------
 // 批量
 // ---------------------------------------------------------------------------
 
