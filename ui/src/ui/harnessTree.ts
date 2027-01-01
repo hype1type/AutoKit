@@ -17,6 +17,7 @@
  */
 
 import type { ConnectorRow, TreeNodeRow, TreeSegmentRow } from '../api/harness'
+import type { TreeProblem } from './treeProblems'
 
 /** 节点框尺寸（画布与布局共用，改一处就够）。 */
 export const NODE_W = 132
@@ -1144,8 +1145,8 @@ export function setNode(
  * 靠 `attachIssue` 在操作前就挡住，不在这里再判一遍 —— 两套规则迟早对不上，
  * 对不上的时候人不知道该信哪个。
  */
-export function localTreeIssues(data: TreeData, connectors: ConnectorRow[] = []): string[] {
-  const issues: string[] = []
+export function localTreeIssueItems(data: TreeData, connectors: ConnectorRow[] = []): TreeProblem[] {
+  const issues: TreeProblem[] = []
   /*
    * 并接点（`NodeKind::Splice`）和走向节点在 `meta.json` 里挤同一个数组，
    * 但它们没有段、也不该有位置。这里先摘出去：不摘的话每个都会被报成「孤立节点」——
@@ -1158,15 +1159,18 @@ export function localTreeIssues(data: TreeData, connectors: ConnectorRow[] = [])
     (node) => node.id !== '' && node.kind !== '并接点' && node.kind !== 'splice'
   )
   if (splices.length > 0) {
-    issues.push(
-      `结构里混了 ${splices.length} 个并接点节点：它们属于「节点 → 并接点」页签、不参与走向（图上看不见，也不许在这里加）`
-    )
+    issues.push({
+      text: `结构里混了 ${splices.length} 个并接点节点：它们属于「节点 → 并接点」页签、不参与走向（图上看不见，也不许在这里加）`
+    })
   }
   if (live.length <= 1) return issues
 
   const roots = live.filter((node) => parentOf(data.segments, node.id) === null)
   if (roots.length > 1) {
-    issues.push(`有 ${roots.length} 个起点：一条线束的走向只有一个根，多出来的要挂到某个节点下面`)
+    issues.push({
+      text: `有 ${roots.length} 个起点：一条线束的走向只有一个根，多出来的要挂到某个节点下面`,
+      target: { kind: 'node', id: roots[0].id }
+    })
   }
 
   /*
@@ -1189,7 +1193,10 @@ export function localTreeIssues(data: TreeData, connectors: ConnectorRow[] = [])
     const where = ids
       .map((id) => live.find((node) => node.id === id)?.name || id)
       .join('、')
-    issues.push(`接插件 ${code} 被 ${ids.length} 个节点占用（${where}）：一台接插件在走向里只能挂一个位置`)
+    issues.push({
+      text: `接插件 ${code} 被 ${ids.length} 个节点占用（${where}）：一台接插件在走向里只能挂一个位置`,
+      target: { kind: 'node', id: ids[0] }
+    })
   }
 
   const touched = new Set<string>()
@@ -1199,7 +1206,14 @@ export function localTreeIssues(data: TreeData, connectors: ConnectorRow[] = [])
   }
   const lonely = live.filter((node) => !touched.has(node.id))
   for (const node of lonely) {
-    issues.push(`节点 ${node.name || node.id} 没有连到任何分支段（孤立节点画不出走向）`)
+    issues.push({
+      text: `节点 ${node.name || node.id} 没有连到任何分支段（孤立节点画不出走向）`,
+      target: { kind: 'node', id: node.id }
+    })
   }
   return issues
+}
+
+export function localTreeIssues(data: TreeData, connectors: ConnectorRow[] = []): string[] {
+  return localTreeIssueItems(data, connectors).map((item) => item.text)
 }

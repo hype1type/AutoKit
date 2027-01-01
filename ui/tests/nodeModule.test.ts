@@ -441,6 +441,36 @@ describe('拓扑节点页签', () => {
     expect(wrapper.findAll('.nt-row')).toHaveLength(4)
   })
 
+  it('走向问题列表：可定位的问题点击后选中目标并收起问题浮层', async () => {
+    mocks.harnessTree.mockResolvedValue({
+      nodes: [
+        { id: 'n-0001', kind: '接插件', connector: 'c-1', name: '', remark: '', coord: '' },
+        { id: 'n-0002', kind: '分支点', connector: '', name: '', remark: '', coord: '' },
+        { id: 'n-0003', kind: '过孔', connector: '', name: '', remark: '', coord: '' }
+      ],
+      segments: [
+        { id: 's-0001', from: 'n-0001', to: 'n-0002', lengthMm: 100, lengthSrc: '实测', wrap: '' },
+        { id: 's-0002', from: 'n-0002', to: 'n-0003', lengthMm: 100, lengthSrc: '实测', wrap: '' }
+      ],
+      problems: []
+    })
+    const wrapper = mountTopology()
+    await flushPromises()
+    await wrapper.findAll('.nt-view-tab').find((item) => item.text() === '走向')!.trigger('click')
+    expect(wrapper.find('.pill.warn').text()).toContain('处待核')
+    await wrapper.find('.pill.warn').trigger('click')
+    const links = wrapper.findAll('.plink')
+    expect(links.length).toBeGreaterThan(0)
+    const canvas = wrapper.findComponent(TreeCanvas)
+    const before = canvas.emitted('pick')?.length ?? 0
+    await links[0].trigger('click')
+    const picks = canvas.emitted('pick') ?? []
+    expect(picks.length).toBe(before + 1)
+    expect(picks.at(-1)?.[0]).toEqual({ kind: 'node', id: 'n-0002' })
+    expect(wrapper.find('.plist').exists()).toBe(false)
+    expect(wrapper.find('.route-drawer').exists()).toBe(true)
+  })
+
   it('分支点还没有其他下级时也允许继续续接分支点（只保留警告，不硬拦）', async () => {
     mocks.harnessTree.mockResolvedValue({
       nodes: [

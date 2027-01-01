@@ -27,6 +27,7 @@ import {
   type Point
 } from '../../ui/harnessTree'
 import type { ContextMenuHeader, ContextMenuRow } from '../../ui/contextMenu'
+import type { TreeProblem, TreeProblemTarget } from '../../ui/treeProblems'
 import { usePinchZoom } from '../../composables/usePinchZoom'
 import ContextMenu from '../common/ContextMenu.vue'
 import TreeMinimap from './TreeMinimap.vue'
@@ -34,8 +35,8 @@ import { visibleWorldRect, viewIntersectsContent } from '../../ui/treeMinimap'
 const props = defineProps<{
   nodes: TreeNodeRow[]
   segments: TreeSegmentRow[]
-  /** 后端算的问题 + 本地看出来的问题：非空时头部挂一个胶囊，点开列。 */
-  problems: string[]
+  /** 后端算的问题 + 本地看出来的问题：非空时头部挂一个胶囊，点开列；带 target 的可点定位。 */
+  problems: TreeProblem[]
   /** 接插件：节点上要显示编号与型号。 */
   connectors: ConnectorRow[]
   /** 正在铺初版（按钮转圈）。 */
@@ -46,6 +47,8 @@ const props = defineProps<{
   selectedId?: string
   /** 切换线束 / 重读时变化，用来把视口复位到合适位置。 */
   resetKey?: string
+  /** 属性 / 工艺侧边抽屉是否展开：展开时选中项若被抽屉盖住，自动挪到剩余可见区。 */
+  drawerOpen?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -78,6 +81,7 @@ const seedLabel = computed(() => (props.nodes.length === 0 ? '按接插件铺一
 const layout = computed(() => layoutFlow(props.nodes, props.segments))
 const byId = computed(() => new Map(props.nodes.map((node) => [node.id, node])))
 const points = computed(() => new Map(layout.value.nodes.map((node) => [node.id, node])))
+const edgesById = computed(() => new Map(layout.value.edges.map((edge) => [edge.id, edge])))
 
 /** 名字与段号都是派生的：与画板同一份 `branchLabels` / `segmentNumbers`。 */
 const labels = computed(() => branchLabels(props.nodes, props.segments))
@@ -624,6 +628,71 @@ const hintText = computed(() => {
 
 const issueOpen = ref(false)
 
+/** 侧边抽屉展开时右侧被盖住的宽度：只有宽画布才让位，窄屏/安卓覆盖抽屉不留一条缝。 */
+function drawerReserve(open: boolean): number {
+  if (!open) return 0
+  const w = usable.value.w
+  if (w < 600) return 0
+  return Math.min(364, Math.round(w * 0.36))
+}
+
+function pointOfTarget(target: TreeProblemTarget | undefined): Point | null {
+  if (!target) return null
+  if (target.kind === 'node') {
+    const p = points.value.get(target.id)
+    return p ? { x: p.x, y: p.y } : null
+  }
+  const edge = edgesById.value.get(target.id)
+  if (!edge) return null
+  const a = points.value.get(edge.from)
+  const b = points.value.get(edge.to)
+  if (!a || !b) return a ?? b ?? null
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+}
+
+/** 把某个内容坐标挪到剩余可见区的中心（右边留出抽屉宽度）。 */
+function centerOnPoint(p: Point, reserve: number): void {
+  touched.value = true
+  const cx = Math.max(48, (usable.value.w - reserve) / 2)
+  const cy = Math.max(40, usable.value.h / 2)
+  tx.value = cx - p.x * k.value
+  ty.value = cy - p.y * k.value
+}
+
+/** 点问题列表里的一条：选中并把画布挪到出问题的地方。 */
+function focusProblem(problem: TreeProblem): void {
+  const target = problem.target
+  if (!target) return
+  const p = pointOfTarget(target)
+  issueOpen.value = false
+  if (!p) return
+  emit('pick', { kind: target.kind, id: target.id })
+  centerOnPoint(p, drawerReserve(props.drawerOpen === true))
+}
+
+/** 抽屉展开 / 选中项变化：选中目标若压在抽屉下面（或跑出可视区），自动挪回可见区。 */
+watch(
+  () => [props.selectedId, props.drawerOpen, layout.value] as const,
+  () => {
+    if (!props.drawerOpen || !props.selectedId || drag.value || panning.value) return
+    const id = props.selectedId
+    const target: TreeProblemTarget = byId.value.has(id)
+      ? { kind: 'node', id }
+      : { kind: 'edge', id }
+    const p = pointOfTarget(target)
+    if (!p) return
+    const reserve = drawerReserve(true)
+    if (reserve <= 0) return
+    const sx = p.x * k.value + tx.value
+    const sy = p.y * k.value + ty.value
+    const right = usable.value.w - reserve - 18
+    if (sx > right || sx < 18 || sy < 18 || sy > usable.value.h - 18) {
+      centerOnPoint(p, reserve)
+    }
+  },
+  { flush: 'post' }
+)
+
 // ───────────────────────────── 生命周期 ─────────────────────────────
 
 onMounted(() => {
@@ -692,7 +761,8 @@ watch(
         v-if="problems.length"
         type="button"
         class="pill warn"
-        :title="problems.join('\n')"
+        :title="problems.map((item) => item.text).join('\n')"
+        :aria-expanded="issueOpen"
         @click="issueOpen = !issueOpen"
       >
         <span class="dot" />{{ problems.length }} 处待核
@@ -701,6 +771,7 @@ watch(
       <el-button
         v-if="canSeed"
         size="small"
+        :class="{ subtle: nodes.length > 0 }"
         :loading="busy"
         :title="nodes.length === 0 ? '把接插件按顺序串成一条链，再在上面改' : '清掉现有的分支点与段长，只按接插件重排一条链（接插件节点 id 不变）'"
         @click="emit('seed')"
@@ -711,7 +782,19 @@ watch(
 
     <div v-if="issueOpen && problems.length" class="plist">
       <ul>
-        <li v-for="(text, index) in problems" :key="index">{{ text }}</li>
+        <li v-for="(problem, index) in problems" :key="`${problem.text}-${index}`">
+          <button
+            v-if="problem.target"
+            type="button"
+            class="plink"
+            title="点击定位到画布"
+            @click="focusProblem(problem)"
+          >
+            {{ problem.text }}
+            <span class="ploc">定位</span>
+          </button>
+          <span v-else class="ptext">{{ problem.text }}</span>
+        </li>
       </ul>
     </div>
 
@@ -927,6 +1010,18 @@ watch(
   font-size: var(--font-size-xs);
 }
 
+/* 已有节点时「重铺一版」是低频破坏性动作，降到轻量文字按钮，别和问题胶囊抢注意力 */
+.head :deep(.el-button.subtle) {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+.head :deep(.el-button.subtle:hover) {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+
 .fill {
   flex: 1;
 }
@@ -937,6 +1032,7 @@ watch(
 }
 
 .note {
+  min-width: 0;
   color: var(--hint-text);
   font-size: var(--font-size-xs);
   white-space: nowrap;
@@ -999,10 +1095,46 @@ watch(
 
 .plist li {
   list-style: none;
-  padding: 5px 12px;
+  padding: 0;
   font-size: var(--font-size-sm);
   line-height: 1.6;
   color: var(--danger);
+}
+
+.plist .ptext {
+  display: block;
+  padding: 5px 12px;
+}
+
+.plist .plink {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.plist .plink:hover,
+.plist .plink:focus-visible {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.plist .ploc {
+  flex: none;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: rgba(217, 59, 48, 0.1);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
 }
 
 .empty {

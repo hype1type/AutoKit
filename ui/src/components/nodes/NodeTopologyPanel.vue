@@ -27,7 +27,12 @@ import { openTreeWindow } from '../../api/boardWindow'
 import { useTreeDraft, type TreePick } from '../../composables/useTreeDraft'
 import { confirmAction, toastError, toastOk } from '../../ui/feedback'
 import { branchLabels, incomingOf, mergeLength } from '../../ui/harnessTree'
-import { branchPointWarnings, topologyRows, type TopologyRow } from '../../ui/nodeModule'
+import {
+  branchPointProblemItems,
+  topologyRows,
+  type TopologyRow
+} from '../../ui/nodeModule'
+import { dedupeTreeProblems, type TreeProblem } from '../../ui/treeProblems'
 import {
   TOPOLOGY_VIEW_OPTIONS,
   formatTopologyLength,
@@ -94,6 +99,7 @@ const {
   dirty,
   canUndo,
   canRedo,
+  issueItems,
   issues,
   load,
   clear,
@@ -221,16 +227,22 @@ const selectedConnectorLabel = computed(() => {
   const labels = branchLabels(nodes.value, segments.value)
   return topologyViewLabel(node, props.connectors, labels)
 })
-const branchWarnings = computed(() =>
-  branchPointWarnings(nodes.value, segments.value, props.connectors)
+const branchWarningItems = computed(() =>
+  branchPointProblemItems(nodes.value, segments.value, props.connectors)
 )
-const routeProblems = computed(() => {
+const branchWarnings = computed(() => branchWarningItems.value.map((item) => item.text))
+const routeProblemItems = computed<TreeProblem[]>(() => {
   // 有未保存改动时后端的旧问题清单已经过期，只显示本地能确定的；没改过才合并后端结果。
-  const lines = dirty.value
-    ? [...issues.value, ...branchWarnings.value]
-    : [...backendProblems.value, ...issues.value, ...branchWarnings.value]
-  return [...new Set(lines)]
+  const backend: TreeProblem[] = dirty.value
+    ? []
+    : backendProblems.value.map((text) => ({ text }))
+  return dedupeTreeProblems([
+    ...backend,
+    ...issueItems.value,
+    ...branchWarningItems.value
+  ])
 })
+const routeProblems = computed(() => routeProblemItems.value.map((item) => item.text))
 const shownIssues = computed(() => {
   if (dirty.value) return routeProblems.value
   return [...new Set([...issues.value, ...backendProblems.value, ...branchWarnings.value])]
@@ -785,12 +797,13 @@ function onExtras(patch: {
           <TreeCanvas
             :nodes="nodes"
             :segments="segments"
-            :problems="routeProblems"
+            :problems="routeProblemItems"
             :connectors="connectors"
             :busy="busy || loading"
             :editable="true"
             :selected-id="selectedId"
             :reset-key="harnessId"
+            :drawer-open="Boolean(drawerTab)"
             @seed="seed"
             @pick="pickFromCanvas"
             @move="moveFromCanvas"
@@ -800,28 +813,7 @@ function onExtras(patch: {
 
         <aside v-if="drawerTab" class="route-drawer" aria-label="走向侧边面板">
           <div class="rd-toolbar">
-            <div class="rd-tabs" role="tablist" aria-label="走向侧边面板">
-              <button
-                type="button"
-                role="tab"
-                class="rd-tab"
-                :class="{ active: drawerTab === 'props' }"
-                :aria-selected="drawerTab === 'props'"
-                @click="drawerTab = 'props'"
-              >
-                属性
-              </button>
-              <button
-                type="button"
-                role="tab"
-                class="rd-tab"
-                :class="{ active: drawerTab === 'extras' }"
-                :aria-selected="drawerTab === 'extras'"
-                @click="drawerTab = 'extras'"
-              >
-                工艺与附件
-              </button>
-            </div>
+            <span class="rd-title">{{ drawerTab === 'props' ? '属性' : '工艺与附件' }}</span>
             <button type="button" class="rd-close" title="收起侧边面板" aria-label="收起侧边面板" @click="drawerTab = null">
               ×
             </button>
@@ -1906,6 +1898,15 @@ function onExtras(patch: {
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.rd-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+  letter-spacing: 0.02em;
 }
 
 .rd-tabs {
