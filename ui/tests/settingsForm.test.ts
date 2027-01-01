@@ -7,7 +7,8 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { TABS, macroDirText, pct, placeTag, px } from '../src/ui/settingsForm'
+import { TABS, macroDirText, pct, placeTag, px, visibleTabs } from '../src/ui/settingsForm'
+import type { PlatformCapabilities } from '../src/api/system'
 
 describe('数值怎么念', () => {
   it('比例按百分数四舍五入', () => {
@@ -70,5 +71,13 @@ describe('标签页', () => {
     const values = TABS.map((tab) => tab.value)
     expect(values).toContain('paths')
     expect(new Set(values).size).toBe(values.length)
+  })
+
+  it('更新说明独立占一页，排在关于前面，Android 也能看到', () => {
+    const values = TABS.map((tab) => tab.value)
+    expect(values).toContain('updates')
+    expect(values.indexOf('updates')).toBeLessThan(values.indexOf('about'))
+    const android = { platform: 'android' } as PlatformCapabilities
+    expect(visibleTabs(android).map((tab) => tab.value)).toContain('updates')
   })
 })

@@ -40,6 +40,7 @@ import { capabilitiesOf } from '../ui/platform'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { visibleTabs, type SettingsTab } from '../ui/settingsForm'
+import { RELEASES, normalizeVersion } from '../ui/releaseNotes'
 import BackupPane from '../components/settings/BackupPane.vue'
 import CleanPane from '../components/settings/CleanPane.vue'
 import ConnectorCodePane from '../components/settings/ConnectorCodePane.vue'
@@ -53,6 +54,7 @@ import SettingRow from '../components/settings/SettingRow.vue'
 import McpPane from '../components/settings/McpPane.vue'
 import SyncPane from '../components/settings/SyncPane.vue'
 import TerminalPane from '../components/settings/TerminalPane.vue'
+import UpdatesPane from '../components/settings/UpdatesPane.vue'
 
 const app = useAppStore()
 
@@ -91,6 +93,11 @@ const heading = computed(() => ({
   title: availableTabs.value.find((item) => item.value === tab.value)?.label ?? '设置',
   desc: availableTabs.value.find((item) => item.value === tab.value)?.pageDesc ?? ''
 }))
+const updatesCount = RELEASES.length
+const updatesVersionLabel = computed(() => {
+  const version = normalizeVersion(app.info?.version)
+  return version ? `当前版本 v${version}` : '当前版本 —'
+})
 
 function setTab(next: SettingsTab) {
   if (tab.value === next) return
@@ -458,6 +465,10 @@ onMounted(async () => {
           <svg v-else-if="item.value === 'clean'" viewBox="0 0 16 16">
             <path d="M2.8 4.6h10.4M6 4.6V3.2h4v1.4M4.3 4.6l.5 8.2h6.4l.5-8.2M6.7 7v3.4M9.3 7v3.4" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
+          <svg v-else-if="item.value === 'updates'" viewBox="0 0 16 16">
+            <path d="M3.2 2.8h7.2l2.4 2.4v8H3.2z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" />
+            <path d="M10.2 2.8v2.6h2.4M5.5 8h5M5.5 10.4h4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
           <svg v-else viewBox="0 0 16 16">
             <circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" stroke-width="1.4" />
             <path d="M8 7.2v3.6M8 4.9v.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
@@ -472,24 +483,34 @@ onMounted(async () => {
 
     <!-- 设置内容 -->
     <div class="settings-main">
-      <div class="settings-top" :class="{ 'look-only': tab === 'look' }">
+      <div class="settings-top" :class="{ 'look-only': tab === 'look', 'updates-only': tab === 'updates' }">
         <div class="page-heading">
           <h2>{{ heading.title }}</h2>
           <p>{{ heading.desc }}</p>
         </div>
         <div class="top-actions">
-          <label class="search-box">
-            <svg viewBox="0 0 16 16">
-              <circle cx="7" cy="7" r="4.3" fill="none" stroke="currentColor" stroke-width="1.4" />
-              <path d="m10.2 10.2 3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
-            </svg>
-            <input v-model="searchQuery" type="text" placeholder="搜索当前页设置项" autocomplete="off" aria-label="搜索当前页设置项" />
-          </label>
-          <button v-if="tab === 'look'" class="btn-ghost" type="button" @click="doResetUi">恢复默认界面</button>
+          <template v-if="tab === 'updates'">
+            <span class="soft-pill">共 <b>{{ updatesCount }}</b> 个版本</span>
+            <span class="ver-pill"><span class="dot" />{{ updatesVersionLabel }}</span>
+          </template>
+          <template v-else>
+            <label class="search-box">
+              <svg viewBox="0 0 16 16">
+                <circle cx="7" cy="7" r="4.3" fill="none" stroke="currentColor" stroke-width="1.4" />
+                <path d="m10.2 10.2 3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+              </svg>
+              <input v-model="searchQuery" type="text" placeholder="搜索当前页设置项" autocomplete="off" aria-label="搜索当前页设置项" />
+            </label>
+            <button v-if="tab === 'look'" class="btn-ghost" type="button" @click="doResetUi">恢复默认界面</button>
+          </template>
         </div>
       </div>
 
-      <div ref="paneScroll" class="pane-scroll scroll">
+      <div
+        ref="paneScroll"
+        class="pane-scroll scroll"
+        :class="{ 'updates-scroll': tab === 'updates' }"
+      >
         <div class="pane">
           <LookPane
             v-if="tab === 'look'"
@@ -546,6 +567,9 @@ onMounted(async () => {
           <McpPane v-else-if="tab === 'mcp'" />
           <!-- 清理：孤儿扫描 + 图片回收站，两块自己读盘、自己回收缩略图 -->
           <CleanPane v-else-if="tab === 'clean'" />
+
+          <!-- 更新说明：内置全部版本记录，自带筛选与搜索，不与顶部通用搜索混用 -->
+          <UpdatesPane v-else-if="tab === 'updates'" :current-version="app.info?.version" />
 
           <!-- ------------------------------ 关于 ------------------------------ -->
           <template v-else-if="tab === 'about'">
@@ -851,6 +875,39 @@ onMounted(async () => {
   color: var(--color-text);
 }
 
+.soft-pill,
+.ver-pill {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+.soft-pill {
+  background: var(--color-accent-soft-subtle);
+  border-color: var(--color-accent-border);
+  color: var(--color-accent-soft-fg);
+}
+
+.soft-pill b {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+
+.ver-pill .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-circle);
+  background: var(--color-success);
+}
+
 .pane-scroll {
   flex: 1;
   min-height: 0;
@@ -858,6 +915,17 @@ onMounted(async () => {
   padding: 4px 18px 26px;
 }
 .pane { display: flex; flex-direction: column; gap: 12px; }
+.pane-scroll.updates-scroll {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 18px;
+}
+.updates-scroll .pane {
+  flex: 1;
+  min-height: 0;
+  gap: 0;
+}
 /* 路径 / 注册码那一行：输入框吃掉剩余宽度，按钮不换行 */
 .row-line {
   display: flex;
@@ -1008,11 +1076,17 @@ html.is-android .nav-desc {
   display: none;
 }
 /* Android 平板：顶部分组胶囊已经标出当前页，不再重复 h2 标题和页内搜索框，
- * 释放纵向空间给代号册表格；只有「外观与布局」保留右上角的恢复默认按钮。 */
+ * 释放纵向空间给代号册表格；外观页只保留恢复默认按钮，更新说明页只保留版本统计胶囊。 */
 html.is-android .settings-top {
   display: none;
 }
 html.is-android .settings-top.look-only {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 2px 12px 0;
+}
+html.is-android .settings-top.updates-only {
   display: flex;
   justify-content: flex-end;
   align-items: center;
