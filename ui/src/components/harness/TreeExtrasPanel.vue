@@ -368,4 +368,14 @@ async function exportSegmentCsv(): Promise<void> {
 .seg-table th:nth-child(1) { width: 34px; }
 .seg-table th:nth-child(3) { width: 30px; }
 .seg-table td.sum { color: var(--muted); }
+
+/* 安卓触屏没有 hover：段表摘要允许换行，别让固定列宽把固定点 / 包覆文本裁掉 */
+html.is-android .seg-table th,
+html.is-android .seg-table td {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
 </style>

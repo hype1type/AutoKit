@@ -598,6 +598,24 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* 安卓触屏没有 hover 提示：端口表长文本允许换行显示全文，配合 .table-wrap 横向滚动 */
+html.is-android .func-name,
+html.is-android .b-conn,
+html.is-android .a-net,
+html.is-android .a-peer,
+html.is-android .wire-cell {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+html.is-android .func-cell {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
 .wire-cell {
   display: inline-flex;
   align-items: center;

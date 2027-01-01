@@ -297,6 +297,46 @@ describe('Android UI 守卫：线束清单滚动高度链', () => {
   })
 })
 
+describe('Android UI 守卫：数据表横向滚动与文本裁切', () => {
+  it('物料 / 导线 / 连接配对表在窄屏下必须给出横向滚动宽度', () => {
+    const bom = styleBlocks(source('components/harness/BomTable.vue'))
+    expect(cssRule(bom, '.grid')).toMatch(/min-width\s*:\s*860px/)
+    expect(cssRule(bom, '.bom-wrap')).toMatch(/overflow\s*:\s*auto/)
+
+    const wire = styleBlocks(source('components/harness/WireTable.vue'))
+    expect(cssRule(wire, '.grid')).toMatch(/min-width\s*:\s*1360px/)
+    expect(cssRule(wire, '.wire-scroll')).toMatch(/overflow\s*:\s*auto/)
+
+    const conn = styleBlocks(source('components/harness/ConnectionPanel.vue'))
+    expect(cssRule(conn, '.grid')).toMatch(/min-width\s*:\s*920px/)
+    expect(cssRule(conn, '.grid-scroll')).toMatch(/overflow\s*:\s*auto/)
+  })
+
+  it('安卓触屏上表格文本允许换行，不靠省略号藏全文', () => {
+    const bom = styleBlocks(source('components/harness/BomTable.vue'))
+    expect(bom).toMatch(/html\.is-android\s+\.grid\s+td\.b-name,[\s\S]*?white-space:\s*normal/)
+    expect(bom).toMatch(/html\.is-android\s+\.gapbar[\s\S]*?max-height:\s*min\(28vh,\s*200px\)/)
+    expect(bom).toMatch(/html\.is-android\s+\.gapbar[\s\S]*?overflow-y:\s*auto/)
+
+    const conn = styleBlocks(source('components/harness/ConnectionPanel.vue'))
+    expect(conn).toMatch(/html\.is-android\s+\.blk-head[\s\S]*?flex-wrap:\s*wrap/)
+    expect(conn).toMatch(/html\.is-android\s+\.blk-head\s+\.note[\s\S]*?white-space:\s*normal/)
+    expect(conn).toMatch(/html\.is-android\s+\.grid\s+td\.lk-model[\s\S]*?white-space:\s*normal/)
+
+    const extras = styleBlocks(source('components/harness/TreeExtrasPanel.vue'))
+    expect(extras).toMatch(/html\.is-android\s+\.seg-table\s+th,[\s\S]*?white-space:\s*normal/)
+
+    const pins = source('components/devices/DevicePinsPanel.css')
+    expect(pins).toMatch(/html\.is-android\s+\.func-name,[\s\S]*?white-space:\s*normal/)
+  })
+
+  it('索引页结果表独立占满剩余高度，不与表头争高而被裁掉', () => {
+    const index = source('views/IndexView.vue')
+    expect(index).toMatch(/<div class="result-body">[\s\S]*?<el-table[\s\S]*?height="100%"/)
+    expect(cssRule(styleBlocks(index), '.result-body')).toMatch(/flex\s*:\s*1[\s\S]*?min-height\s*:\s*0/)
+  })
+})
+
 describe('Android UI 实机清单', () => {
   it('仓库里保留下拉 / 浮层 / 滚动的真机验收清单', () => {
     const checklist = readFileSync(resolve(uiRoot, '../docs/android-ui-checklist.md'), 'utf8')
