@@ -299,7 +299,9 @@ watch(shownView, (next) => {
   if (!creating.value && selectedKind.value !== '' && drawerTab.value === null) drawerTab.value = 'props'
 })
 watch(() => picked.value, (next) => {
-  if (shownView.value === 'route' && next !== null && drawerTab.value === null) drawerTab.value = 'props'
+  if (shownView.value === 'route' && next !== null && drawerTab.value === null && !creating.value) {
+    drawerTab.value = 'props'
+  }
 })
 
 watch(dirty, (value) => emit('update:dirty', value), { immediate: true })
@@ -401,6 +403,39 @@ function pickFromCanvas(next: TreePick): void {
 function moveFromCanvas(payload: { id: string; parentId: string }): void {
   const issue = move(payload.id, payload.parentId)
   if (issue) toastError(issue, '换上级')
+}
+
+/** 画布右键 / 长按菜单的动作：仍走现有草稿动作，不在画布组件里直接改数据。 */
+function onCanvasCommand(payload: {
+  kind: 'props' | 'addChild' | 'remove' | 'removeEdge'
+  target: 'node' | 'edge'
+  id: string
+}): void {
+  if (payload.target === 'node') {
+    if (payload.kind === 'remove') {
+      void removeNodeAt(payload.id)
+      return
+    }
+    if (selectedKind.value !== 'node' || selectedId.value !== payload.id) {
+      pick({ kind: 'node', id: payload.id })
+    }
+    if (payload.kind === 'addChild') {
+      creating.value = true
+      drawerTab.value = null
+    } else if (payload.kind === 'props') {
+      drawerTab.value = 'props'
+    }
+    return
+  }
+  if (payload.kind === 'removeEdge') {
+    const segment = segments.value.find((item) => item.id === payload.id)
+    if (segment) void removeEdge(segment.to)
+    return
+  }
+  if (selectedKind.value !== 'edge' || selectedId.value !== payload.id) {
+    pick({ kind: 'edge', id: payload.id })
+  }
+  if (payload.kind === 'props') drawerTab.value = 'props'
 }
 
 function moveSelected(parentId: string): void {
@@ -759,6 +794,7 @@ function onExtras(patch: {
             @seed="seed"
             @pick="pickFromCanvas"
             @move="moveFromCanvas"
+            @command="onCanvasCommand"
           />
         </div>
 

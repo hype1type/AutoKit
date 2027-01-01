@@ -417,6 +417,30 @@ describe('拓扑节点页签', () => {
     expect(wrapper.find('.route-drawer').exists()).toBe(false)
   })
 
+  it('走向画布右键 / 长按菜单：动作由父组件落到现有草稿动作，加下级时抽屉不抢开', async () => {
+    const wrapper = mountTopology()
+    await flushPromises()
+    await wrapper.findAll('.nt-view-tab').find((item) => item.text() === '走向')!.trigger('click')
+    const canvas = wrapper.findComponent(TreeCanvas)
+
+    canvas.vm.$emit('command', { kind: 'props', target: 'node', id: 'n-0002' })
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.route-drawer').exists()).toBe(true)
+    expect(wrapper.findComponent(TreeInspector).props('selectedId')).toBe('n-0002')
+
+    await wrapper.find('.rd-close').trigger('click')
+    canvas.vm.$emit('command', { kind: 'addChild', target: 'node', id: 'n-0002' })
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.nc-form').exists()).toBe(true)
+    expect(wrapper.findComponent(NodeCreateForm).props('preferredParentId')).toBe('n-0002')
+    expect(wrapper.find('.route-drawer').exists()).toBe(false)
+
+    await wrapper.find('.nc-form').trigger('submit')
+    await flushPromises()
+    await wrapper.findAll('.nt-view-tab').find((item) => item.text() === '清单')!.trigger('click')
+    expect(wrapper.findAll('.nt-row')).toHaveLength(4)
+  })
+
   it('分支点还没有其他下级时也允许继续续接分支点（只保留警告，不硬拦）', async () => {
     mocks.harnessTree.mockResolvedValue({
       nodes: [

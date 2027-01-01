@@ -16,6 +16,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import type { ConnectorRow, TreeNodeRow, TreeSegmentRow } from '../../api/harness'
 import {
+  attachIssue,
   branchChainOf,
   branchLabels,
   clipText,
@@ -25,7 +26,9 @@ import {
   type FlowEdge,
   type Point
 } from '../../ui/harnessTree'
+import type { ContextMenuHeader, ContextMenuRow } from '../../ui/contextMenu'
 import { usePinchZoom } from '../../composables/usePinchZoom'
+import ContextMenu from '../common/ContextMenu.vue'
 import TreeMinimap from './TreeMinimap.vue'
 import { visibleWorldRect, viewIntersectsContent } from '../../ui/treeMinimap'
 const props = defineProps<{
@@ -51,6 +54,14 @@ const emit = defineEmits<{
   pick: [payload: { kind: 'node' | 'edge'; id: string } | null]
   /** 把 `id` 挂到 `parentId` 下面（拖拽落点）。 */
   move: [payload: { id: string; parentId: string }]
+  /** 画布右键 / 长按菜单里选的动作，真正改草稿仍由父组件做。 */
+  command: [
+    payload: {
+      kind: 'props' | 'addChild' | 'remove' | 'removeEdge'
+      target: 'node' | 'edge'
+      id: string
+    }
+  ]
 }>()
 
 /**
@@ -333,6 +344,20 @@ function onNodeDown(event: PointerEvent, id: string): void {
   const point = toContent(event)
   drag.value = { id, x: point.x, y: point.y, moved: false, over: null }
   svg.value?.setPointerCapture(event.pointerId)
+  startLongPress(event, 'node', id)
+}
+
+/** 分支段：按下先记着，抬手没长按才选中；触摸按住弹菜单时不抢开属性抽屉。 */
+function onEdgeDown(event: PointerEvent, id: string): void {
+  if (!props.editable) return
+  edgePress = {
+    id,
+    x: event.clientX,
+    y: event.clientY,
+    pointerId: event.pointerId
+  }
+  svg.value?.setPointerCapture(event.pointerId)
+  startLongPress(event, 'edge', id)
 }
 
 /** 空白处按下 = 准备平移（只有落在背景上才算，压到节点 / 边上不能拿走）。 */
@@ -367,13 +392,16 @@ usePinchZoom({
     ty.value += dy
   },
   onPinchStart: () => {
+    cancelLongPress()
     drag.value = null
+    edgePress = null
     panStart = null
     panning.value = false
   }
 })
 
 function onPointerMove(event: PointerEvent): void {
+  maybeCancelLongPress(event)
   const current = drag.value
   if (current) {
     const point = toContent(event)
@@ -395,7 +423,23 @@ function onPointerMove(event: PointerEvent): void {
   ty.value = panStart.ty + dy
 }
 
+function onPointerCancel(): void {
+  cancelLongPress()
+  drag.value = null
+  edgePress = null
+  panStart = null
+  panning.value = false
+}
+
 function onPointerUp(event: PointerEvent): void {
+  cancelLongPress()
+  if (edgePress && edgePress.pointerId === event.pointerId) {
+    const pressed = edgePress
+    edgePress = null
+    svg.value?.releasePointerCapture(event.pointerId)
+    emit('pick', { kind: 'edge', id: pressed.id })
+    return
+  }
   const current = drag.value
   if (current) {
     drag.value = null
@@ -419,6 +463,141 @@ function onPointerUp(event: PointerEvent): void {
 
 /** 拖到没有节点的地方 = 什么也不做（松开在原地，数据一点没变）。 */
 const dragFrom = computed(() => (drag.value ? points.value.get(drag.value.id) ?? null : null))
+
+/** 拖到某节点上会不会被拒（自己 / 已是下级 / 成环）。先算出来，拖的时候就能标红。 */
+const dragIssue = computed(() => {
+  const current = drag.value
+  if (!current || !current.moved || !current.over) return ''
+  return attachIssue(props.nodes, props.segments, current.id, current.over) ?? ''
+})
+
+const dragHint = computed(() => {
+  const current = drag.value
+  if (!current || !current.moved) return ''
+  if (!current.over) return '拖到另一个节点上即可改上级'
+  if (dragIssue.value) return dragIssue.value
+  return `松手挂到「${titleOf(current.over)}」下面`
+})
+
+// ───────────────────────────── 右键 / 长按菜单 ─────────────────────────────
+
+type CanvasMenuTarget = 'node' | 'edge'
+const menu = ref<{ x: number; y: number; target: CanvasMenuTarget; id: string } | null>(null)
+
+const menuHeader = computed<ContextMenuHeader | null>(() => {
+  const current = menu.value
+  if (!current) return null
+  if (current.target === 'node') {
+    return { title: titleOf(current.id), badge: byId.value.get(current.id)?.kind ?? '' }
+  }
+  const edge = layout.value.edges.find((item) => item.id === current.id)
+  return { title: edge ? `分支段 ${edgeText(edge)}` : '分支段', badge: numbers.value.get(current.id) ?? '' }
+})
+
+const menuItems = computed<ContextMenuRow[]>(() => {
+  const current = menu.value
+  if (!current) return []
+  if (current.target === 'node') {
+    const node = byId.value.get(current.id)
+    if (!node) return []
+    const isConnector = node.kind === '接插件'
+    const rows: ContextMenuRow[] = [
+      { kind: 'props', label: '编辑属性' },
+      { kind: 'addChild', label: '加下级' },
+      { separator: true }
+    ]
+    if (isConnector) {
+      rows.push({ hintText: '接插件节点由线束清单维护，这里只能调走向' })
+    } else {
+      rows.push({ kind: 'remove', label: '删除节点', danger: true })
+    }
+    return rows
+  }
+  return [
+    { kind: 'props', label: '编辑分支段' },
+    { separator: true },
+    { kind: 'removeEdge', label: '删除分支段', danger: true }
+  ]
+})
+
+function openCanvasMenu(x: number, y: number, target: CanvasMenuTarget, id: string): void {
+  menu.value = { x, y, target, id }
+}
+
+function onMenuPick(kind: string): void {
+  const current = menu.value
+  menu.value = null
+  if (!current) return
+  if (kind !== 'props' && kind !== 'addChild' && kind !== 'remove' && kind !== 'removeEdge') return
+  emit('command', { kind, target: current.target, id: current.id })
+}
+
+function onCanvasContext(event: MouseEvent): void {
+  event.preventDefault()
+  if (!props.editable) return
+  const el = event.target as Element | null
+  const nodeEl = el?.closest?.('[data-node-id]') ?? null
+  if (nodeEl) {
+    const id = nodeEl.getAttribute('data-node-id') ?? ''
+    if (id) openCanvasMenu(event.clientX, event.clientY, 'node', id)
+    return
+  }
+  const edgeEl = el?.closest?.('[data-edge-id]') ?? null
+  if (edgeEl) {
+    const id = edgeEl.getAttribute('data-edge-id') ?? ''
+    if (id) openCanvasMenu(event.clientX, event.clientY, 'edge', id)
+    return
+  }
+  menu.value = null
+}
+
+// 触摸长按：按住节点 / 分支段 550ms 弹同一套菜单；动一下就取消，不和拖拽抢。
+let edgePress: { id: string; x: number; y: number; pointerId: number } | null = null
+let longPress: {
+  timer: number
+  pointerId: number
+  x: number
+  y: number
+  target: CanvasMenuTarget
+  id: string
+} | null = null
+
+function cancelLongPress(): void {
+  if (!longPress) return
+  window.clearTimeout(longPress.timer)
+  longPress = null
+}
+
+function startLongPress(event: PointerEvent, target: CanvasMenuTarget, id: string): void {
+  cancelLongPress()
+  if (!touchMode.value || (event.pointerType !== 'touch' && event.pointerType !== 'pen')) return
+  const x = event.clientX
+  const y = event.clientY
+  longPress = {
+    timer: window.setTimeout(() => {
+      longPress = null
+      if (target === 'node') {
+        drag.value = null
+        panning.value = false
+      } else if (target === 'edge') {
+        edgePress = null
+      }
+      openCanvasMenu(x, y, target, id)
+    }, 550),
+    pointerId: event.pointerId,
+    x,
+    y,
+    target,
+    id
+  }
+}
+
+function maybeCancelLongPress(event: PointerEvent): void {
+  if (!longPress) return
+  if (Math.hypot(event.clientX - longPress.x, event.clientY - longPress.y) > 8) {
+    cancelLongPress()
+  }
+}
 
 // ───────────────────────────── 小地图 ─────────────────────────────
 
@@ -462,7 +641,11 @@ onMounted(() => {
   measure()
   home()
 })
-onBeforeUnmount(() => observer?.disconnect())
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  cancelLongPress()
+  edgePress = null
+})
 
 watch(
   stage,
@@ -503,7 +686,7 @@ watch(
 <template>
   <div class="panel" :class="{ panning, touch: touchMode }">
     <div class="head">
-      <span class="note">{{ hintText }}</span>
+      <span class="note" :class="{ bad: Boolean(dragIssue) }">{{ dragHint || hintText }}</span>
       <span class="fill" />
       <button
         v-if="problems.length"
@@ -552,7 +735,8 @@ watch(
         @pointerdown="onCanvasDown"
         @pointermove="onPointerMove"
         @pointerup="onPointerUp"
-        @pointercancel="onPointerUp"
+        @pointercancel="onPointerCancel"
+        @contextmenu.prevent="onCanvasContext"
         @wheel.prevent="onWheel"
       >
         <rect class="backdrop" x="0" y="0" :width="size.w" :height="size.h" />
@@ -563,6 +747,7 @@ watch(
             v-for="edge in layout.edges"
             :key="edge.id"
             class="seg"
+            :data-edge-id="edge.id"
             :class="{
               on: selectedId === edge.id,
               dim: dimmed.has(edge.from) || dimmed.has(edge.to)
@@ -573,7 +758,7 @@ watch(
               v-if="editable"
               class="edge-hit"
               :d="edgePath(edge)"
-              @pointerdown.stop="emit('pick', { kind: 'edge', id: edge.id })"
+              @pointerdown.stop="onEdgeDown($event, edge.id)"
             />
             <text
               class="seglab"
@@ -597,6 +782,7 @@ watch(
           <circle
             v-if="drag && drag.moved && drag.over"
             class="ghost-ring"
+            :class="{ bad: Boolean(dragIssue) }"
             :cx="points.get(drag.over as string)?.x ?? 0"
             :cy="points.get(drag.over as string)?.y ?? 0"
             r="15"
@@ -607,12 +793,14 @@ watch(
             v-for="node in layout.nodes"
             :key="node.id"
             class="node"
+            :data-node-id="node.id"
             :class="{
               on: selectedId === node.id,
               unnamed: isUnnamed(node.id),
               dimnode: dimmed.has(node.id),
               dragging: drag?.id === node.id && drag.moved,
-              over: drag?.over === node.id
+              over: drag?.over === node.id,
+              'over-bad': drag?.over === node.id && Boolean(dragIssue)
             }"
             :transform="`translate(${node.x} ${node.y})`"
             @pointerenter="hoverId = node.id"
@@ -656,6 +844,7 @@ watch(
               v-for="node in layout.nodes"
               :key="`hit-${node.id}`"
               class="hit"
+              :data-node-id="node.id"
               :cx="node.x"
               :cy="node.y"
               :r="hitRadius"
@@ -688,6 +877,17 @@ watch(
       />
       </div>
     </template>
+
+    <ContextMenu
+      :open="Boolean(menu)"
+      :x="menu?.x ?? 0"
+      :y="menu?.y ?? 0"
+      :items="menuItems"
+      :header="menuHeader"
+      :width="204"
+      @pick="onMenuPick"
+      @close="menu = null"
+    />
   </div>
 </template>
 
@@ -729,6 +929,11 @@ watch(
 
 .fill {
   flex: 1;
+}
+
+.note.bad {
+  color: var(--danger);
+  font-weight: 600;
 }
 
 .note {
@@ -901,6 +1106,10 @@ watch(
   stroke-dasharray: 5 3;
 }
 
+.ghost-ring.bad {
+  stroke: var(--danger);
+}
+
 .node {
   cursor: pointer;
 }
@@ -980,6 +1189,10 @@ watch(
   stroke: var(--accent);
   stroke-width: 2;
   stroke-dasharray: 5 3;
+}
+
+.node.over-bad .nh {
+  stroke: var(--danger);
 }
 
 .nlab {
