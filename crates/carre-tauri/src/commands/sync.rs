@@ -88,7 +88,8 @@ async fn ensure_local_network<R: Runtime>(app: &AppHandle<R>) -> CmdResult<()> {
     Ok(())
 }
 
-/// 开启本机共享：生成 `carre/data/` 的一致性快照并启动 HTTP + UDP 发现服务。
+/// 开启本机共享：生成不含 `data/library/` 的基础数据一致性快照并启动 HTTP + UDP 发现服务。
+/// 资料库清单在对方选择「含 library」时按需生成，避免每次开始共享都复制 / 哈希整库图片。
 #[tauri::command]
 pub async fn sync_host_start<R: Runtime>(
     app: AppHandle<R>,
@@ -116,10 +117,11 @@ pub async fn sync_host_start<R: Runtime>(
             }
         }
         crate::log_info!(
-            "局域网同步共享已开启：{}（{} 个文件，{} 字节）",
+            "局域网同步共享已开启：{}（基础快照 {} 个文件，{} 字节；资料库按需同步：{}）",
             status.addresses.join(", "),
             status.files,
-            status.bytes
+            status.bytes,
+            if status.library_available { "有" } else { "无" }
         );
         Ok(status)
     })
@@ -197,16 +199,25 @@ pub async fn sync_discover<R: Runtime>(
 }
 
 /// 只读取共享端摘要，不写入本机任何数据（用户确认同步前的预览）。
+/// `include_library` 为真时按需合并 `data/library/` 清单，预览文件数与大小会包含资料库。
 #[tauri::command]
-pub async fn sync_preview<R: Runtime>(app: AppHandle<R>, address: String) -> CmdResult<PeerInfo> {
+pub async fn sync_preview<R: Runtime>(
+    app: AppHandle<R>,
+    address: String,
+    include_library: Option<bool>,
+) -> CmdResult<PeerInfo> {
     ensure_local_network(&app).await?;
-    let result = tauri::async_runtime::spawn_blocking(move || carre_core::sync::preview(&address))
-        .await
-        .map_err(|e| format!("读取共享端信息线程异常：{e}"))?;
+    let include_library = include_library.unwrap_or(false);
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        carre_core::sync::preview_with_library(&address, include_library)
+    })
+    .await
+    .map_err(|e| format!("读取共享端信息线程异常：{e}"))?;
     result
 }
 
-/// 从共享端拉取并应用数据：`mode` 为 `incremental`（增量）或 `overwrite`（覆盖）。
+/// 从共享端拉取并应用数据：`mode` 为 `incremental`（增量）或 `overwrite`（覆盖）；
+/// `include_library` 决定是否同步 `data/library/`（不含时本机资料库原样保留）。
 ///
 /// 无论成功失败都不会跳过备份：core 在真正写入本地前调用 `backup::make(base, "同步前")`。
 /// 成功后重读内存快照（目录 / 规格 / 接插件库），并通知前端刷新。
@@ -215,10 +226,12 @@ pub async fn sync_pull<R: Runtime>(
     app: AppHandle<R>,
     address: String,
     mode: String,
+    include_library: Option<bool>,
     job_id: Option<String>,
 ) -> CmdResult<PullSummary> {
     ensure_local_network(&app).await?;
     let job = Job::attach("sync", job_id);
+    let include_library = include_library.unwrap_or(false);
     let handle = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || -> CmdResult<PullSummary> {
         let mode = SyncMode::parse(&mode)?;
@@ -227,7 +240,13 @@ pub async fn sync_pull<R: Runtime>(
             job.progress(&handle, done, total, text);
             !job.cancelled()
         };
-        let summary = carre_core::sync::pull(&base, &address, mode, &mut on)?;
+        let summary = carre_core::sync::pull_with_library(
+            &base,
+            &address,
+            mode,
+            include_library,
+            &mut on,
+        )?;
         let state = handle.state::<AppState>();
         state.reload();
         state.reload_connector_library();

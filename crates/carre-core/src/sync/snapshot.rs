@@ -1,9 +1,12 @@
 //! 共享快照：拷贝 / 校验 / 应用同步结果。
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use serde::{Deserialize, Serialize};
 
 use super::{
     dbmerge, http, Manifest, ManifestFile, PullSummary, SyncMode, SyncProgress, APP_ID, CANCELLED,
@@ -15,6 +18,11 @@ const SKIP_DIRS: [&str; 3] = [".trash", "backups", "sync"];
 const SKIP_SUFFIX: [&str; 5] = [".tmp", ".importing", "-wal", "-shm", "-journal"];
 const SKIP_FILES: [&str; 1] = ["ai.json"];
 const MAX_MANIFEST_FILES: usize = 200_000;
+/// 共享快照不复制资料库（图片 / 规格分片等大头）；客户端选「含 library」时再按需读取。
+const ROOT_EXCLUDED_FROM_SNAPSHOT: [&str; 1] = ["library"];
+/// 资料库哈希缓存放在 `carre/sync/` 下，重建快照时保留（只清旧快照 / 残留暂存）。
+const LIBRARY_CACHE_FILE: &str = "library-hash-cache.json";
+const LIBRARY_CACHE_VERSION: u32 = 1;
 
 pub fn sync_root(base: &Path) -> PathBuf {
     base.join("carre").join("sync")
@@ -81,7 +89,7 @@ fn skipped_file(name: &str) -> bool {
     SKIP_SUFFIX.iter().any(|suffix| name.ends_with(suffix)) || SKIP_FILES.contains(&name)
 }
 
-fn copy_tree_filtered(src: &Path, dst: &Path) -> Result<(usize, u64), String> {
+fn copy_tree_filtered(src: &Path, dst: &Path, skip_library_root: bool) -> Result<(usize, u64), String> {
     let mut files = 0usize;
     let mut bytes = 0u64;
     fs::create_dir_all(dst).map_err(|e| format!("创建共享快照目录失败：{e}"))?;
@@ -94,11 +102,13 @@ fn copy_tree_filtered(src: &Path, dst: &Path) -> Result<(usize, u64), String> {
             .file_type()
             .map_err(|e| format!("读取文件类型失败：{e}"))?;
         if ty.is_dir() {
-            if skipped_dir(&name) {
+            if skipped_dir(&name)
+                || (skip_library_root && ROOT_EXCLUDED_FROM_SNAPSHOT.contains(&name.as_ref()))
+            {
                 continue;
             }
             let (sub_files, sub_bytes) =
-                copy_tree_filtered(&entry.path(), &dst.join(name.as_ref()))?;
+                copy_tree_filtered(&entry.path(), &dst.join(name.as_ref()), false)?;
             files += sub_files;
             bytes += sub_bytes;
         } else if ty.is_file() {
@@ -183,18 +193,121 @@ fn build_manifest_from_dir(
     })
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct LibraryCacheEntry {
+    size: u64,
+    mtime_ns: u64,
+    hash: String,
+}
+
+/// 资料库文件哈希缓存：路径 + 大小 + 修改时间不变时复用上次哈希，
+/// 避免每次选「含 library」都重新整库读一遍图片。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct LibraryHashCache {
+    #[serde(default)]
+    version: u32,
+    #[serde(default)]
+    entries: HashMap<String, LibraryCacheEntry>,
+}
+
+impl LibraryHashCache {
+    pub(crate) fn load(base: &Path) -> Self {
+        let path = sync_root(base).join(LIBRARY_CACHE_FILE);
+        let Ok(bytes) = fs::read(&path) else {
+            return Self::default();
+        };
+        serde_json::from_slice::<Self>(&bytes)
+            .ok()
+            .filter(|cache| cache.version == LIBRARY_CACHE_VERSION)
+            .unwrap_or_default()
+    }
+
+    fn save(&self, base: &Path) {
+        let Ok(bytes) = serde_json::to_vec(self) else {
+            return;
+        };
+        let path = sync_root(base).join(LIBRARY_CACHE_FILE);
+        // 缓存是可重建的加速数据，写失败不影响清单本身。
+        let _ = crate::catalog::write_atomic(&path, &bytes);
+    }
+}
+
+fn mtime_ns(meta: &fs::Metadata) -> u64 {
+    meta.modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|dur| dur.as_nanos().min(u128::from(u64::MAX)) as u64)
+        .unwrap_or(0)
+}
+
+/// 按需生成资料库清单：只扫描 `data/library/`，文件未变时直接复用缓存哈希。
+pub(crate) fn build_library_manifest(
+    base: &Path,
+    snapshot: &Manifest,
+    cache: &mut LibraryHashCache,
+) -> Result<Manifest, String> {
+    let data_dir = base.join("carre").join("data");
+    let library_dir = data_dir.join("library");
+    let mut entries = Vec::new();
+    if library_dir.is_dir() {
+        collect_files(&data_dir, &library_dir, true, &mut entries)?;
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut files = Vec::with_capacity(entries.len());
+    let mut next_entries = HashMap::with_capacity(entries.len());
+    for (path, full) in entries {
+        let meta = fs::metadata(&full)
+            .map_err(|e| format!("读取资料库文件信息失败（{path}）：{e}"))?;
+        let size = meta.len();
+        let mtime = mtime_ns(&meta);
+        let hash = match cache.entries.get(&path) {
+            Some(prev) if prev.size == size && prev.mtime_ns == mtime => prev.hash.clone(),
+            _ => hash_file(&full)?,
+        };
+        next_entries.insert(
+            path.clone(),
+            LibraryCacheEntry {
+                size,
+                mtime_ns: mtime,
+                hash: hash.clone(),
+            },
+        );
+        files.push(ManifestFile { path, size, hash });
+    }
+    if cache.version != LIBRARY_CACHE_VERSION || cache.entries != next_entries {
+        cache.version = LIBRARY_CACHE_VERSION;
+        cache.entries = next_entries;
+        cache.save(base);
+    }
+    Ok(Manifest {
+        app: APP_ID.to_string(),
+        version: PROTOCOL_VERSION,
+        snapshot_id: snapshot.snapshot_id.clone(),
+        device_name: snapshot.device_name.clone(),
+        created_at: snapshot.created_at.clone(),
+        files,
+    })
+}
+
 /// 生成一份新的共享快照（`carre/sync/share-<时间>-<pid>/`），返回快照目录和清单。
+///
+/// 只复制 `db/`、`json/` 等小数据；`data/library/` 不复制也不预先哈希，
+/// 这样开始共享不再等待几百 MB 图片被整份拷贝。
 pub fn build_snapshot(base: &Path, device_name: String) -> Result<(PathBuf, Manifest), String> {
     let data_dir = base.join("carre").join("data");
     crate::db::checkpoint_at(&crate::paths::db_file_at(base))?;
 
     let root = sync_root(base);
     if root.exists() {
-        // 只清自己的缓存目录（`carre/sync/` 下的旧快照 / 残留暂存），不碰 data 与 backups。
+        // 只清自己的缓存目录（`carre/sync/` 下的旧快照 / 残留暂存），不碰 data 与 backups；
+        // 资料库哈希缓存文件保留，下次选「含 library」可复用。
         for entry in fs::read_dir(&root)
             .map_err(|e| format!("清理旧共享快照失败：{e}"))?
             .flatten()
         {
+            if entry.file_name().to_string_lossy() == LIBRARY_CACHE_FILE {
+                continue;
+            }
             let path = entry.path();
             let _ = if path.is_dir() {
                 fs::remove_dir_all(&path)
@@ -210,7 +323,7 @@ pub fn build_snapshot(base: &Path, device_name: String) -> Result<(PathBuf, Mani
     let snapshot_data = snapshot_dir.join("data");
     fs::create_dir_all(&snapshot_data).map_err(|e| format!("创建共享快照失败：{e}"))?;
     if data_dir.is_dir() {
-        copy_tree_filtered(&data_dir, &snapshot_data)?;
+        copy_tree_filtered(&data_dir, &snapshot_data, true)?;
     }
     let manifest =
         build_manifest_from_dir(&snapshot_data, &snapshot_id, device_name, created_at())?;
@@ -298,12 +411,20 @@ struct ApplyStats {
     merged_rows: usize,
 }
 
+/// 下载条目在共享端的来源：快照内序号，或实时资料库清单内序号。
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum FileSource {
+    Snapshot(usize),
+    Library(usize),
+}
+
 fn apply_overwrite(
     data_dir: &Path,
     staging: &Path,
     manifest: &Manifest,
-    files: &[(usize, &ManifestFile, PathBuf)],
+    files: &[(FileSource, &ManifestFile, PathBuf)],
     trash_root: &Path,
+    include_library: bool,
     stats: &mut ApplyStats,
 ) -> Result<(), String> {
     let manifest_set: HashSet<&str> = manifest
@@ -318,6 +439,10 @@ fn apply_overwrite(
     }
     for (rel_text, _) in &local_files {
         if manifest_set.contains(rel_text.as_str()) {
+            continue;
+        }
+        // 不含 library 的覆盖同步只覆盖基础数据：本机资料库必须原样保留，不能当「本机独有」清走。
+        if !include_library && rel_text.starts_with("library/") {
             continue;
         }
         let rel = safe_relative(rel_text)?;
@@ -347,7 +472,7 @@ fn apply_incremental(
     data_dir: &Path,
     staging: &Path,
     manifest: &Manifest,
-    files: &[(usize, &ManifestFile, PathBuf)],
+    files: &[(FileSource, &ManifestFile, PathBuf)],
     trash_root: &Path,
     stats: &mut ApplyStats,
 ) -> Result<(), String> {
@@ -403,8 +528,9 @@ pub(crate) fn pull_verified(
     host: &str,
     port: u16,
     manifest: &Manifest,
-    files: &[(usize, &ManifestFile, PathBuf)],
+    files: &[(FileSource, &ManifestFile, PathBuf)],
     mode: SyncMode,
+    include_library: bool,
     on: &mut SyncProgress<'_>,
 ) -> Result<PullSummary, String> {
     let data_dir = base.join("carre").join("data");
@@ -421,8 +547,8 @@ pub(crate) fn pull_verified(
         // 内容本来就与共享端一致；覆盖模式随后仍会把本机独有文件清进回收站）。
         let mut plan = Vec::new();
         let mut skipped = 0usize;
-        for (index, file, rel) in files {
-            let index = *index;
+        for (source, file, rel) in files {
+            let source = *source;
             let file = *file;
             let local = data_dir.join(rel);
             if local.is_file()
@@ -432,14 +558,14 @@ pub(crate) fn pull_verified(
                 skipped += 1;
                 continue;
             }
-            plan.push((index, file, rel.clone()));
+            plan.push((source, file, rel.clone()));
         }
         let total = plan.len() as u64;
 
         // 2. 先全部下到暂存目录并逐个校验；任何一步失败都不碰本地数据。
         let mut downloaded = 0usize;
-        for (index, file, rel) in &plan {
-            let index = *index;
+        for (source, file, rel) in &plan {
+            let source = *source;
             let file = *file;
             if !on(
                 downloaded as u64,
@@ -449,7 +575,14 @@ pub(crate) fn pull_verified(
                 return Err(CANCELLED.into());
             }
             let dest = staging.join(rel);
-            let got = http::download_file(host, port, index, &dest, file.size)?;
+            let got = match source {
+                FileSource::Snapshot(index) => {
+                    http::download_file(host, port, index, &dest, file.size)?
+                }
+                FileSource::Library(index) => {
+                    http::download_library_file(host, port, index, &dest, file.size)?
+                }
+            };
             if got != file.size {
                 return Err(format!("文件大小不一致：{}", file.path));
             }
@@ -505,6 +638,7 @@ pub(crate) fn pull_verified(
                 manifest,
                 files,
                 &trash_root,
+                include_library,
                 &mut stats,
             ),
             SyncMode::Incremental => apply_incremental(
@@ -522,19 +656,25 @@ pub(crate) fn pull_verified(
                 backup_info.name
             ));
         }
+        let scope_text = if include_library {
+            "含 library"
+        } else {
+            "不含 library，本机资料库保留"
+        };
         let message = match mode {
             SyncMode::Overwrite => format!(
-                "覆盖同步完成：已用 {} 的数据替换本机内容（写入 {} 个文件，移入回收站 {} 项）",
+                "覆盖同步（{scope_text}）完成：已用 {} 的数据替换本机内容（写入 {} 个文件，移入回收站 {} 项）",
                 manifest.device_name, stats.copied, stats.trashed
             ),
             SyncMode::Incremental => format!(
-                "增量同步完成：已从 {} 同步（下载 {} 个文件，跳过 {} 个未变化文件，合并数据库 {} 行，保留本机独有内容）",
+                "增量同步（{scope_text}）完成：已从 {} 同步（下载 {} 个文件，跳过 {} 个未变化文件，合并数据库 {} 行，保留本机独有内容）",
                 manifest.device_name, stats.copied, skipped, stats.merged_rows
             ),
         };
         let _ = on(total.max(1), total.max(1), "同步完成");
         Ok(PullSummary {
             mode,
+            include_library,
             device_name: manifest.device_name.clone(),
             files_total: manifest.files.len(),
             downloaded,

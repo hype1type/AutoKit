@@ -11,8 +11,10 @@ export function fmtBytes(bytes: number): string {
   return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`
 }
 
-export function syncModeLabel(mode: SyncMode): string {
-  return mode === 'incremental' ? '增量同步' : '覆盖同步'
+export function syncModeLabel(mode: SyncMode, includeLibrary?: boolean): string {
+  const base = mode === 'incremental' ? '增量同步' : '覆盖同步'
+  if (includeLibrary === undefined) return base
+  return `${base}（${includeLibrary ? '含 library' : '不含 library'}）`
 }
 
 /** 从二维码文本里解析共享端地址；认不出返回空串。

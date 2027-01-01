@@ -35,23 +35,34 @@ pub fn bind_listener() -> Result<TcpListener, String> {
 pub fn spawn_server(
     listener: TcpListener,
     snapshot_dir: PathBuf,
+    base: PathBuf,
     manifest: Arc<Manifest>,
     stop: Arc<AtomicBool>,
 ) -> Result<JoinHandle<()>, String> {
     listener
         .set_nonblocking(true)
         .map_err(|e| format!("设置共享端口为非阻塞失败：{e}"))?;
-    let data_dir = snapshot_dir.join("data");
+    let snapshot_data_dir = snapshot_dir.join("data");
     thread::Builder::new()
         .name("autokit-sync-http".to_string())
         .spawn(move || {
+            // 资料库清单按需生成一次；服务线程串行处理请求，缓存与哈希缓存都只在这里读写。
+            let mut library_cache = snapshot::LibraryHashCache::load(&base);
+            let mut library_manifest: Option<Manifest> = None;
             while !stop.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
                         let _ = stream.set_nonblocking(false);
                         let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
                         let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
-                        let _ = handle_client(&mut stream, &data_dir, &manifest);
+                        let _ = handle_client(
+                            &mut stream,
+                            &snapshot_data_dir,
+                            &base,
+                            &manifest,
+                            &mut library_manifest,
+                            &mut library_cache,
+                        );
                     }
                     Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(80));
@@ -63,10 +74,66 @@ pub fn spawn_server(
         .map_err(|e| format!("启动共享线程失败：{e}"))
 }
 
-fn handle_client(stream: &mut TcpStream, data_dir: &Path, manifest: &Manifest) -> io::Result<()> {
+fn ensure_library_manifest<'a>(
+    base: &Path,
+    manifest: &Manifest,
+    slot: &'a mut Option<Manifest>,
+    cache: &mut snapshot::LibraryHashCache,
+) -> Result<&'a Manifest, String> {
+    if slot.is_none() {
+        *slot = Some(snapshot::build_library_manifest(base, manifest, cache)?);
+    }
+    Ok(slot.as_ref().expect("library manifest just built"))
+}
+
+fn serve_file(
+    stream: &mut TcpStream,
+    path: &Path,
+    fallback_size: u64,
+    missing_text: &str,
+) -> io::Result<()> {
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(_) => return respond_text(stream, "404 Not Found", missing_text),
+    };
+    let len = file.metadata().map(|meta| meta.len()).unwrap_or(fallback_size);
+    write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {len}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+    )?;
+    io::copy(&mut file, stream)?;
+    stream.flush()
+}
+
+fn handle_client(
+    stream: &mut TcpStream,
+    snapshot_data_dir: &Path,
+    base: &Path,
+    manifest: &Manifest,
+    library_manifest: &mut Option<Manifest>,
+    library_cache: &mut snapshot::LibraryHashCache,
+) -> io::Result<()> {
     let Some(target) = read_request_target(stream)? else {
         return Ok(());
     };
+    if let Some(prefix) = target.strip_prefix("/autokit-sync/library/file?i=") {
+        let Ok(index) = prefix.parse::<usize>() else {
+            return respond_text(stream, "400 Bad Request", "资料库文件编号不正确");
+        };
+        let lib = match ensure_library_manifest(base, manifest, library_manifest, library_cache) {
+            Ok(lib) => lib,
+            Err(err) => return respond_text(stream, "500 Internal Server Error", &err),
+        };
+        let Some(entry) = lib.files.get(index) else {
+            return respond_text(stream, "404 Not Found", "资料库清单里没有这个文件");
+        };
+        let rel = match snapshot::safe_relative(&entry.path) {
+            Ok(rel) => rel,
+            Err(_) => return respond_text(stream, "400 Bad Request", "文件路径不安全"),
+        };
+        let path = base.join("carre").join("data").join(rel);
+        return serve_file(stream, &path, entry.size, "共享资料库里找不到这个文件");
+    }
     if let Some(prefix) = target.strip_prefix("/autokit-sync/file?i=") {
         let Ok(index) = prefix.parse::<usize>() else {
             return respond_text(stream, "400 Bad Request", "文件编号不正确");
@@ -78,23 +145,23 @@ fn handle_client(stream: &mut TcpStream, data_dir: &Path, manifest: &Manifest) -
             Ok(rel) => rel,
             Err(_) => return respond_text(stream, "400 Bad Request", "文件路径不安全"),
         };
-        let path = data_dir.join(rel);
-        let mut file = match File::open(&path) {
-            Ok(file) => file,
-            Err(_) => return respond_text(stream, "404 Not Found", "共享快照里找不到这个文件"),
-        };
-        let len = file.metadata().map(|meta| meta.len()).unwrap_or(entry.size);
-        write!(
-            stream,
-            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {len}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
-        )?;
-        io::copy(&mut file, stream)?;
-        return stream.flush();
+        let path = snapshot_data_dir.join(rel);
+        return serve_file(stream, &path, entry.size, "共享快照里找不到这个文件");
     }
     match target.as_str() {
         "/autokit-sync/manifest" => {
             let body = serde_json::to_vec(manifest)
                 .map_err(|e| io::Error::other(format!("清单序列化失败：{e}")))?;
+            respond_bytes(stream, "200 OK", "application/json; charset=utf-8", &body)
+        }
+        "/autokit-sync/library-manifest" => {
+            let lib = match ensure_library_manifest(base, manifest, library_manifest, library_cache)
+            {
+                Ok(lib) => lib,
+                Err(err) => return respond_text(stream, "500 Internal Server Error", &err),
+            };
+            let body = serde_json::to_vec(lib)
+                .map_err(|e| io::Error::other(format!("资料库清单序列化失败：{e}")))?;
             respond_bytes(stream, "200 OK", "application/json; charset=utf-8", &body)
         }
         "/autokit-sync/ping" => respond_text(stream, "200 OK", APP_ID),
@@ -288,9 +355,20 @@ fn error_body<R: Read>(reader: &mut R, headers: &[(String, String)]) -> String {
     String::from_utf8_lossy(&buf).trim().to_string()
 }
 
-pub fn fetch_manifest(host: &str, port: u16) -> Result<Manifest, String> {
-    let mut stream = connect(host, port, 15)?;
-    send_get(&mut stream, host, port, "/autokit-sync/manifest")?;
+/// 合并后的远端清单：前 `library_start` 条来自共享快照，其余来自按需资料库清单。
+pub(crate) struct RemoteManifest {
+    pub manifest: Manifest,
+    pub library_start: usize,
+}
+
+fn fetch_manifest_at(
+    host: &str,
+    port: u16,
+    target: &str,
+    read_secs: u64,
+) -> Result<Manifest, String> {
+    let mut stream = connect(host, port, read_secs)?;
+    send_get(&mut stream, host, port, target)?;
     let mut reader = BufReader::new(stream);
     let (status, headers) = read_head(&mut reader)?;
     if status != 200 {
@@ -314,11 +392,51 @@ pub fn fetch_manifest(host: &str, port: u16) -> Result<Manifest, String> {
     Ok(manifest)
 }
 
-/// 下载清单中第 `index` 个文件到 `dest`，返回实际字节数。
-pub fn download_file(
+pub(crate) fn fetch_manifest_with(
     host: &str,
     port: u16,
-    index: usize,
+    include_library: bool,
+) -> Result<RemoteManifest, String> {
+    let base = fetch_manifest_at(host, port, "/autokit-sync/manifest", 15)?;
+    snapshot::validate_manifest(&base)?;
+    let mut combined = base.clone();
+    let library_start = combined.files.len();
+    if include_library {
+        // 首次生成可能要哈希整个资料库（几百 MB 图片），给足读取超时；后续复用缓存。
+        let lib = fetch_manifest_at(host, port, "/autokit-sync/library-manifest", 180)?;
+        snapshot::validate_manifest(&lib)?;
+        if lib.snapshot_id != base.snapshot_id
+            || lib.created_at != base.created_at
+            || lib.device_name != base.device_name
+        {
+            return Err("共享端资料库清单与当前快照不一致，请刷新预览后重试".into());
+        }
+        for file in &lib.files {
+            if !file.path.starts_with("library/") {
+                return Err(format!(
+                    "共享端资料库清单包含非 library 路径：{}",
+                    file.path
+                ));
+            }
+        }
+        combined.files.extend(lib.files);
+        snapshot::validate_manifest(&combined)?;
+    }
+    Ok(RemoteManifest {
+        manifest: combined,
+        library_start,
+    })
+}
+
+#[allow(dead_code)]
+pub fn fetch_manifest(host: &str, port: u16) -> Result<Manifest, String> {
+    fetch_manifest_with(host, port, false).map(|remote| remote.manifest)
+}
+
+fn download_at(
+    host: &str,
+    port: u16,
+    target: &str,
     dest: &Path,
     expected_size: u64,
 ) -> Result<u64, String> {
@@ -326,12 +444,7 @@ pub fn download_file(
         std::fs::create_dir_all(parent).map_err(|e| format!("创建下载暂存目录失败：{e}"))?;
     }
     let mut stream = connect(host, port, 60)?;
-    send_get(
-        &mut stream,
-        host,
-        port,
-        &format!("/autokit-sync/file?i={index}"),
-    )?;
+    send_get(&mut stream, host, port, target)?;
     let mut reader = BufReader::new(stream);
     let (status, headers) = read_head(&mut reader)?;
     if status != 200 {
@@ -365,4 +478,38 @@ pub fn download_file(
     }
     file.flush().map_err(|e| format!("写入暂存文件失败：{e}"))?;
     Ok(done)
+}
+
+/// 下载快照清单中第 `index` 个文件到 `dest`，返回实际字节数。
+pub fn download_file(
+    host: &str,
+    port: u16,
+    index: usize,
+    dest: &Path,
+    expected_size: u64,
+) -> Result<u64, String> {
+    download_at(
+        host,
+        port,
+        &format!("/autokit-sync/file?i={index}"),
+        dest,
+        expected_size,
+    )
+}
+
+/// 下载实时资料库清单中第 `index` 个文件到 `dest`，返回实际字节数。
+pub fn download_library_file(
+    host: &str,
+    port: u16,
+    index: usize,
+    dest: &Path,
+    expected_size: u64,
+) -> Result<u64, String> {
+    download_at(
+        host,
+        port,
+        &format!("/autokit-sync/library/file?i={index}"),
+        dest,
+        expected_size,
+    )
 }

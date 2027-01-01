@@ -7,6 +7,7 @@ import type { SyncMode, SyncPeer, SyncSummary } from '../../api/sync'
 import { fmtBytes, syncModeLabel } from '../../ui/syncFormat'
 import SettingGroup from './SettingGroup.vue'
 import SettingRow from './SettingRow.vue'
+import SyncLibraryScope from './SyncLibraryScope.vue'
 
 const props = defineProps<{
   peers: SyncPeer[]
@@ -20,6 +21,8 @@ const props = defineProps<{
   previewBusy: boolean
   manualAddress: string
   mode: SyncMode
+  /** 是否同步 data/library（资料库图片、规格分片、标准件 / 接插件库等）。 */
+  includeLibrary: boolean
   pullBusy: boolean
   summary: SyncSummary | null
   lastError: string
@@ -28,6 +31,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update:manualAddress', value: string): void
   (e: 'update:mode', value: SyncMode): void
+  (e: 'update:includeLibrary', value: boolean): void
   (e: 'scan'): void
   (e: 'scanQr'): void
   (e: 'selectPeer', peer: SyncPeer): void
@@ -41,6 +45,22 @@ const addressModel = computed({
   set: (value: string) => emit('update:manualAddress', value)
 })
 
+const actionWarn = computed(() => {
+  if (props.mode === 'overwrite') {
+    return props.includeLibrary
+      ? '本机基础数据与资料库都将被共享端替换，本机独有文件移入回收站。'
+      : '本机基础数据将被共享端替换，本机 data/library 资料库保留不动。'
+  }
+  return props.includeLibrary
+    ? '共享端的同名文件（含资料库）会覆盖本机，本机独有内容保留。'
+    : '共享端的同名基础文件会覆盖本机；本机独有内容与 data/library 保留。'
+})
+
+const syncButtonLabel = computed(() => {
+  const kind = props.mode === 'incremental' ? '增量' : '覆盖'
+  return `开始${kind}同步${props.includeLibrary ? '（含 library）' : '（不含 library）'}`
+})
+
 function isSelectedPeer(peer: SyncPeer): boolean {
   return Boolean(props.preview) && props.previewAddress === `${peer.host}:${peer.port}`
 }
@@ -49,7 +69,7 @@ function isSelectedPeer(peer: SyncPeer): boolean {
 <template>
   <SettingGroup
     title="从共享端同步到本机（本机 B）"
-    desc="扫描同一局域网里的共享设备，或手动输入地址；先预览，再选择增量或覆盖。"
+    desc="扫描同一局域网里的共享设备，或手动输入地址；先预览，再选择增量或覆盖以及是否含资料库。"
   >
     <template #icon>
       <svg viewBox="0 0 16 16">
@@ -138,7 +158,7 @@ function isSelectedPeer(peer: SyncPeer): boolean {
         <span class="ok-dot" aria-hidden="true" />
         <div class="preview-title">
           <b>已连接：{{ preview.name }}</b>
-          <small>{{ previewAddress }} · {{ preview.files }} 个文件 · {{ fmtBytes(preview.bytes) }} · 快照 {{ preview.createdAt }}</small>
+          <small>{{ previewAddress }} · {{ preview.files }} 个文件 · {{ fmtBytes(preview.bytes) }} · 快照 {{ preview.createdAt }} · {{ includeLibrary ? '含 library' : '不含 library' }}</small>
         </div>
         <el-button size="small" text :loading="previewBusy" @click="emit('refreshPreview')">刷新</el-button>
       </div>
@@ -170,23 +190,23 @@ function isSelectedPeer(peer: SyncPeer): boolean {
           <span class="mode-radio" aria-hidden="true" />
           <span class="mode-body">
             <span class="mode-title">覆盖同步</span>
-            <span class="mode-desc">用共享端完整替换本机内容；本机独有的文件移入回收站，数据库不会保留本机独有行。</span>
+            <span class="mode-desc">用共享端替换本机基础数据（资料库是否替换见下方范围选项）；本机独有的基础文件移入回收站，数据库不会保留本机独有行。</span>
             <span class="mode-tags danger"><i>整机重置 / 新设备初始化</i><i>以共享端为准</i></span>
           </span>
         </button>
       </div>
 
+      <SyncLibraryScope
+        :mode="mode"
+        :include-library="includeLibrary"
+        @update:include-library="emit('update:includeLibrary', $event)"
+      />
+
       <div class="sync-actions">
-        <el-button type="primary" :loading="pullBusy" :disabled="pullBusy || scanBusy" @click="emit('sync')">
-          {{ mode === 'incremental' ? '开始增量同步' : '开始覆盖同步' }}
+        <el-button type="primary" :loading="pullBusy" :disabled="pullBusy || scanBusy || previewBusy" @click="emit('sync')">
+          {{ syncButtonLabel }}
         </el-button>
-        <span class="sync-warn">
-          {{
-            mode === 'incremental'
-              ? '共享端的同名文件会覆盖本机，本机独有内容保留。'
-              : '本机内容将被共享端完整替换，本机独有文件移入回收站。'
-          }}
-        </span>
+        <span class="sync-warn">{{ actionWarn }}</span>
       </div>
     </div>
     <div v-else class="empty-box">
@@ -202,7 +222,7 @@ function isSelectedPeer(peer: SyncPeer): boolean {
       <div class="result-head">
         <span class="ok-dot" aria-hidden="true" />
         <b>同步完成</b>
-        <small>{{ syncModeLabel(summary.mode) }} · {{ summary.deviceName }}</small>
+        <small>{{ syncModeLabel(summary.mode, summary.includeLibrary) }} · {{ summary.deviceName }}</small>
       </div>
       <p class="result-msg">{{ summary.message }}</p>
       <div class="result-chips">
@@ -220,7 +240,7 @@ function isSelectedPeer(peer: SyncPeer): boolean {
 
     <template #foot>
       同步前会先校验全部下载文件，再自动备份本机数据；网络失败、校验失败或版本不兼容时不会改动本机数据。
-      覆盖与增量都遵循「共享端为准，删除不传播」（覆盖模式会把本机独有文件清进回收站）。
+      覆盖与增量都遵循「共享端为准，删除不传播」；覆盖模式含 library 时本机独有旧资料文件移入回收站，不含 library 时本机资料库原样保留。
     </template>
   </SettingGroup>
 </template>

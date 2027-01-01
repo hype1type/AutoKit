@@ -33,8 +33,8 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 pub const APP_ID: &str = "autokit-sync";
-/// 同步协议版本。v2：数据目录改为 db/json/library 三类，清单路径随之改变。
-pub const PROTOCOL_VERSION: u32 = 2;
+/// 同步协议版本。v3：共享快照不再复制 `data/library/`，资料库清单按需生成与传输。
+pub const PROTOCOL_VERSION: u32 = 3;
 /// 共享端默认 TCP 端口（被占用时自动改用系统分配的端口，并在界面上显示实际值）。
 pub const DEFAULT_PORT: u16 = 47821;
 /// UDP 广播发现端口。
@@ -109,6 +109,8 @@ pub struct HostStatus {
     pub created_at: String,
     pub files: usize,
     pub bytes: u64,
+    /// 本机是否存在 `data/library/`，供界面提示资料库可按需同步（不计入上面快照文件数）。
+    pub library_available: bool,
 }
 
 impl HostStatus {
@@ -122,6 +124,7 @@ impl HostStatus {
             created_at: String::new(),
             files: 0,
             bytes: 0,
+            library_available: false,
         }
     }
 }
@@ -155,6 +158,7 @@ impl SyncMode {
 #[serde(rename_all = "camelCase")]
 pub struct PullSummary {
     pub mode: SyncMode,
+    pub include_library: bool,
     pub device_name: String,
     pub files_total: usize,
     pub downloaded: usize,
@@ -252,6 +256,7 @@ pub struct Host {
     manifest: Arc<Manifest>,
     port: u16,
     addresses: Vec<String>,
+    library_available: bool,
 }
 
 impl Host {
@@ -268,6 +273,11 @@ impl Host {
             .unwrap_or_else(default_device_name);
         let (snapshot_dir, manifest) = snapshot::build_snapshot(base, name)?;
         let manifest = Arc::new(manifest);
+        let library_available = base
+            .join("carre")
+            .join("data")
+            .join("library")
+            .is_dir();
 
         let listener = http::bind_listener()?;
         let port = listener
@@ -275,7 +285,13 @@ impl Host {
             .map_err(|e| format!("读取共享端口失败：{e}"))?
             .port();
         let stop = Arc::new(AtomicBool::new(false));
-        let http = http::spawn_server(listener, snapshot_dir, manifest.clone(), stop.clone())?;
+        let http = http::spawn_server(
+            listener,
+            snapshot_dir,
+            base.to_path_buf(),
+            manifest.clone(),
+            stop.clone(),
+        )?;
         let udp = http::spawn_discovery_responder(manifest.clone(), port, stop.clone());
 
         let ip_text = local_ip()
@@ -290,6 +306,7 @@ impl Host {
             manifest,
             port,
             addresses,
+            library_available,
         })
     }
 
@@ -303,6 +320,7 @@ impl Host {
             created_at: self.manifest.created_at.clone(),
             files: self.manifest.files.len(),
             bytes: self.manifest.total_bytes(),
+            library_available: self.library_available,
         }
     }
 
@@ -393,38 +411,70 @@ pub fn discover(timeout_ms: u64) -> Result<Vec<PeerInfo>, String> {
     Ok(peers)
 }
 
-/// 连接共享端读取快照摘要（不写入本地任何数据）。
+/// 连接共享端读取快照摘要（不写入本地任何数据，只含基础数据清单）。
 pub fn preview(address: &str) -> Result<PeerInfo, String> {
-    let (host, port) = parse_address(address)?;
-    let manifest = http::fetch_manifest(&host, port)?;
-    snapshot::validate_manifest(&manifest)?;
-    Ok(manifest.info(&host, port))
+    preview_with_library(address, false)
 }
 
-/// 从共享端拉取并应用数据。`mode` 决定覆盖或增量；真正写入前必做 `同步前` 备份。
+/// 连接共享端读取快照摘要；`include_library` 为真时合并按需生成的资料库清单。
+pub fn preview_with_library(address: &str, include_library: bool) -> Result<PeerInfo, String> {
+    let (host, port) = parse_address(address)?;
+    let remote = http::fetch_manifest_with(&host, port, include_library)?;
+    Ok(remote.manifest.info(&host, port))
+}
+
+/// 从共享端拉取并应用数据（默认不含 `library`）。`mode` 决定覆盖或增量；
+/// 真正写入前必做 `同步前` 备份。
 pub fn pull(
     base: &Path,
     address: &str,
     mode: SyncMode,
     on: &mut SyncProgress<'_>,
 ) -> Result<PullSummary, String> {
+    pull_with_library(base, address, mode, false, on)
+}
+
+/// 从共享端拉取并应用数据；`include_library` 决定是否同步 `data/library/`。
+pub fn pull_with_library(
+    base: &Path,
+    address: &str,
+    mode: SyncMode,
+    include_library: bool,
+    on: &mut SyncProgress<'_>,
+) -> Result<PullSummary, String> {
     let (host, port) = parse_address(address)?;
     if !on(0, 0, "正在读取共享端清单…") {
         return Err(CANCELLED.into());
     }
-    let manifest = http::fetch_manifest(&host, port)?;
-    snapshot::validate_manifest(&manifest)?;
-    let files: Vec<(usize, &ManifestFile, std::path::PathBuf)> = manifest
+    let remote = http::fetch_manifest_with(&host, port, include_library)?;
+    let manifest = remote.manifest;
+    let library_start = remote.library_start;
+    let files: Vec<(snapshot::FileSource, &ManifestFile, std::path::PathBuf)> = manifest
         .files
         .iter()
         .enumerate()
         .map(|(idx, file)| {
+            // 基础清单在前、资料库清单在后：分别对应服务端的 /file 与 /library/file。
+            let source = if idx < library_start {
+                snapshot::FileSource::Snapshot(idx)
+            } else {
+                snapshot::FileSource::Library(idx - library_start)
+            };
             snapshot::safe_relative(&file.path)
-                .map(|rel| (idx, file, rel))
+                .map(|rel| (source, file, rel))
                 .map_err(|err| format!("共享端清单里路径不安全（{}）：{err}", file.path))
         })
         .collect::<Result<_, _>>()?;
-    let summary = snapshot::pull_verified(base, &host, port, &manifest, &files, mode, on)?;
+    let summary = snapshot::pull_verified(
+        base,
+        &host,
+        port,
+        &manifest,
+        &files,
+        mode,
+        include_library,
+        on,
+    )?;
     Ok(summary)
 }
 

@@ -461,3 +461,159 @@ fn cancelled_after_download_does_not_modify_local_data() {
     let _ = fs::remove_dir_all(&a);
     let _ = fs::remove_dir_all(&b);
 }
+
+#[test]
+fn share_snapshot_skips_library_and_syncs_it_on_demand() {
+    let a = temp_root("lib-a");
+    let b = temp_root("lib-b");
+
+    write_data(&a, "json/shared.txt", "from A");
+    write_data(&a, "library/specs/images/a.png", "IMG-A");
+    write_data(&a, "library/connector_library.json", "{}");
+    seed_db(&data_file(&a, "db/autokit.db"), &[("k_shared", "A")], 2);
+
+    let host = Host::start_named(&a, Some("资料库A")).unwrap();
+    let addr = test_addr(&host);
+
+    // 开始共享只做基础数据快照：状态 / 预览默认都不含 library，快照目录里也没有 library。
+    let status = host.status();
+    assert_eq!(status.files, 2, "只含 json 与 db");
+    assert!(status.bytes > 0);
+    assert!(status.library_available);
+    let mut snapshot_dirs = 0usize;
+    for entry in fs::read_dir(snapshot::sync_root(&a)).unwrap().flatten() {
+        if entry.file_name().to_string_lossy().starts_with("share-") {
+            snapshot_dirs += 1;
+            assert!(
+                !entry.path().join("data").join("library").exists(),
+                "共享快照不应复制 data/library"
+            );
+        }
+    }
+    assert_eq!(snapshot_dirs, 1);
+
+    let base_info = preview(&addr).unwrap();
+    assert_eq!(base_info.files, 2, "默认预览只统计基础数据");
+    let lib_info = preview_with_library(&addr, true).unwrap();
+    assert_eq!(lib_info.files, 4, "含 library 预览应合并资料库文件");
+    assert!(lib_info.bytes > base_info.bytes);
+    assert!(
+        snapshot::sync_root(&a)
+            .join("library-hash-cache.json")
+            .is_file(),
+        "按需生成资料库清单后应留下哈希缓存"
+    );
+
+    // 本机 B 已有一份自己的资料库文件；不含 library 的增量同步保留它且不下载 A 的资料库。
+    write_data(&b, "library/specs/images/local.png", "LOCAL-B");
+    let incremental = pull(&b, &addr, SyncMode::Incremental, &mut |_, _, _| true).unwrap();
+    assert!(!incremental.include_library);
+    assert_eq!(incremental.files_total, 2);
+    assert_eq!(
+        fs::read_to_string(data_file(&b, "json/shared.txt")).unwrap(),
+        "from A"
+    );
+    assert!(!data_file(&b, "library/specs/images/a.png").exists());
+    assert_eq!(
+        fs::read_to_string(data_file(&b, "library/specs/images/local.png")).unwrap(),
+        "LOCAL-B"
+    );
+
+    // 含 library 的增量同步：补下 A 的资料库文件，B 独有资料库文件不受影响。
+    let with_lib =
+        pull_with_library(&b, &addr, SyncMode::Incremental, true, &mut |_, _, _| true).unwrap();
+    assert!(with_lib.include_library);
+    assert_eq!(with_lib.files_total, 4);
+    assert_eq!(
+        fs::read_to_string(data_file(&b, "library/specs/images/a.png")).unwrap(),
+        "IMG-A"
+    );
+    assert_eq!(
+        fs::read_to_string(data_file(&b, "library/connector_library.json")).unwrap(),
+        "{}"
+    );
+    assert_eq!(
+        fs::read_to_string(data_file(&b, "library/specs/images/local.png")).unwrap(),
+        "LOCAL-B"
+    );
+
+    // 重新开始共享时重建快照不能删掉资料库哈希缓存，含 library 仍可正常预览。
+    host.stop();
+    let host = Host::start_named(&a, Some("资料库A")).unwrap();
+    let addr = test_addr(&host);
+    assert!(
+        snapshot::sync_root(&a)
+            .join("library-hash-cache.json")
+            .is_file(),
+        "重建快照应保留资料库哈希缓存"
+    );
+    let again = preview_with_library(&addr, true).unwrap();
+    assert_eq!(again.files, 4);
+
+    host.stop();
+    let _ = fs::remove_dir_all(&a);
+    let _ = fs::remove_dir_all(&b);
+}
+
+#[test]
+fn overwrite_without_library_keeps_local_library_and_with_library_replaces_it() {
+    let a = temp_root("lib-ow-a");
+    let b = temp_root("lib-ow-b");
+
+    write_data(&a, "json/shared.txt", "from A");
+    write_data(&a, "library/shared.png", "A-shared");
+    seed_db(&data_file(&a, "db/autokit.db"), &[("k_shared", "A")], 2);
+
+    write_data(&b, "json/shared.txt", "old B");
+    write_data(&b, "json/local-only.txt", "only B");
+    write_data(&b, "library/shared.png", "B-old");
+    write_data(&b, "library/only-b.png", "B-only");
+    seed_db(
+        &data_file(&b, "db/autokit.db"),
+        &[("k_shared", "B"), ("k_b_only", "B")],
+        2,
+    );
+
+    let host = Host::start_named(&a, Some("覆盖测试")).unwrap();
+    let addr = test_addr(&host);
+
+    // 不含 library 的覆盖：基础数据被替换，本机独有基础文件进回收站；本机资料库原样保留。
+    let no_lib = pull(&b, &addr, SyncMode::Overwrite, &mut |_, _, _| true).unwrap();
+    assert!(!no_lib.include_library);
+    assert_eq!(
+        fs::read_to_string(data_file(&b, "json/shared.txt")).unwrap(),
+        "from A"
+    );
+    assert!(!data_file(&b, "json/local-only.txt").exists());
+    assert!(has_file_named(&data_file(&b, ".trash"), "local-only.txt"));
+    assert_eq!(
+        fs::read_to_string(data_file(&b, "library/shared.png")).unwrap(),
+        "B-old",
+        "不含 library 的覆盖不能清掉本机资料库同名文件"
+    );
+    assert_eq!(
+        fs::read_to_string(data_file(&b, "library/only-b.png")).unwrap(),
+        "B-only",
+        "不含 library 的覆盖不能清掉本机独有资料库文件"
+    );
+    assert_eq!(
+        read_ui_kv(&data_file(&b, "db/autokit.db")),
+        vec![("k_shared".to_string(), "\"A\"".to_string())],
+        "数据库按覆盖模式只留共享端内容"
+    );
+
+    // 含 library 的覆盖：资料库也被共享端替换，本机独有旧资料文件进回收站。
+    let with_lib =
+        pull_with_library(&b, &addr, SyncMode::Overwrite, true, &mut |_, _, _| true).unwrap();
+    assert!(with_lib.include_library);
+    assert_eq!(
+        fs::read_to_string(data_file(&b, "library/shared.png")).unwrap(),
+        "A-shared"
+    );
+    assert!(!data_file(&b, "library/only-b.png").exists());
+    assert!(has_file_named(&data_file(&b, ".trash"), "only-b.png"));
+
+    host.stop();
+    let _ = fs::remove_dir_all(&a);
+    let _ = fs::remove_dir_all(&b);
+}

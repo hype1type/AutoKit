@@ -20,6 +20,8 @@ export interface SyncHostStatus {
   createdAt: string
   files: number
   bytes: number
+  /** 本机是否存在 data/library/（不计入上面的基础快照文件数，按需同步）。 */
+  libraryAvailable: boolean
 }
 
 export interface SyncPeer {
@@ -34,6 +36,7 @@ export interface SyncPeer {
 
 export interface SyncSummary {
   mode: SyncMode
+  includeLibrary: boolean
   deviceName: string
   filesTotal: number
   downloaded: number
@@ -57,12 +60,12 @@ export const syncHostStart = (deviceName?: string) =>
 export const syncHostStop = () => call<SyncHostStatus>('sync_host_stop')
 export const syncDiscover = (timeoutMs = 2500) =>
   call<SyncPeer[]>('sync_discover', { timeoutMs })
-export const syncPreview = (address: string) =>
-  call<SyncPeer>('sync_preview', { address: address.trim() })
+export const syncPreview = (address: string, includeLibrary = false) =>
+  call<SyncPeer>('sync_preview', { address: address.trim(), includeLibrary })
 /** 把共享端地址编码成二维码模块矩阵（true = 黑块，不含静区）。 */
 export const syncQrMatrix = (text: string) =>
   call<boolean[][]>('sync_qr_matrix', { text: text.trim() })
 /** 安卓端调起系统相机拍二维码并识别出文本；用户取消返回 null。 */
 export const syncScanQr = () => call<string | null>('sync_scan_qr')
-export const syncPull = (address: string, mode: SyncMode, jobId: string) =>
-  call<SyncSummary>('sync_pull', { address: address.trim(), mode, jobId })
+export const syncPull = (address: string, mode: SyncMode, includeLibrary: boolean, jobId: string) =>
+  call<SyncSummary>('sync_pull', { address: address.trim(), mode, includeLibrary, jobId })

@@ -67,8 +67,11 @@ const manualAddress = ref('')
 const preview = ref<SyncPeer | null>(null)
 const previewAddress = ref('')
 const previewBusy = ref(false)
+let previewToken = 0
 
 const mode = ref<SyncMode>('incremental')
+/** 是否同步 data/library（图片 / 规格分片等大头）；独立于增量 / 覆盖模式。 */
+const includeLibrary = ref(false)
 const pullBusy = ref(false)
 const summary = ref<SyncSummary | null>(null)
 const lastError = ref('')
@@ -255,29 +258,43 @@ async function scanLan(): Promise<void> {
   }
 }
 
-async function loadPreview(address: string): Promise<void> {
+async function loadPreview(address: string, quiet = false): Promise<void> {
   const addr = address.trim()
   if (!addr) {
     toast('请先填写共享端地址，例如 192.168.1.8:47821', 'error')
     return
   }
   if (!(await ensureLocalNetwork())) return
+  const token = ++previewToken
   previewBusy.value = true
-  preview.value = null
-  previewAddress.value = ''
+  if (!quiet) {
+    preview.value = null
+    previewAddress.value = ''
+  }
   lastError.value = ''
   try {
-    preview.value = await syncPreview(addr)
+    const result = await syncPreview(addr, includeLibrary.value)
+    if (token !== previewToken) return
+    preview.value = result
     previewAddress.value = addr
     manualAddress.value = addr
-    summary.value = null
-    toastOk(`已连接共享端：${preview.value.name}`)
+    if (!quiet) summary.value = null
+    if (!quiet) toastOk(`已连接共享端：${preview.value.name}`)
   } catch (err) {
-    toastError(err, '连接共享端失败')
+    if (token !== previewToken) return
+    preview.value = null
+    if (!quiet) previewAddress.value = ''
+    lastError.value = typeof err === 'string' ? err : err instanceof Error ? err.message : String(err)
+    toastError(err, quiet ? '刷新资料库范围失败' : '连接共享端失败')
   } finally {
-    previewBusy.value = false
+    if (token === previewToken) previewBusy.value = false
   }
 }
+
+// 切换「含 library」时重新向共享端要一次对应范围的清单，预览里的文件数与大小才和实际同步一致。
+watch(includeLibrary, () => {
+  if (previewAddress.value) void loadPreview(previewAddress.value, true)
+})
 
 async function selectPeer(peer: SyncPeer): Promise<void> {
   manualAddress.value = `${peer.host}:${peer.port}`
@@ -289,7 +306,7 @@ async function connectManual(): Promise<void> {
 }
 
 async function refreshPreview(): Promise<void> {
-  await loadPreview(previewAddress.value)
+  await loadPreview(previewAddress.value, true)
 }
 
 async function startSync(): Promise<void> {
@@ -300,11 +317,17 @@ async function startSync(): Promise<void> {
   if (!(await ensureLocalNetwork())) return
   const who = preview.value.name
   const overwrite = mode.value === 'overwrite'
+  const withLibrary = includeLibrary.value
   const message = overwrite
-    ? `从「${who}」覆盖同步到本机？\n\n· 本机数据将变成共享端的完整副本\n· 本机独有的文件会移入回收站，数据库独有行不会保留\n· 开始前会自动备份当前数据，可在下方还原`
-    : `从「${who}」增量同步到本机？\n\n· 只下载有变化的文件，同名文件以共享端为准\n· 本机独有的文件与数据库行保留，不传播删除\n· 开始前会自动备份当前数据，可在下方还原`
+    ? withLibrary
+      ? `从「${who}」含 library 覆盖同步到本机？\n\n· 本机基础数据与资料库（data/library）将变成共享端的完整副本\n· 本机独有的文件（含旧资料库文件）会移入回收站，数据库独有行不会保留\n· 开始前会自动备份当前数据，可在下方还原`
+      : `从「${who}」不含 library 覆盖同步到本机？\n\n· 本机基础数据（db / json 等）将变成共享端的完整副本\n· 本机 data/library 资料库原样保留，不会被清掉\n· 其他本机独有文件移入回收站，数据库独有行不会保留\n· 开始前会自动备份当前数据，可在下方还原`
+    : withLibrary
+      ? `从「${who}」含 library 增量同步到本机？\n\n· 只下载有变化的文件（含 data/library 资料库）\n· 本机独有的文件与数据库行保留，不传播删除\n· 开始前会自动备份当前数据，可在下方还原`
+      : `从「${who}」不含 library 增量同步到本机？\n\n· 只下载有变化的基础数据，本机 data/library 资料库不会被下载覆盖\n· 本机独有的文件与数据库行保留，不传播删除\n· 开始前会自动备份当前数据，可在下方还原`
+  const modeText = `${overwrite ? '覆盖同步' : '增量同步'}${withLibrary ? '（含 library）' : '（不含 library）'}`
   const ok = await confirmAction(message, {
-    title: overwrite ? '覆盖同步' : '增量同步',
+    title: modeText,
     danger: overwrite,
     confirmText: overwrite ? '覆盖本机并同步' : '开始同步'
   })
@@ -315,7 +338,7 @@ async function startSync(): Promise<void> {
   summary.value = null
   try {
     const result = await runJob('sync', overwrite ? '正在覆盖同步…' : '正在增量同步…', (id) =>
-      syncPull(previewAddress.value, mode.value, id)
+      syncPull(previewAddress.value, mode.value, withLibrary, id)
     )
     summary.value = result
     await reloadBackups()
@@ -406,6 +429,7 @@ async function deleteFromBackup(row: BackupRow): Promise<void> {
   <SyncPullGroup
     v-model:manual-address="manualAddress"
     v-model:mode="mode"
+    v-model:include-library="includeLibrary"
     :peers="peers"
     :scanned="scanned"
     :scan-busy="scanBusy"

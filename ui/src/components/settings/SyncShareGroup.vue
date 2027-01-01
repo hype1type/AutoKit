@@ -34,7 +34,7 @@ const shareAddress = computed(() => props.host?.addresses[0] ?? '')
 <template>
   <SettingGroup
     title="本机共享（共享端 A）"
-    desc="把本机内容数据共享给同一局域网里的另一台设备。"
+    desc="把本机内容数据共享给同一局域网里的另一台设备；开始共享只做基础数据快照，资料库按需同步。"
   >
     <template #icon>
       <svg viewBox="0 0 16 16">
@@ -79,11 +79,13 @@ const shareAddress = computed(() => props.host?.addresses[0] ?? '')
             <el-button size="small" :disabled="!shareAddress" @click="emit('copy', shareAddress)">复制</el-button>
           </div>
           <div class="share-meta">
-            <span>{{ host.files }} 个文件</span>
+            <span>{{ host.files }} 个基础文件</span>
             <span>{{ fmtBytes(host.bytes) }}</span>
             <span>端口 {{ host.port }}</span>
+            <span v-if="host.libraryAvailable">资料库按需同步</span>
           </div>
           <p class="share-tip">
+            快照已排除 <code>data/library</code>（规格图片、规格分片等），开始共享更快；对方选择「含 library」时再按需读取资料库并缓存变化。
             同一 Wi-Fi / 局域网里的设备打开「双端同步 → 从共享端同步到本机」，
             <template v-if="showQr">
               点「扫描设备」，或用安卓端点「扫码添加」对准右侧二维码；也可直接输入上面的地址。
@@ -101,13 +103,14 @@ const shareAddress = computed(() => props.host?.addresses[0] ?? '')
     <div v-else class="share-empty">
       <b>还没有开启共享</b>
       <span>
-        填好设备名后点右上角「开始共享」，本机会为当前数据目录生成一份快照并开始监听局域网连接。
+        填好设备名后点右上角「开始共享」，本机会为当前数据目录生成一份不含 <code>data/library</code> 的基础快照并开始监听局域网连接。
         <template v-if="showQr">开启后这里会显示连接地址和二维码，安卓端点「扫码添加」对准二维码即可连接。</template>
       </span>
     </div>
 
     <template #foot>
-      共享的是 <code>carre/data/</code> 内容数据：页面、模板、线束项目、标准件 / 接插件库、规格图片等；
+      共享的是 <code>carre/data/</code> 内容数据：数据库、页面、模板、线束项目等走基础快照；
+      <code>data/library/</code>（规格图片、分片、标准件 / 接插件库等）不预先复制，对方勾选「含 library」时按需读取；
       <code>carre/config/</code>（注册信息、界面偏好、外部程序路径）与日志不会跨设备。
     </template>
   </SettingGroup>
