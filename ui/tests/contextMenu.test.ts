@@ -7,7 +7,14 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { TOUCH_MENU_GAP, placeMenu, placeTouchMenu } from '../src/ui/contextMenu'
+import {
+  TOUCH_MENU_GAP,
+  fitMenuForSubmenus,
+  placeMenu,
+  placeTouchMenu,
+  submenuDepth
+} from '../src/ui/contextMenu'
+import type { ContextMenuRow } from '../src/ui/contextMenu'
 
 const SIZE = { width: 200, height: 300 }
 const VIEW = { width: 1200, height: 800 }
@@ -38,6 +45,40 @@ describe('placeMenu', () => {
 
   it('左上角点右键也留 8px 边距', () => {
     expect(placeMenu({ x: 0, y: 0 }, SIZE, VIEW)).toEqual({ x: 8, y: 8 })
+  })
+})
+
+describe('submenuDepth / fitMenuForSubmenus（多级子菜单摆位）', () => {
+  const rows: ContextMenuRow[] = [
+    { kind: 'fit', label: '适应窗口' },
+    {
+      kind: 'reparent-menu',
+      label: '改上级…',
+      children: [
+        { kind: 'start', label: '作为起点' },
+        {
+          kind: 'reparent-kind::接插件',
+          label: '接插件',
+          children: [{ kind: 'reparent::n-1', label: '顶灯 1' }]
+        }
+      ]
+    }
+  ]
+
+  it('按 children 层数算子菜单列数', () => {
+    expect(submenuDepth(rows)).toBe(2)
+    expect(submenuDepth(rows.slice(0, 1))).toBe(0)
+  })
+
+  it('窄窗口里把根菜单挪到能放下一整串子菜单的一侧', () => {
+    // 800 宽、根宽 214、两列子菜单 404：原位 293 两边都放不下，左右两个合法位等距，取 412（左侧刚好 404）
+    expect(fitMenuForSubmenus(293, 214, 404, 800)).toBe(412)
+    // 有足够空间时不动
+    expect(fitMenuForSubmenus(400, 214, 404, 1280)).toBe(400)
+  })
+
+  it('窗口实在放不下整串子菜单时保留原摆位，不把根菜单甩出边界', () => {
+    expect(fitMenuForSubmenus(200, 214, 700, 600)).toBe(200)
   })
 })
 

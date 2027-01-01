@@ -9,18 +9,22 @@ describe('boardCanvasInfo', () => {
       nodes: [
         { id: 'n1', name: '车身', kind: 'root', connector: '' },
         { id: 'n2', name: '前舱', kind: 'node', connector: 'c1' },
-        { id: 'n3', name: 'CN1', kind: 'node', connector: 'c1' }
+        { id: 'n3', name: 'CN1', kind: 'node', connector: 'c1' },
+        { id: 'n4', name: '', kind: '分支点', connector: '' }
       ],
       segments: [
         { id: 's1', from: 'n1', to: 'n2', lengthMm: 1200 },
-        { id: 's2', from: 'n1', to: 'n3', lengthMm: null }
+        { id: 's2', from: 'n1', to: 'n3', lengthMm: null },
+        { id: 's3', from: 'n4', to: 'n1', lengthMm: 80 }
       ]
     } as unknown as TreeDoc
     expect(connectorNameOf(tree, 'c1')).toBe('前舱')
     expect(connectorNameOf(tree, 'missing')).toBe('missing')
     expect(branchOptionsOf(tree)).toEqual([
       { id: 's1', label: '车身 → 前舱 1200mm' },
-      { id: 's2', label: '车身 → CN1 前舱' }
+      { id: 's2', label: '车身 → CN1 前舱' },
+      // 空名称不显示类型名「分支点」，退回节点号 n4
+      { id: 's3', label: 'n4 → 车身 80mm' }
     ])
     expect(branchOptionsOf(null)).toEqual([])
   })

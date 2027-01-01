@@ -10,6 +10,7 @@ import {
   schematicWireTrace
 } from '../src/ui/harnessBoard/schematicModel'
 import { diagramFrameOf } from '../src/ui/harnessBoard/diagramDocument'
+import { schematicPalette } from '../src/ui/schematicStyle'
 import HarnessSchematicLayer from '../src/components/harness/HarnessSchematicLayer.vue'
 
 /** 走线必须横平竖直，且不允许同一直线上掉头（分轨平移会把掉头变成斜线）。 */
@@ -442,6 +443,31 @@ describe('原理图式线束图层', () => {
     // 端子线上标线径和颜色（单色 / 双色）
     expect(html).toContain('1mm² 红')
     expect(html).toContain('0.75mm² 蓝/白')
+  })
+
+  it('端子线在浅 / 深色纸上都有对比底衬，双色线同时画第二色虚线', () => {
+    const source = fixture()
+    const w1 = source.wires.find((item) => item.id === 'w1')!
+    w1.color = '白'
+    w1.color2 = ''
+    const w2 = source.wires.find((item) => item.id === 'w2')!
+    w2.color = '白'
+    w2.color2 = '黑'
+    const board = buildHarnessSchematicBoard(source)
+    const frame = diagramFrameOf(board.bounds)
+
+    const light = mount(HarnessSchematicLayer, { props: { board, frame, dark: false } })
+    const lightPal = schematicPalette(false)
+    expect(light.findAll('.hsl-terminal-halo')).toHaveLength(light.findAll('.hsl-terminal').length)
+    const whiteTerminal = light.find('.hsl-terminal[data-wire-id="w1"]')
+    expect(whiteTerminal.exists()).toBe(true)
+    expect(whiteTerminal.find('.hsl-terminal-halo').attributes('stroke')).toBe(lightPal.borderStrong)
+    expect(whiteTerminal.findAll('line').some((line) => line.attributes('stroke') === '#ffffff')).toBe(true)
+    const dualTerminal = light.find('.hsl-terminal[data-wire-id="w2"]')
+    expect(dualTerminal.find('line[stroke-dasharray="7 6"]').attributes('stroke')).toBe('#1f2430')
+
+    const dark = mount(HarnessSchematicLayer, { props: { board, frame, dark: true } })
+    expect(dark.find('.hsl-terminal-halo').attributes('stroke')).toBe(schematicPalette(true).borderStrong)
   })
 
   it('束级走线会绕开其它接插件矩形（正交避障）', () => {

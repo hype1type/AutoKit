@@ -19,6 +19,7 @@ import {
   loadHarness,
   seedHarnessTree,
   saveHarnessTree,
+  saveHarnessSplices,
   saveHarnessExtras,
   type ConnectorRow,
   type FuseRow,
@@ -347,6 +348,16 @@ const connectSourceLabel = computed(() => {
 /** 结构与相关信息只在结构编辑态可改；查看态一律只读。 */
 const editingStructure = computed(() => !props.readonly && editStructure.value)
 
+/** 节点属性（名称 / 类型 / 上级 / 备注）在属性侧边栏内单独用「编辑」按钮切换只读 / 编辑。 */
+const nodeEditMode = ref(false)
+const nodePropsEditable = computed(() => !props.readonly && nodeEditMode.value)
+watch(
+  () => selectedTreeNode.value?.id ?? '',
+  () => {
+    nodeEditMode.value = false
+  }
+)
+
 /** 当前选中树节点的上下级思维导图（上级链 → 当前节点 → 下级子树）。 */
 const selectedTreeMindmap = computed(() => {
   const treeNode = selectedTreeNode.value
@@ -549,12 +560,22 @@ function toggleEditStructure(): void {
 }
 
 function toggleConnectMode(): void {
-  if (props.readonly || !editStructure.value) return
+  if (props.readonly) return
   connectMode.value = !connectMode.value
   connectSourceKey.value = ''
   contextMenu.value = null
   cancelReparentDrag()
-  if (connectMode.value) clearSelection()
+  if (connectMode.value) {
+    // 连线模式独立按钮：从查看态直接点也能用，自动进入结构编辑
+    editStructure.value = true
+    clearSelection()
+  }
+}
+
+/** 安卓框选模式：点击画板上的取消按钮随时退出，按钮本身随 marqueeMode 消失。 */
+function cancelMarqueeMode(): void {
+  marqueeMode.value = false
+  cancelMarquee()
 }
 
 function syncTheme(): void {
@@ -1525,6 +1546,10 @@ const contextItems = computed<ContextMenuRow[]>(() => {
           { kind: 'reanchor-menu', label: '改并接锚点…', children: anchorOptions }
         )
       }
+      items.push(
+        { separator: true },
+        { kind: `delete-splice:${node.id}`, label: '删除并接点', danger: true }
+      )
     }
     if (editingStructure.value && node && (node.kind === 'connector' || node.kind === 'branch')) {
       const treeId = node.kind === 'connector' ? node.treeNodeId : node.id
@@ -1538,14 +1563,34 @@ const contextItems = computed<ContextMenuRow[]>(() => {
             kind: `reparent:${treeId}:`,
             label: '作为起点（无上级）',
             checked: currentParent === null
-          },
-          ...candidates.map((item) => ({
-            kind: `reparent:${treeId}:${item.id}`,
-            label: nodeDisplayName(item.id),
-            hint: item.kind,
-            checked: currentParent === item.id
-          }))
+          }
         ]
+        // 按节点类型分组：改上级 → 接插件 / 分支点 / 过孔 / 固定点 → 具体节点
+        const grouped = new Map<string, TreeNodeRow[]>()
+        for (const item of candidates) {
+          const list = grouped.get(item.kind) ?? []
+          list.push(item)
+          grouped.set(item.kind, list)
+        }
+        const kindOrder: string[] = [...TREE_KINDS]
+        const kindRows: ContextMenuRow[] = [...grouped.entries()]
+          .sort((a, b) => {
+            const ai = kindOrder.indexOf(a[0])
+            const bi = kindOrder.indexOf(b[0])
+            return (ai < 0 ? kindOrder.length : ai) - (bi < 0 ? kindOrder.length : bi)
+          })
+          .map(([kind, list]) => ({
+            kind: `reparent-kind:${treeId}:${kind}`,
+            label: kind,
+            hint: String(list.length),
+            children: list.map((item) => ({
+              kind: `reparent:${treeId}:${item.id}`,
+              label: nodeDisplayName(item.id),
+              hint: item.id,
+              checked: currentParent === item.id
+            }))
+          }))
+        if (kindRows.length > 0) reparentOptions.push({ separator: true }, ...kindRows)
         items.push(
           { separator: true },
           { kind: 'reparent-menu', label: '改上级…', children: reparentOptions }
@@ -1581,17 +1626,32 @@ const contextItems = computed<ContextMenuRow[]>(() => {
       { kind: 'clear-selection', label: '取消选择', hint: 'Esc' }
     ]
   }
-  return [
+  const blankItems: ContextMenuRow[] = [
     { kind: 'fit', label: '适应窗口', hint: '0' },
     { kind: 'toggle-grid', label: showGrid.value ? '隐藏网格' : '显示网格' },
-    { kind: 'toggle-minimap', label: showMinimap.value ? '隐藏小地图' : '显示小地图' },
-    ...(hasLayoutOverride.value && !props.readonly
-      ? [{ separator: true } as ContextMenuRow, { kind: 'reset-layout', label: '重置版面（恢复自动排版）' }]
-      : []),
+    { kind: 'toggle-minimap', label: showMinimap.value ? '隐藏小地图' : '显示小地图' }
+  ]
+  if (editingStructure.value) {
+    blankItems.push(
+      { separator: true },
+      { kind: 'add-branch', label: '加分支点' },
+      { kind: 'seed-route', label: nodes.value.length === 0 ? '按接插件铺一版' : '重铺一版走向', disabled: saving.value },
+      { kind: 'undo', label: '撤销', hint: 'Ctrl+Z', disabled: !canUndo.value },
+      { kind: 'redo', label: '重做', hint: 'Ctrl+Shift+Z', disabled: !canRedo.value }
+    )
+    if (dirty.value) {
+      blankItems.push({ kind: 'save-tree', label: '保存结构', disabled: saving.value })
+    }
+  }
+  if (hasLayoutOverride.value && !props.readonly) {
+    blankItems.push({ separator: true }, { kind: 'reset-layout', label: '重置版面（恢复自动排版）' })
+  }
+  blankItems.push(
     { separator: true },
     { kind: 'select-all', label: '全选', hint: 'Ctrl+A' },
     { kind: 'clear-selection', label: '取消选择', hint: 'Esc' }
-  ]
+  )
+  return blankItems
 })
 
 function parseScopedId(id: string, prefix: string): [string, string] {
@@ -1611,6 +1671,11 @@ function onContextPick(id: string): void {
     if (!sourceId) return
     const issue = targetId === '' ? unparent(sourceId) : move(sourceId, targetId)
     if (issue) toastError(issue, '改上级')
+    return
+  }
+  if (id.startsWith('delete-splice:')) {
+    if (!editingStructure.value) return
+    void deleteSplice(id.slice('delete-splice:'.length))
     return
   }
   if (id.startsWith('reanchor:')) {
@@ -1638,6 +1703,28 @@ function onContextPick(id: string): void {
   }
   if (id === 'add-branch') {
     addNode('分支点')
+    return
+  }
+  if (id === 'seed-route') {
+    void seedRoute()
+    return
+  }
+  if (id === 'undo') {
+    if (props.readonly) return
+    undo()
+    cancelReparentDrag()
+    clearSelection()
+    return
+  }
+  if (id === 'redo') {
+    if (props.readonly) return
+    redo()
+    cancelReparentDrag()
+    clearSelection()
+    return
+  }
+  if (id === 'save-tree') {
+    void saveTree()
     return
   }
   if (id === 'center' && menu.nodeKey) {
@@ -1848,6 +1935,58 @@ async function deleteSelectedNode(): Promise<void> {
   clearSelection()
 }
 
+async function deleteSplice(spliceId: string): Promise<void> {
+  if (!editingStructure.value || !props.harnessId || !spliceId || saving.value) return
+  const row = spliceRows.value.find((item) => item.id === spliceId)
+  if (!row) return
+  const name = row.name || row.id
+  const attached = wireRows.value.filter(
+    (wire) => wire.fromNode === spliceId || wire.toNode === spliceId
+  ).length
+  const message =
+    attached > 0
+      ? `删除并接点「${name}」？\n它上面还接着 ${attached} 根线，保存时会拦住：要先把这些线的端点改到别处。`
+      : `删除并接点「${name}」？`
+  const ok = await confirmAction(message, {
+    title: '删除并接点',
+    danger: true,
+    preformatted: true,
+    confirmText: '删除'
+  })
+  if (!ok) return
+  saving.value = true
+  try {
+    const doc = await saveHarnessSplices(
+      props.harnessId,
+      spliceRows.value.filter((item) => item.id !== spliceId)
+    )
+    spliceRows.value = doc.splices
+    wireRows.value = doc.wires
+    let layoutChanged = false
+    if (spliceId in spliceAnchors.value) {
+      const nextAnchors = { ...spliceAnchors.value }
+      delete nextAnchors[spliceId]
+      spliceAnchors.value = nextAnchors
+      layoutChanged = true
+    }
+    const positionKey = `splice:${spliceId}`
+    if (positionKey in layoutPositions.value || spliceId in layoutPositions.value) {
+      const nextPositions = { ...layoutPositions.value }
+      delete nextPositions[positionKey]
+      delete nextPositions[spliceId]
+      layoutPositions.value = nextPositions
+      layoutChanged = true
+    }
+    if (layoutChanged) await persistLayout()
+    clearSelection()
+    toastOk(`已删除并接点「${name}」`)
+  } catch (err) {
+    toastError(err, '删除并接点')
+  } finally {
+    saving.value = false
+  }
+}
+
 async function deleteSelectedEdge(): Promise<void> {
   const seg = selectedTreeSegment.value
   if (!editingStructure.value || !seg) return
@@ -1878,7 +2017,7 @@ function splitSelectedEdge(): void {
 }
 
 function onParentChange(nodeId: string, event: Event): void {
-  if (!editingStructure.value) return
+  if (!nodePropsEditable.value) return
   const parentId = (event.target as HTMLSelectElement).value
   if (!parentId) {
     unparent(nodeId)
@@ -1903,13 +2042,13 @@ const parentOptions = computed(() => {
 
 function updateNodeField(field: 'name' | 'remark' | 'connector', value: string): void {
   const treeNode = selectedTreeNode.value
-  if (!treeNode || !editingStructure.value) return
+  if (!treeNode || !nodePropsEditable.value) return
   patchNode(treeNode.id, { [field]: value })
 }
 
 function updateNodeKind(value: string): void {
   const treeNode = selectedTreeNode.value
-  if (!treeNode || !editingStructure.value) return
+  if (!treeNode || !nodePropsEditable.value) return
   if (treeNode.kind === '接插件') {
     toastError('接插件节点由线束清单统一维护，不能在走向里改类型', '改类型')
     return
@@ -2155,6 +2294,7 @@ function onKeyDown(event: KeyboardEvent): void {
       :selected-wire-id="selectedWireId"
       :display-locked="displayLocked"
       :edit-structure="editStructure"
+      :connect-mode="connectMode"
       :readonly="Boolean(readonly)"
       :dirty="dirty"
       :saving="saving"
@@ -2180,6 +2320,7 @@ function onKeyDown(event: KeyboardEvent): void {
       @toggle-display-lock="toggleDisplayLock"
       @cancel-wire-trace="cancelWireTrace"
       @toggle-edit-structure="toggleEditStructure"
+      @toggle-connect="toggleConnectMode"
       @save-tree="saveTree"
       @kind-change="onKindSelect"
       @pick-branch="pickBranch"
@@ -2194,47 +2335,14 @@ function onKeyDown(event: KeyboardEvent): void {
       @open-window="openInWindow"
       @toggle-full="toggleFull"
     />
-    <div v-if="editStructure" class="hb-editbar">
-      <span class="hb-edit-tag">结构编辑</span>
-      <button
-        type="button"
-        class="tb-btn"
-        :class="{ 'is-active': connectMode }"
-        :disabled="readonly"
-        :title="connectMode ? '退出连线模式（Esc）' : '连线模式：点选要移动的节点，再点它的新上级节点'"
-        @click="toggleConnectMode"
-      >
-        {{ connectMode ? '退出连线' : '连线模式' }}
-      </button>
-      <span v-if="connectMode" class="hb-edit-tag hb-connect-tag">
+    <!-- 结构编辑功能收进节点 / 画板右键菜单；这里只保留连线模式的状态条 -->
+    <div v-if="connectMode" class="hb-editbar hb-connectbar">
+      <span class="hb-edit-tag">连线模式</span>
+      <span class="hb-edit-tag hb-connect-tag">
         {{ connectSourceKey ? `起点：${connectSourceLabel} → 点目标上级` : '请点要移动的节点' }}
       </span>
-      <button type="button" class="tb-btn" :disabled="readonly" title="加在当前选中节点下面；没选中就加在根上。选中分支点时可继续串分支点" @click="addNode('分支点')">加分支点</button>
-      <button type="button" class="tb-btn" :disabled="readonly || saving" title="按接插件重新铺一版走向树" @click="seedRoute">
-        {{ nodes.length === 0 ? '按接插件铺一版' : '重铺一版' }}
-      </button>
-      <span class="tb-sep" />
-      <button
-        type="button"
-        class="tb-btn"
-        :disabled="readonly || !hasLayoutOverride"
-        title="清空人工拖动的位置、并接锚点与出线口定制，恢复自动排版"
-        @click="resetLayout"
-      >
-        重置版面
-      </button>
-      <button type="button" class="tb-btn" :disabled="readonly || !canUndo" title="撤销（Ctrl+Z）" @click="undo(); clearSelection()">撤销</button>
-      <button type="button" class="tb-btn" :disabled="readonly || !canRedo" title="重做（Ctrl+Shift+Z）" @click="redo(); clearSelection()">重做</button>
-      <button type="button" class="tb-btn primary" :disabled="readonly || !dirty || saving" @click="saveTree">
-        {{ saving ? '保存中…' : dirty ? '保存结构' : '结构已保存' }}
-      </button>
       <span class="hb-edit-hint">
-        <template v-if="connectMode">
-          {{ connectSourceKey ? '再点一个目标上级节点完成连线；点起点或空白取消' : '连线模式：先点要移动的节点，再点它的新上级（接插件 / 分支点）' }} · Esc 退出
-        </template>
-        <template v-else>
-          拖节点到另一个节点上＝挂到它下面（改上级）· 连线实时重排 · 拖空白平移
-        </template>
+        {{ connectSourceKey ? '再点一个目标上级节点完成连线；点起点或空白取消' : '先点要移动的节点，再点它的新上级（接插件 / 分支点）' }} · Esc 退出
       </span>
     </div>
 
@@ -2599,14 +2707,27 @@ function onKeyDown(event: KeyboardEvent): void {
           @center="centerOnPoint"
         />
 
+        <!-- 安卓框选：从「更多」点框选后，画板上常驻取消按钮；取消即退出框选并隐藏按钮 -->
+        <button
+          v-if="android && marqueeMode && !exporting"
+          type="button"
+          class="hb-marquee-cancel"
+          title="退出框选模式"
+          @pointerdown.stop
+          @click.stop="cancelMarqueeMode"
+        >
+          <HigIcon name="close" :size="16" />
+          <span>取消框选</span>
+        </button>
+
         <div class="stage-hint">
           <template v-if="android">
             <span v-if="viewMode === 'bundle'">束线图 · 点接插件看详情 / 出线口</span>
             <span v-else>原理图式线束图 · 点导线看单线走向</span>
             <span v-if="displayLocked" class="dirty-dot">显示已锁定：移动节点不改变当前单线显示</span>
-            <span v-if="editStructure">拖节点到另一节点上＝改上级 / 改并接锚点</span>
+            <span v-if="editStructure">长按节点 / 空白处打开结构操作菜单</span>
+            <span v-else>长按节点打开菜单 · 结构编辑后可改上级 / 删并接点</span>
             <span>拖空白平移 · 双指缩放</span>
-            <span>长按节点改上级 / 并接锚点 / 恢复自动位置</span>
             <span v-if="dirty" class="dirty-dot">结构有改动，记得保存结构</span>
           </template>
           <template v-else>
@@ -2615,13 +2736,14 @@ function onKeyDown(event: KeyboardEvent): void {
             <span v-if="displayLocked" class="dirty-dot">显示已锁定：移动节点不改变当前单线显示（Esc 解锁）</span>
             <template v-if="editStructure">
               <span>拖节点到另一节点上＝改上级 / 改并接锚点</span>
+              <span>右键节点 / 空白处打开结构操作菜单</span>
               <span>拖空白平移 · 滚轮缩放</span>
               <span>空白 / Esc / 再点同线取消追踪</span>
             </template>
             <template v-else>
               <span>拖节点自由排版 · 连线自动重排</span>
               <span>拖空白平移 · 滚轮缩放</span>
-              <span>右键节点改上级 / 并接锚点 / 恢复自动位置</span>
+              <span>右键节点居中 / 恢复位置 · 进入结构编辑后可改上级</span>
             </template>
             <span v-if="dirty" class="dirty-dot">结构有改动，记得保存结构</span>
           </template>
@@ -2784,7 +2906,17 @@ function onKeyDown(event: KeyboardEvent): void {
                 进 {{ topoSelectedSplice.incoming }} 根 · 出 {{ topoSelectedSplice.outgoing }} 根 · 位于 {{ topoSelectedSplice.at }}
               </div>
             </div>
-            <p class="hb-note">拖动可移动并接点位置；右键可改并接锚点，改锚点后从新锚点沿束中心线重排。并接点在「节点」模块的并接点页维护。</p>
+            <div v-if="editingStructure" class="hb-actions">
+              <button
+                type="button"
+                class="tb-btn hb-danger"
+                :disabled="saving"
+                @click="deleteSplice(topoSelectedSplice.id)"
+              >
+                删除并接点
+              </button>
+            </div>
+            <p class="hb-note">拖动可移动并接点位置；{{ editingStructure ? '右键可改并接锚点或删除并接点，' : '' }}改锚点后从新锚点沿束中心线重排。进入「结构编辑」后可删除并接点；其余信息在「节点」模块的并接点页维护。</p>
           </template>
 
           <template v-else-if="topoSelectedGround">
@@ -2921,15 +3053,25 @@ function onKeyDown(event: KeyboardEvent): void {
             <p class="hb-note">当前分支 / 功能范围只筛显示；改结构、改段长会影响所有视图与出图。未保存前可按 Ctrl+Z 撤销。</p>
           </template>
 
-          <!-- 走向节点信息：护套 / 分支点 / 固定点等共用。查看态只读摘要，结构编辑态才展开表单 -->
+          <!-- 走向节点信息：护套 / 分支点 / 固定点等共用。侧边栏内用「编辑」按钮切换只读 / 编辑 -->
           <template v-if="selectedTreeNode && !topoSelectedRun">
             <div class="hb-node-block">
               <div class="hb-pin-title">
                 <span>节点信息</span>
-                <em v-if="editingStructure">编辑中</em>
+                <em v-if="nodePropsEditable">编辑中</em>
+                <button
+                  v-if="!readonly"
+                  type="button"
+                  class="tb-btn hb-node-edit-btn"
+                  :class="{ active: nodePropsEditable }"
+                  :title="nodePropsEditable ? '完成节点属性编辑，切回只读' : '编辑节点属性：名称、类型、上级节点、备注'"
+                  @click="nodeEditMode = !nodeEditMode"
+                >
+                  {{ nodePropsEditable ? '完成' : '编辑' }}
+                </button>
               </div>
               <div class="hb-node-body">
-                <div v-if="editingStructure" class="hb-form">
+                <div v-if="nodePropsEditable" class="hb-form">
                   <label class="hb-field">
                     <span>名称</span>
                     <input
@@ -2996,10 +3138,12 @@ function onKeyDown(event: KeyboardEvent): void {
               </button>
             </div>
             <p v-if="!readonly" class="hb-note">
-              <template v-if="!editingStructure">
-                查看模式：{{ topoSelectedHouse ? '出线方向、出线口、' : '' }}上下级与节点信息只读；进入「结构编辑」后可修改。
+              <template v-if="nodePropsEditable">
+                节点属性编辑中：改完点「完成」回到只读；名称、类型、上级与备注写回结构草稿，保存结构后生效。
               </template>
-              <template v-else>普通拖动＝移动符号并保存位置；拖到另一节点上＝改上级。出线方向、出线口、上下级与节点信息在此修改。</template>
+              <template v-else>
+                节点属性只读：点击「节点信息」右侧的「编辑」后可修改名称、类型、上级与备注；{{ topoSelectedHouse ? '出线方向、出线口、' : '' }}结构增删与段长在「结构编辑」或右键菜单中操作。
+              </template>
             </p>
           </template>
 

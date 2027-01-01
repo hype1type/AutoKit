@@ -10,7 +10,7 @@
  */
 import { computed } from 'vue'
 
-import { pinKindColor, schematicPalette, wireColor } from '../../ui/schematicStyle'
+import { pinKindColor, schematicPalette, wireColor, wireHalo } from '../../ui/schematicStyle'
 import { wireColorName } from '../../ui/domainColors'
 import { mm2Text } from '../../ui/connectorLibraryForm'
 import type { HarnessViewMode } from '../../ui/harnessBoard/harnessViewMode'
@@ -107,6 +107,16 @@ function wireHex(color: string, color2 = ''): string {
   const first = wireColor(color, pal.value.dark)
   if (color2 === '') return first
   return first
+}
+
+/** 端子线底衬：白线在浅色纸、黑线在深色纸上与底色几乎一致，必须靠对比描边才看得见。 */
+function terminalHalo(color: string, color2 = ''): string {
+  const first = wireHalo(wireColor(color, pal.value.dark), pal.value)
+  if (first === pal.value.borderStrong) return first
+  if (color2 === '') return first
+  return wireHalo(wireColor(color2, pal.value.dark), pal.value) === pal.value.borderStrong
+    ? pal.value.borderStrong
+    : first
 }
 
 function pointsAttr(points: SchematicPoint[]): string {
@@ -707,15 +717,38 @@ const legendItems = computed<{ label: string; kind: string }[]>(() =>
         <g v-if="houseHasTerminals(house)">
           <!-- 每根已用孔的端子线 -->
           <template v-for="pin in house.pins" :key="`t:${house.key}:${pin.no}`">
-            <g v-if="pin.used" class="hsl-terminal">
+            <g v-if="pin.used" class="hsl-terminal" :data-wire-id="pin.wireId">
+              <line
+                class="hsl-terminal-halo"
+                :x1="pin.x"
+                :y1="pin.y"
+                :x2="pin.railX"
+                :y2="pin.railY"
+                :stroke="terminalHalo(pin.color, pin.color2)"
+                stroke-width="4.4"
+                stroke-linecap="round"
+                pointer-events="none"
+              />
               <line
                 :x1="pin.x"
                 :y1="pin.y"
                 :x2="pin.railX"
                 :y2="pin.railY"
-                :stroke="wireHex(pin.color, pin.color2)"
+                :stroke="wireHex(pin.color)"
                 stroke-width="1.7"
                 stroke-linecap="round"
+              />
+              <line
+                v-if="pin.color2 !== ''"
+                :x1="pin.x"
+                :y1="pin.y"
+                :x2="pin.railX"
+                :y2="pin.railY"
+                :stroke="wireHex(pin.color2)"
+                stroke-width="1.7"
+                stroke-dasharray="7 6"
+                stroke-linecap="butt"
+                pointer-events="none"
               />
               <line
                 :x1="pin.x"

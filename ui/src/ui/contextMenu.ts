@@ -114,6 +114,44 @@ export function placeTouchMenu(
   return { x, y: Math.round(y) }
 }
 
+/** 菜单最多还会展开几列子菜单（根菜单的 children 算第 1 列，更深层的 children 累加）。 */
+export function submenuDepth(rows: readonly ContextMenuRow[]): number {
+  let depth = 0
+  for (const row of rows) {
+    if (!isContextMenuAction(row) || !row.children || row.children.length === 0) continue
+    depth = Math.max(depth, 1 + submenuDepth(row.children))
+  }
+  return depth
+}
+
+/**
+ * 有多级子菜单时，把根菜单横向挪开一点，保证至少一侧能放下整串子菜单。
+ * 只挪到刚好不越界的位置，并优先贴近原本的摆位；实在放不下时原样返回。
+ */
+export function fitMenuForSubmenus(
+  x: number,
+  width: number,
+  cascade: number,
+  viewportWidth: number
+): number {
+  if (cascade <= 0) return x
+  const maxX = Math.max(EDGE, viewportWidth - width - EDGE)
+  const clamped = Math.max(EDGE, Math.min(x, maxX))
+  const leftRoom = clamped - EDGE
+  const rightRoom = viewportWidth - EDGE - (clamped + width)
+  if (leftRoom >= cascade || rightRoom >= cascade) return clamped
+  // 根菜单放在 cascade 右侧（左开）或左侧（右开），取离原位最近的那个合法位置。
+  const leftX = cascade + EDGE
+  const rightX = viewportWidth - EDGE - width - cascade
+  const candidates: number[] = []
+  if (leftX >= EDGE && leftX <= maxX) candidates.push(leftX)
+  if (rightX >= EDGE && rightX <= maxX) candidates.push(rightX)
+  if (candidates.length === 0) return clamped
+  return candidates.reduce((best, value) =>
+    Math.abs(value - clamped) < Math.abs(best - clamped) ? value : best
+  )
+}
+
 /** 按方案 A 的尺寸估算菜单高度，只用于贴边翻转，误差不影响交互。 */
 export function estimateMenuHeight(rows: readonly ContextMenuRow[], header = false): number {
   let height = 12 // 上下内边距 6px × 2

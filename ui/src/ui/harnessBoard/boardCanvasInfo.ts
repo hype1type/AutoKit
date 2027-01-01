@@ -20,7 +20,8 @@ export function connectorNameOf(tree: TreeDoc | null, id: string): string {
 
 function nodeName(node: TreeNodeRow | undefined, tree: TreeDoc): string {
   if (node === undefined) return '（未知节点）'
-  const base = node.name !== '' ? node.name : node.kind
+  // 没写名称就退回节点号：分支下拉只显示「分支点」这种类型名时，人分不清是哪一段
+  const base = node.name !== '' ? node.name : node.id
   if (node.connector === '') return base
   const other = connectorNameOf(tree, node.connector)
   // 演示数据里节点名本身就是「项目.接插件」，再接一遍就成「CN1 CN1」了

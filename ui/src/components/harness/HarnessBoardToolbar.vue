@@ -22,6 +22,7 @@ const props = withDefaults(
     selectedWireId: string
     displayLocked: boolean
     editStructure: boolean
+    connectMode: boolean
     readonly: boolean
     dirty: boolean
     saving: boolean
@@ -43,6 +44,7 @@ const emit = defineEmits<{
   (e: 'toggle-display-lock'): void
   (e: 'cancel-wire-trace'): void
   (e: 'toggle-edit-structure'): void
+  (e: 'toggle-connect'): void
   (e: 'save-tree'): void
   (e: 'kind-change', value: Kind): void
   (e: 'pick-branch', id: string): void
@@ -218,6 +220,14 @@ function runMore(item: MoreItem): void {
             title="结构编辑：加节点、拖节点改上级、改段长、段中插分支点"
             @click="emit('toggle-edit-structure')"
           >{{ editStructure ? '退出编辑' : '结构编辑' }}</button>
+          <button
+            type="button"
+            class="hb-seg-btn"
+            :class="{ on: connectMode }"
+            :disabled="readonly"
+            title="连线模式：点选要移动的节点，再点它的新上级节点（独立开关）"
+            @click="emit('toggle-connect')"
+          >{{ connectMode ? '退出连线' : '连线模式' }}</button>
           <button
             type="button"
             class="hb-select-btn"
@@ -445,6 +455,16 @@ function runMore(item: MoreItem): void {
       @click="emit('toggle-edit-structure')"
     >
       {{ editStructure ? '退出编辑' : '结构编辑' }}
+    </button>
+    <button
+      type="button"
+      class="tb-btn"
+      :class="{ active: connectMode }"
+      :disabled="readonly"
+      title="连线模式：点选要移动的节点，再点它的新上级节点（独立开关）"
+      @click="emit('toggle-connect')"
+    >
+      {{ connectMode ? '退出连线' : '连线模式' }}
     </button>
     <button
       v-if="dirty"

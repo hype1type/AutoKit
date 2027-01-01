@@ -930,3 +930,49 @@ html.is-android .hb-editbar .tb-btn {
 html.is-android .hb-stage .stage-hint {
   display: none;
 }
+
+/* 节点信息标题栏里的编辑 / 完成按钮：控制属性侧栏只读与编辑切换 */
+.hb-pin-title .hb-node-edit-btn {
+  margin-left: auto;
+  height: 24px;
+  padding: 0 9px;
+  font-size: var(--font-size-2xs);
+}
+.hb-pin-title em {
+  margin-left: auto;
+}
+.hb-pin-title .hb-node-edit-btn + em,
+.hb-pin-title em + .hb-node-edit-btn {
+  margin-left: 6px;
+}
+html.is-android .hb-pin-title .hb-node-edit-btn {
+  height: 34px;
+  padding: 0 12px;
+  font-size: var(--font-size-md);
+}
+
+/* 安卓框选模式：画板上的取消框选按钮，退出框选后随按钮消失 */
+.hb-marquee-cancel {
+  position: absolute;
+  right: 14px;
+  bottom: 78px;
+  z-index: 36;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--color-accent-border, var(--color-border));
+  border-radius: var(--radius-pill);
+  background: var(--color-popover);
+  box-shadow: var(--shadow-md);
+  color: var(--color-accent-soft-fg, var(--color-text));
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.hb-marquee-cancel:active {
+  background: var(--color-accent-soft);
+}

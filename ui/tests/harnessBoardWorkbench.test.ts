@@ -4,7 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 
 import HarnessBoardWorkbench from '../src/components/harness/HarnessBoardWorkbench.vue'
-import { harnessTree, harnessWires, loadHarness } from '../src/api/harness'
+import { harnessTree, harnessWires, loadHarness, saveHarnessSplices, saveHarnessTree } from '../src/api/harness'
 import { uiExtraGet, uiExtraSet } from '../src/api/uiExtra'
 import { saveHarnessBoardLayout } from '../src/api/schematic'
 
@@ -54,6 +54,10 @@ const tree = {
   problems: []
 }
 
+const platformState = vi.hoisted(() => ({ android: false }))
+vi.mock('../src/ui/platform', () => ({
+  isAndroidClient: () => platformState.android
+}))
 vi.mock('../src/api/harness', () => ({
   loadHarness: vi.fn(async () => ({
     id: 'h-1',
@@ -70,6 +74,7 @@ vi.mock('../src/api/harness', () => ({
   harnessPower: vi.fn(async () => ({ fuses: [], grounds: [], boxes: [] })),
   harnessProject: vi.fn(() => 'p-1'),
   saveHarnessTree: vi.fn(async () => tree),
+  saveHarnessSplices: vi.fn(async () => ({ wires: [], splices: [] })),
   saveHarnessExtras: vi.fn(async () => ({ fixedPoints: [], protections: [], attachments: [] })),
   seedHarnessTree: vi.fn(async () => tree)
 }))
@@ -91,7 +96,12 @@ vi.mock('../src/ui/feedback', () => ({
 
 const stubs = {
   DrawingMetaDialog: true,
-  ContextMenu: true,
+  ContextMenu: {
+    name: 'ContextMenu',
+    props: ['open', 'x', 'y', 'items', 'header', 'width', 'subWidth', 'hoverDelay'],
+    emits: ['pick', 'close'],
+    template: '<div class="ctx-stub"></div>'
+  },
   SchematicBoardMinimap: true,
   SchematicBoardRulers: true,
   HarnessSchematicLayer: {
@@ -132,6 +142,9 @@ describe('线束图画板工作台', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
+    platformState.android = false
+    vi.mocked(saveHarnessSplices).mockClear()
+    vi.mocked(saveHarnessTree).mockClear()
   })
 
   it('原理图式线束图为唯一主视图：孔位标注开关 + 结构编辑并入同一画板', async () => {
@@ -187,26 +200,37 @@ describe('线束图画板工作台', () => {
     expect(wrapper.find('.hb-pin-table').exists()).toBe(true)
     expect(wrapper.find('.hb-pin-table').text()).toContain('端子代号')
 
-    // 结构编辑直接在当前端子接线视图进行：不换视图、不换舞台，可加分支点并产生未保存改动
+    // 进结构编辑：不再显示旧的结构编辑条，用节点 / 画板右键菜单承接结构操作
     const editBtn = wrapper.findAll('button').find((b) => b.text() === '结构编辑')!
     await editBtn.trigger('click')
     await nextTick()
     await nextTick()
-    expect(wrapper.find('.hb-editbar').exists()).toBe(true)
+    expect(wrapper.find('.hb-editbar').exists()).toBe(false)
     expect(wrapper.find('.hb-scene-svg').exists()).toBe(true)
     expect(wrapper.find('.diagram-layer-stub').exists()).toBe(true)
     expect(wrapper.find('.diagram-layer-stub').attributes('data-edit')).toBe('true')
-    const addBtn = wrapper.findAll('.hb-editbar button').find((b) => b.text() === '加分支点')!
-    expect(addBtn.attributes('disabled')).toBeUndefined()
-    await addBtn.trigger('click')
+
+    // 长按/右键空白画板：画板菜单里有加分支点、重铺一版、撤销 / 重做等结构操作
+    const openBlankMenu = async () => {
+      await wrapper.find('.hb-stage').trigger('contextmenu', { clientX: 40, clientY: 40 })
+      await nextTick()
+      return wrapper.findComponent({ name: 'ContextMenu' })
+    }
+    const blankMenu = await openBlankMenu()
+    const blankItems = blankMenu.props('items') as { kind?: string }[]
+    expect(blankItems.some((item) => item.kind === 'add-branch')).toBe(true)
+    expect(blankItems.some((item) => item.kind === 'seed-route')).toBe(true)
+    expect(blankItems.some((item) => item.kind === 'undo')).toBe(true)
+    blankMenu.vm.$emit('pick', 'add-branch')
     await nextTick()
     expect(wrapper.find('.diagram-layer-stub').attributes('data-branches')).toBe('1')
     // 连续创建分支点：选中的新分支点还没有其他下级，也允许继续串分支点（只保留检查警告）。
-    await addBtn.trigger('click')
+    const secondMenu = await openBlankMenu()
+    secondMenu.vm.$emit('pick', 'add-branch')
     await nextTick()
     expect(wrapper.find('.diagram-layer-stub').attributes('data-branches')).toBe('2')
     expect(wrapper.text()).toContain('结构有改动')
-    expect(wrapper.findAll('.hb-editbar button').some((b) => b.text().includes('保存结构'))).toBe(true)
+    expect(wrapper.findAll('button').some((b) => b.text().includes('保存结构'))).toBe(true)
   })
 
   it('连线模式：点选源节点再点目标上级，复用走向草稿改上级并保存', async () => {
@@ -242,15 +266,14 @@ describe('线束图画板工作台', () => {
 
     const layer = () => wrapper.find('.diagram-layer-stub')
     expect(layer().attributes('data-runs')).toBe('0')
-    const editBtn = wrapper.findAll('button').find((b) => b.text() === '结构编辑')!
-    await editBtn.trigger('click')
-    await nextTick()
-    const connectBtn = wrapper.findAll('.hb-editbar button').find((b) => b.text() === '连线模式')!
-    expect(connectBtn.classes()).not.toContain('is-active')
+    // 连线模式是独立按钮：不先点「结构编辑」也能进，自动切入结构编辑
+    const connectBtn = wrapper.findAll('button').find((b) => b.text() === '连线模式')!
+    expect(connectBtn.classes()).not.toContain('active')
     await connectBtn.trigger('click')
     await nextTick()
-    expect(connectBtn.classes()).toContain('is-active')
+    expect(connectBtn.classes()).toContain('active')
     expect(connectBtn.text()).toBe('退出连线')
+    expect(layer().attributes('data-edit')).toBe('true')
     expect(layer().attributes('data-connect')).toBe('true')
 
     const layerVm = wrapper.findComponent({ name: 'HarnessSchematicLayer' }).vm
@@ -418,16 +441,24 @@ describe('线束图画板工作台', () => {
     const mindmapEl = wrapper.find('.hb-mindmap').element
     expect(nodeBlock.compareDocumentPosition(mindmapEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
-    // 进入结构编辑后：上下级与相关信息才展开为可修改表单
-    const editBtn = wrapper.findAll('button').find((b) => b.text() === '结构编辑')!
+    // 属性侧边栏：默认只读摘要，点「节点信息」里的编辑按钮单独切换只读 / 编辑
+    const editBtn = wrapper.find('.hb-node-edit-btn')
+    expect(editBtn.exists()).toBe(true)
+    expect(editBtn.text()).toBe('编辑')
     await editBtn.trigger('click')
     await nextTick()
+    expect(wrapper.find('.hb-node-edit-btn').text()).toBe('完成')
     expect((wrapper.find('.hb-field input[placeholder="如 分支点 A / 顶灯 1"]').element as HTMLInputElement).disabled).toBe(false)
     const editParent = wrapper
       .findAll('.hb-field')
       .find((field) => field.find('span').text() === '上级节点')!
       .findComponent({ name: 'AppSelect' })
     expect(editParent.props('disabled')).toBe(false)
+
+    // 结构节点的加下级 / 删除仍归「结构编辑」模式管
+    const structureBtn = wrapper.findAll('button').find((b) => b.text() === '结构编辑')!
+    await structureBtn.trigger('click')
+    await nextTick()
     expect(wrapper.findAll('.hb-actions').some((el) => el.text().includes('加下级分支点'))).toBe(true)
   })
 
@@ -782,5 +813,130 @@ describe('线束图画板工作台', () => {
     expect(wrapper.find('.diagram-layer-stub').attributes('data-wire')).toBe('')
     expect(wrapper.findAll('button').some((b) => b.text() === '锁定显示')).toBe(false)
     wrapper.unmount()
+  })
+
+  it('节点右键「改上级」是多级菜单，按节点类型分类', async () => {
+    fakeResizeObserver()
+    vi.mocked(loadHarness).mockResolvedValueOnce({
+      id: 'h-1',
+      code: 'H01',
+      name: '主线束',
+      connectors: [connectors[0], { ...connectors[0], id: 'c-2', code: 'HX02', name: '尾灯' }],
+      pins,
+      drawings: [],
+      drawingProps: {},
+      revisions: []
+    } as never)
+    vi.mocked(harnessTree).mockResolvedValueOnce({
+      nodes: [
+        { id: 'n-1', kind: '接插件', connector: 'c-1', name: '顶灯 1', remark: '', coord: '' },
+        { id: 'n-2', kind: '分支点', connector: '', name: '分支点 A', remark: '', coord: '' },
+        { id: 'n-3', kind: '分支点', connector: '', name: '', remark: '', coord: '' },
+        { id: 'n-4', kind: '固定点', connector: '', name: '卡扣 1', remark: '', coord: '' },
+        { id: 'n-5', kind: '接插件', connector: 'c-2', name: '尾灯 1', remark: '', coord: '' }
+      ],
+      segments: [
+        { id: 's-1', from: 'n-1', to: 'n-2', lengthMm: 300, lengthSrc: '图纸', wrap: '' },
+        { id: 's-2', from: 'n-1', to: 'n-3', lengthMm: 200, lengthSrc: '图纸', wrap: '' },
+        { id: 's-3', from: 'n-1', to: 'n-4', lengthMm: 100, lengthSrc: '图纸', wrap: '' },
+        { id: 's-4', from: 'n-1', to: 'n-5', lengthMm: 100, lengthSrc: '图纸', wrap: '' }
+      ],
+      problems: []
+    })
+    const wrapper = mount(HarnessBoardWorkbench, {
+      props: { harnessId: 'h-1' },
+      global: { stubs }
+    })
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+
+    await wrapper.findAll('button').find((b) => b.text() === '结构编辑')!.trigger('click')
+    await nextTick()
+    const layerVm = wrapper.findComponent({ name: 'HarnessSchematicLayer' }).vm
+    layerVm.$emit('context-node', {
+      key: 'branch:n-2',
+      event: {
+        clientX: 120,
+        clientY: 90,
+        preventDefault(): void {},
+        stopPropagation(): void {}
+      }
+    })
+    await nextTick()
+    const items = wrapper.findComponent({ name: 'ContextMenu' }).props('items') as {
+      kind?: string
+      children?: { label?: string; children?: { label?: string }[] }[]
+    }[]
+    const reparent = items.find((item) => item.kind === 'reparent-menu')
+    expect(reparent).toBeTruthy()
+    expect(reparent!.children?.[0].label).toBe('作为起点（无上级）')
+    const groups = (reparent!.children ?? []).filter((row) => Array.isArray(row.children))
+    expect(groups.map((group) => group.label)).toEqual(['接插件', '固定点', '分支点'])
+    expect(groups[0].children?.[0].label).toBe('尾灯 1')
+    expect(groups[1].children?.[0].label).toBe('卡扣 1')
+    // 没写名称的节点用节点号，不显示类型名
+    expect(groups[2].children?.[0].label).toBe('n-3')
+    wrapper.unmount()
+  })
+
+  it('结构编辑模式可删除并接点；查看态不提供删除入口', async () => {
+    fakeResizeObserver()
+    vi.mocked(harnessWires).mockResolvedValueOnce({
+      wires: [],
+      splices: [{ id: 'sp-1', name: '并接点 1' }]
+    } as never)
+    vi.mocked(saveHarnessSplices).mockResolvedValueOnce({ wires: [], splices: [] } as never)
+    const wrapper = mount(HarnessBoardWorkbench, {
+      props: { harnessId: 'h-1' },
+      global: { stubs }
+    })
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+
+    const layerVm = wrapper.findComponent({ name: 'HarnessSchematicLayer' }).vm
+    layerVm.$emit('pick-node', 'splice:sp-1')
+    await nextTick()
+    await nextTick()
+    expect(wrapper.text()).toContain('并接点 1')
+    expect(wrapper.findAll('button').some((b) => b.text() === '删除并接点')).toBe(false)
+
+    await wrapper.findAll('button').find((b) => b.text() === '结构编辑')!.trigger('click')
+    await nextTick()
+    const delBtn = wrapper.findAll('button').find((b) => b.text() === '删除并接点')!
+    expect(delBtn.exists()).toBe(true)
+    await delBtn.trigger('click')
+    await flushPromises()
+    expect(vi.mocked(saveHarnessSplices)).toHaveBeenCalledWith('h-1', [])
+    wrapper.unmount()
+  })
+
+  it('安卓框选：点框选后画板显示取消按钮，点取消退出并隐藏', async () => {
+    fakeResizeObserver()
+    platformState.android = true
+    const topbarHost = document.createElement('div')
+    topbarHost.id = 'drawing-topbar-actions'
+    document.body.appendChild(topbarHost)
+    const wrapper = mount(HarnessBoardWorkbench, {
+      props: { harnessId: 'h-1' },
+      global: { stubs }
+    })
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+    expect(wrapper.find('.hb-marquee-cancel').exists()).toBe(false)
+
+    await wrapper.findAll('button').find((b) => b.text() === '更多')!.trigger('click')
+    await nextTick()
+    await wrapper.findAll('button').find((b) => b.text() === '框选')!.trigger('click')
+    await nextTick()
+    expect(wrapper.find('.hb-marquee-cancel').exists()).toBe(true)
+
+    await wrapper.find('.hb-marquee-cancel').trigger('click')
+    await nextTick()
+    expect(wrapper.find('.hb-marquee-cancel').exists()).toBe(false)
+    wrapper.unmount()
+    topbarHost.remove()
   })
 })
