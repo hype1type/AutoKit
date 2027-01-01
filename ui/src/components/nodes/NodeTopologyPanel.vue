@@ -16,12 +16,15 @@ import { errorText } from '../../api/ipc'
 import {
   harnessProject,
   harnessTree,
+  harnessWires,
   saveHarnessTree,
   saveHarnessExtras,
   seedHarnessTree,
   type ConnectorRow,
   type SegmentTableRow,
-  type TreeDoc
+  type SpliceRow,
+  type TreeDoc,
+  type WireRow
 } from '../../api/harness'
 import { openTreeWindow } from '../../api/boardWindow'
 import { useTreeDraft, type TreePick } from '../../composables/useTreeDraft'
@@ -119,6 +122,9 @@ const {
 const loading = ref(false)
 const busy = ref(false)
 const creating = ref(false)
+/** 导线与并接点：走向图只读叠加并接点用；读失败不影响走向本身编辑。 */
+const wireRows = ref<WireRow[]>([])
+const spliceRows = ref<SpliceRow[]>([])
 const viewMode = ref<TopologyViewMode>(props.viewMode)
 watch(() => props.viewMode, (next) => {
   if (next && next !== viewMode.value) viewMode.value = next
@@ -150,7 +156,7 @@ const viewHint = computed(() => {
     case 'cards':
       return '按分支点 / 过孔 / 固定点分组展示；点卡片选中'
     case 'route':
-      return '走向是唯一结构编辑器；拖节点改上级，右侧抽屉改属性和工艺附件'
+      return '走向是唯一结构编辑器；拖节点改上级，右侧抽屉改属性和工艺附件；并接点按锚点只读显示'
     default:
       return ''
   }
@@ -334,14 +340,21 @@ async function reload(force = false): Promise<void> {
   const seq = ++loadSeq
   if (!id) {
     clear()
+    wireRows.value = []
+    spliceRows.value = []
     loading.value = false
     creating.value = false
     return
   }
   loading.value = true
   try {
-    const doc = await harnessTree(id)
+    const [doc, wireDoc] = await Promise.all([
+      harnessTree(id),
+      harnessWires(id).catch(() => null)
+    ])
     if (seq !== loadSeq) return
+    wireRows.value = wireDoc?.wires ?? []
+    spliceRows.value = wireDoc?.splices ?? []
     load(doc)
     savedSegmentTable.value = []
     creating.value = false
@@ -349,6 +362,8 @@ async function reload(force = false): Promise<void> {
   } catch (err) {
     if (seq !== loadSeq) return
     clear()
+    wireRows.value = []
+    spliceRows.value = []
     toastError(err, '读走向')
   } finally {
     if (seq === loadSeq) loading.value = false
@@ -799,6 +814,8 @@ function onExtras(patch: {
             :segments="segments"
             :problems="routeProblemItems"
             :connectors="connectors"
+            :wires="wireRows"
+            :splices="spliceRows"
             :busy="busy || loading"
             :editable="true"
             :selected-id="selectedId"
