@@ -14,7 +14,14 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
-import type { ConnectorRow, TreeNodeRow, TreeSegmentRow } from '../../api/harness'
+import type {
+  ConnectorRow,
+  SpliceRow,
+  TreeDoc,
+  TreeNodeRow,
+  TreeSegmentRow,
+  WireRow
+} from '../../api/harness'
 import {
   attachIssue,
   branchChainOf,
@@ -24,8 +31,21 @@ import {
   layoutFlow,
   segmentNumbers,
   type FlowEdge,
+  type FlowLayoutOptions,
   type Point
 } from '../../ui/harnessTree'
+import {
+  estimateTextWidth,
+  layoutRouteLabels,
+  polylinePath,
+  routeEdgePolyline,
+  routeFlowPolylines,
+  routeFontMetrics,
+  routeNodeLabelHeight,
+  routeNodeLabelWidth,
+  type RouteEdgePlacement
+} from '../../ui/routeLabels'
+import { readSplices } from '../../ui/harnessBoard/boardFlow'
 import type { ContextMenuHeader, ContextMenuRow } from '../../ui/contextMenu'
 import type { TreeProblem, TreeProblemTarget } from '../../ui/treeProblems'
 import { usePinchZoom } from '../../composables/usePinchZoom'
@@ -39,6 +59,9 @@ const props = defineProps<{
   problems: TreeProblem[]
   /** 接插件：节点上要显示编号与型号。 */
   connectors: ConnectorRow[]
+  /** 导线与并接点：并接点按锚点在走向图上只读叠加显示（不参与布局、不可编辑）。 */
+  wires?: WireRow[]
+  splices?: SpliceRow[]
   /** 正在铺初版（按钮转圈）。 */
   busy?: boolean
   /** 可编辑：能拖、能点选。只读时这些手势全部关掉。 */
@@ -78,14 +101,59 @@ const emit = defineEmits<{
 const canSeed = computed(() => props.busy !== true)
 const seedLabel = computed(() => (props.nodes.length === 0 ? '按接插件铺一版' : '重铺一版'))
 
-const layout = computed(() => layoutFlow(props.nodes, props.segments))
 const byId = computed(() => new Map(props.nodes.map((node) => [node.id, node])))
-const points = computed(() => new Map(layout.value.nodes.map((node) => [node.id, node])))
-const edgesById = computed(() => new Map(layout.value.edges.map((edge) => [edge.id, edge])))
-
 /** 名字与段号都是派生的：与画板同一份 `branchLabels` / `segmentNumbers`。 */
 const labels = computed(() => branchLabels(props.nodes, props.segments))
 const numbers = computed(() => segmentNumbers(props.nodes, props.segments))
+
+/** 触屏端（安卓平板 / 粗指针）：字号、热区和手势阈值都要比桌面大一档。 */
+function detectTouchMode(): boolean {
+  if (typeof document === 'undefined') return false
+  if (document.documentElement.classList.contains('is-android')) return true
+  return typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true
+}
+const touchMode = ref(detectTouchMode())
+const hitRadius = computed(() => (touchMode.value ? 22 : 13))
+const metrics = computed(() => routeFontMetrics(touchMode.value))
+
+/** 并接点按锚点只读叠加：锚点复用线束图同一套 `readSplices`，草稿改动时实时重算。 */
+const routeSplices = computed(() => {
+  const splices = props.splices ?? []
+  if (splices.length === 0) return []
+  const tree: TreeDoc = { nodes: props.nodes, segments: props.segments, problems: [] }
+  const found = readSplices({
+    connectors: [],
+    pins: [],
+    tree,
+    wires: props.wires ?? [],
+    splices
+  })
+  return [...found.values()].map((item) => ({ id: item.id, name: item.name, anchor: item.anchor }))
+})
+
+/** 把两行节点字与段标签宽度交给布局：撑开同侧档位和主轴间距，平板字号同步放大。 */
+const layoutOptions = computed<FlowLayoutOptions>(() => ({
+  scale: touchMode.value ? 1.2 : 1,
+  nodeWidth: (id) => routeNodeLabelWidth(titleOf(id), subOf(id), metrics.value),
+  nodeLabelHeight: routeNodeLabelHeight(metrics.value),
+  edgeWidth: (segment) => estimateTextWidth(edgeTextFor(segment), metrics.value.edgeFont, true)
+}))
+
+const layout = computed(() => layoutFlow(props.nodes, props.segments, layoutOptions.value))
+const points = computed(() => new Map(layout.value.nodes.map((node) => [node.id, node])))
+const flowLines = computed(() => routeFlowPolylines(layout.value.nodes, layout.value.edges))
+const edgesById = computed(() => new Map(layout.value.edges.map((edge) => [edge.id, edge])))
+
+/** 标签避让：线先画、字后画，段标签避开节点与彼此；并接点标记围绕锚点避让。 */
+const labelLayout = computed(() =>
+  layoutRouteLabels({
+    layout: layout.value,
+    nodeText: (id) => ({ title: titleOf(id), sub: subOf(id) }),
+    edgeText: (edge) => edgeTextFor(edge),
+    touch: touchMode.value,
+    splices: routeSplices.value
+  })
+)
 
 // ───────────────────────────── 视口 ─────────────────────────────
 
@@ -103,15 +171,6 @@ const touched = ref(false)
 
 const MIN_K = 0.3
 const MAX_K = 2.6
-
-/** 触屏端（安卓平板 / 粗指针）：字号、热区和手势阈值都要比桌面大一档。 */
-function detectTouchMode(): boolean {
-  if (typeof document === 'undefined') return false
-  if (document.documentElement.classList.contains('is-android')) return true
-  return typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true
-}
-const touchMode = ref(detectTouchMode())
-const hitRadius = computed(() => (touchMode.value ? 22 : 13))
 
 /** 不再给底部概览条留高度：小地图是浮层，画布整块可用。 */
 const usable = computed(() => ({ w: size.value.w, h: Math.max(80, size.value.h) }))
@@ -244,80 +303,32 @@ function subOf(id: string): string {
  * 段号是**派生**的（`segmentNumbers`），不写进数据：改结构时跟着重排，
  * 存死一个号的话人一挪节点就要手工重排。
  */
-function edgeText(edge: FlowEdge): string {
-  const no = numbers.value.get(edge.id) ?? ''
-  const mm = edge.lengthMm
-  const len = mm === null ? '未填' : String(Math.round(mm))
+function edgeTextFor(segment: { id: string; lengthMm?: number | null }): string {
+  const no = numbers.value.get(segment.id) ?? ''
+  const mm = segment.lengthMm
+  const len = mm === null || mm === undefined ? '未填' : String(Math.round(mm))
   return no === '' ? len : `${no} ${len}`
 }
 
-function isVertical(edge: FlowEdge): boolean {
-  const from = points.value.get(edge.from)
-  const to = points.value.get(edge.to)
-  if (!from || !to) return false
-  return Math.abs(to.x - from.x) < 2
-}
-
 /**
- * 侧枝为了避开同侧另一支而横向让开时，横段落在哪条 y 上（`null` = 不是这种斜折）。
- *
- * 同一分支点分出两条、又都吊在同一边时，第 2 条在 `x` 上让开一格 —— 这时若照老规矩
- * 画成一条斜线，读起来像「这两个点斜着走」，还会从主干那一横上穿过去。改成
- * 竖 → 横 → 竖：分叉的位置在父节点下方一点点，和图纸的「从这一点分出去」一致。
+ * 分支段路径统一走 `routeEdgePolyline`：画出来的线、标签避让、测试用的是同一份折点。
+ * 所有段严格正交，最多两个拐弯，不再有斜线兜底。
  */
-function legBendY(edge: FlowEdge): number | null {
-  if (edge.dir === '右') return null
-  const from = points.value.get(edge.from)
-  const to = points.value.get(edge.to)
-  if (!from || !to) return null
-  if (Math.abs(to.x - from.x) < 2 || Math.abs(to.y - from.y) < 2) return null
-  const d = to.y - from.y
-  return from.y + Math.max(18, Math.min(Math.abs(d) * 0.35, 44)) * Math.sign(d)
-}
-
 function edgePath(edge: FlowEdge): string {
   const from = points.value.get(edge.from)
   const to = points.value.get(edge.to)
   if (!from || !to) return ''
-  /*
-   * `右` 向支：先横再竖（像一段真的横着走出去再下落的束），不要拉成斜线 ——
-   * 斜线在结构图里会被读成「这两点之间是斜着走的」，而线束不会斜着长。
-   */
-  if (edge.dir === '右' && Math.abs(to.x - from.x) > 2 && Math.abs(to.y - from.y) > 2) {
-    const vx = to.x
-    const step = to.y > from.y ? 1 : -1
-    return `M ${from.x + 7} ${from.y} L ${vx} ${from.y} L ${vx} ${to.y - 8 * step}`
-  }
-  // 同侧多支错开：竖 → 横 → 竖
-  const bend = legBendY(edge)
-  if (bend !== null) {
-    const step = to.y > from.y ? 1 : -1
-    return `M ${from.x} ${from.y + 8 * step} L ${from.x} ${bend} L ${to.x} ${bend} L ${to.x} ${to.y - 8 * step}`
-  }
-  // 端点各自朝「远离自己」的方向让 8px：向上的吊线和向下的吊线不一样，
-  // 一律写死 `+8` 会让线头从标记里穿出去
-  if (isVertical(edge)) {
-    const dir = to.y > from.y ? 1 : -1
-    return `M ${from.x} ${from.y + 8 * dir} L ${to.x} ${to.y - 8 * dir}`
-  }
-  const dir = to.x > from.x ? 1 : -1
-  return `M ${from.x + 7 * dir} ${from.y} L ${to.x - 7 * dir} ${to.y}`
+  return polylinePath(flowLines.value.get(edge.id) ?? routeEdgePolyline(from, to, edge.dir))
 }
 
-/** 标签位置：主干压在线上方居中；吊线摆到线右侧，别盖住线。 */
-function edgeLabelAt(edge: FlowEdge): { x: number; y: number; anchor: 'middle' | 'start' } {
-  const from = points.value.get(edge.from)
-  const to = points.value.get(edge.to)
-  if (!from || !to) return { x: 0, y: 0, anchor: 'middle' }
-  if (isVertical(edge)) {
-    return { x: from.x + 9, y: (from.y + to.y) / 2 + 3, anchor: 'start' }
-  }
-  // 斜折的侧枝：字压在横段上（摆在父节点正下方那条竖线外侧会盖住别的支）
-  const bend = legBendY(edge)
-  if (bend !== null) {
-    return { x: (from.x + to.x) / 2, y: bend - 5, anchor: 'middle' }
-  }
-  return { x: (from.x + to.x) / 2, y: from.y - 9, anchor: 'middle' }
+/** 段标签位置来自避让结果；拿不到时退回边中点。 */
+function edgeLabelAt(edge: FlowEdge): RouteEdgePlacement | null {
+  return labelLayout.value.edges.get(edge.id) ?? null
+}
+
+/** 并接点标记的引线长度：贴着锚点时不画，挪出去才拉一小段，避免看着像另一个节点。 */
+function spliceLead(item: { anchorX: number; anchorY: number; x: number; y: number }): boolean {
+  return Math.hypot(item.x - item.anchorX, item.y - item.anchorY) > 16
 }
 
 // ───────────────────────────── 拖拽 / 平移 ─────────────────────────────
@@ -496,7 +507,7 @@ const menuHeader = computed<ContextMenuHeader | null>(() => {
     return { title: titleOf(current.id), badge: byId.value.get(current.id)?.kind ?? '' }
   }
   const edge = layout.value.edges.find((item) => item.id === current.id)
-  return { title: edge ? `分支段 ${edgeText(edge)}` : '分支段', badge: numbers.value.get(current.id) ?? '' }
+  return { title: edge ? `分支段 ${edgeTextFor(edge)}` : '分支段', badge: numbers.value.get(current.id) ?? '' }
 })
 
 const menuItems = computed<ContextMenuRow[]>(() => {
@@ -826,32 +837,26 @@ watch(
         <rect class="backdrop" x="0" y="0" :width="size.w" :height="size.h" />
 
         <g class="tree-viewport" :transform="`translate(${tx.toFixed(2)} ${ty.toFixed(2)}) scale(${k.toFixed(3)})`">
-          <!-- 分支段：主干画粗、吊线画细 -->
-          <g
-            v-for="edge in layout.edges"
-            :key="edge.id"
-            class="seg"
-            :data-edge-id="edge.id"
-            :class="{
-              on: selectedId === edge.id,
-              dim: dimmed.has(edge.from) || dimmed.has(edge.to)
-            }"
-          >
-            <path class="line" :class="edge.trunk ? 'trunk' : 'leg'" :d="edgePath(edge)" />
-            <path
-              v-if="editable"
-              class="edge-hit"
-              :d="edgePath(edge)"
-              @pointerdown.stop="onEdgeDown($event, edge.id)"
-            />
-            <text
-              class="seglab"
-              :x="edgeLabelAt(edge).x"
-              :y="edgeLabelAt(edge).y"
-              :text-anchor="edgeLabelAt(edge).anchor"
+          <!-- 分支段线：先画所有线，后面的标签 / 节点永远压在线上，线不会盖字 -->
+          <g class="seg-lines">
+            <g
+              v-for="edge in layout.edges"
+              :key="`line-${edge.id}`"
+              class="seg"
+              :data-edge-id="edge.id"
+              :class="{
+                on: selectedId === edge.id,
+                dim: dimmed.has(edge.from) || dimmed.has(edge.to)
+              }"
             >
-              {{ edgeText(edge) }}
-            </text>
+              <path class="line" :class="edge.trunk ? 'trunk' : 'leg'" :d="edgePath(edge)" />
+              <path
+                v-if="editable"
+                class="edge-hit"
+                :d="edgePath(edge)"
+                @pointerdown.stop="onEdgeDown($event, edge.id)"
+              />
+            </g>
           </g>
 
           <!-- 拖着的时候：从原位到指针拉一条虚线，说明「要挂到那儿去」 -->
@@ -918,8 +923,76 @@ watch(
             />
             <circle v-else class="mark junc" cx="0" cy="0" r="5.2" />
 
-            <text class="nlab t" x="0" :y="touchMode ? 20 : 18">{{ titleOf(node.id) }}</text>
-            <text class="nlab s" x="0" :y="touchMode ? 32 : 29">{{ subOf(node.id) }}</text>
+            <text
+              class="nlab t"
+              :x="(labelLayout.nodeLabels.get(node.id)?.titleX ?? node.x) - node.x"
+              :y="(labelLayout.nodeLabels.get(node.id)?.titleY ?? node.y + metrics.titleY) - node.y"
+              :text-anchor="labelLayout.nodeLabels.get(node.id)?.anchor ?? 'middle'"
+            >{{ titleOf(node.id) }}</text>
+            <text
+              class="nlab s"
+              :x="(labelLayout.nodeLabels.get(node.id)?.subX ?? node.x) - node.x"
+              :y="(labelLayout.nodeLabels.get(node.id)?.subY ?? node.y + metrics.subY) - node.y"
+              :text-anchor="labelLayout.nodeLabels.get(node.id)?.anchor ?? 'middle'"
+            >{{ subOf(node.id) }}</text>
+          </g>
+
+          <!-- 分支段标签：统一放在所有线、节点之后，位置由避让结果决定 -->
+          <g class="seg-labels">
+            <template v-for="edge in layout.edges" :key="`lab-${edge.id}`">
+              <g
+                v-if="edgeLabelAt(edge)"
+                class="seg"
+                :class="{
+                  on: selectedId === edge.id,
+                  dim: dimmed.has(edge.from) || dimmed.has(edge.to)
+                }"
+              >
+                <text
+                  class="seglab"
+                  :x="edgeLabelAt(edge)?.x ?? 0"
+                  :y="edgeLabelAt(edge)?.y ?? 0"
+                  text-anchor="middle"
+                >
+                  {{ edgeTextFor(edge) }}
+                </text>
+              </g>
+            </template>
+          </g>
+
+          <!-- 并接点：只读标记，按锚点叠加；不参与布局、不可点选 -->
+          <g v-if="labelLayout.splices.length" class="splices" pointer-events="none" aria-hidden="true">
+            <g
+              v-for="item in labelLayout.splices"
+              :key="`splice-${item.id}`"
+              class="splice-mark"
+              :data-splice-id="item.id"
+            >
+              <line
+                v-if="spliceLead(item)"
+                class="sp-lead"
+                :x1="item.anchorX"
+                :y1="item.anchorY"
+                :x2="item.x"
+                :y2="item.y"
+              />
+              <rect
+                class="sp-dot"
+                :x="item.x - 4.5"
+                :y="item.y - 4.5"
+                width="9"
+                height="9"
+                :transform="`rotate(45 ${item.x} ${item.y})`"
+              />
+              <text
+                class="splab"
+                :x="item.labelX"
+                :y="item.labelY"
+                :text-anchor="item.labelAnchor"
+              >
+                {{ item.text }}
+              </text>
+            </g>
           </g>
 
           <!-- 命中层：透明圆压在所有线之上，点节点一定先中节点，不会被 15px 宽的线段抢走 -->
@@ -1226,6 +1299,29 @@ watch(
   font-weight: var(--font-weight-bold);
 }
 
+/* 并接点只读标记：菱形压接点 + 带白边的名字，跟着锚点叠加显示 */
+.sp-lead {
+  stroke: var(--accent);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+  opacity: 0.55;
+}
+
+.sp-dot {
+  fill: var(--sheet-bg);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+
+.splab {
+  font: 9px/1 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  fill: var(--accent-deep);
+  paint-order: stroke;
+  stroke: var(--sheet-bg);
+  stroke-width: 2.2px;
+  pointer-events: none;
+}
+
 .ghost {
   stroke: var(--accent);
   stroke-width: 1.2;
@@ -1329,7 +1425,6 @@ watch(
 }
 
 .nlab {
-  text-anchor: middle;
   paint-order: stroke;
   stroke: var(--sheet-bg);
   stroke-width: 2.6px;
@@ -1407,6 +1502,10 @@ watch(
 }
 
 .panel.touch .nlab.s {
+  font-size: 10px;
+}
+
+.panel.touch .splab {
   font-size: 10px;
 }
 

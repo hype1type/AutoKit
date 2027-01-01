@@ -16,7 +16,7 @@ import type {
   WireRow
 } from '../../api/harness'
 import { branchLabels, childrenOf, parentOf, segmentNumbers } from '../harnessTree'
-import { routeOrthogonal } from '../orthoRoute'
+import { pathTouchesBoxes, routeAvoidingBoxes } from '../orthoRoute'
 import type { BoardPoint, BoardPositions, RenderedBoardEdge } from '../schematicBoardLayout'
 
 export type HarnessSceneNodeKind = 'connector' | 'branch' | 'splice' | 'pass' | 'fixed'
@@ -638,18 +638,47 @@ function routeEdge(
 ): { points: BoardPoint[]; d: string; labelPoint: BoardPoint } {
   const { from: a, to: b } = portsFor(from, to, index, count)
   const lead = 16
-  const start = { x: a.x + a.dx * lead, y: a.y + a.dy * lead }
-  const goal = { x: b.x + b.dx * lead, y: b.y + b.dy * lead }
-  const obstacles = boxes
-    .filter((box) => box.key !== from.key && box.key !== to.key)
-    .map((box) => ({ x1: box.x, y1: box.y, x2: box.x + box.width, y2: box.y + box.height }))
-  const routed =
-    routeOrthogonal(start, goal, obstacles, {
-      clearance: 18,
-      bendPenalty: 18,
-      startAxis: a.axis
-    }) ?? [start, { x: start.x, y: goal.y }, goal]
-  const points = simplify([{ x: a.x, y: a.y }, ...routed, { x: b.x, y: b.y }])
+  // 端点节点也纳入障碍：端口在节点边界上、短桩向外 lead px，正常出线不碰自身；
+  // 若把端点排除，A* 可能从节点背面绕过来时直接穿过卡片再接入。
+  const obstacles = boxes.map((box) => ({ x1: box.x, y1: box.y, x2: box.x + box.width, y2: box.y + box.height }))
+  const escape = { axis: a.axis, dir: a.dx !== 0 ? (a.dx > 0 ? 1 : -1) : (a.dy > 0 ? 1 : -1) } as const
+  let fallback: BoardPoint[] = []
+  let safe: BoardPoint[] | null = null
+  // 默认短桩可能落进相邻节点，逐级缩短桩长重试；所有候选都按严格不接触校验。
+  for (const stub of [lead, 8, 4, 2, 1]) {
+    const start = { x: a.x + a.dx * stub, y: a.y + a.dy * stub }
+    const goal = { x: b.x + b.dx * stub, y: b.y + b.dy * stub }
+    const routed = routeAvoidingBoxes(start, goal, obstacles, {
+      clearance: 10,
+      bendPenalty: 80,
+      startAxis: a.axis,
+      escape,
+      maxBends: 4
+    })
+    const full = simplify([
+      { x: a.x, y: a.y },
+      ...(routed ?? [start, { x: goal.x, y: start.y }, goal]),
+      { x: b.x, y: b.y }
+    ])
+    const lFallback = simplify([
+      { x: a.x, y: a.y },
+      start,
+      { x: goal.x, y: start.y },
+      goal,
+      { x: b.x, y: b.y }
+    ])
+    fallback = lFallback
+    if (!pathTouchesBoxes(full, obstacles)) {
+      safe = full
+      break
+    }
+    if (!pathTouchesBoxes(lFallback, obstacles)) {
+      safe = lFallback
+      break
+    }
+  }
+  // 只有节点本身互相重叠、几何上无路可走时才会走到最后的 L 形兜底。
+  const points = safe ?? fallback
   return { points, d: roundedPath(points), labelPoint: longestSegmentLabelPoint(points) }
 }
 

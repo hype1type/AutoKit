@@ -643,6 +643,9 @@ describe('图纸 / 模块 / 泳道 / 接线图页面', () => {
     const confirms = document.querySelectorAll('.el-message-box__btns .el-button--primary')
     const confirm = confirms[confirms.length - 1] as HTMLElement | undefined
     expect(confirm).not.toBeUndefined()
+    // 确认框必须压在模板弹窗（3200）之上，否则会被弹窗遮住点不到；层级由 base.css 按此 class 抬到 4400
+    const confirmOverlay = document.querySelector('.el-overlay.board-template-confirm') as HTMLElement | null
+    expect(confirmOverlay).not.toBeNull()
     confirm!.click()
     await flushPromises()
     expect(wrapper.find('.dirty-dot').exists()).toBe(true)

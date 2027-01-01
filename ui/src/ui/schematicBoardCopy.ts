@@ -20,6 +20,13 @@ export function boardViewTitle(
   return { strong: '网络泳道', text: '按系统分层 · 默认显示线号标签 · 点线号沿并接点追踪到最终孔位' }
 }
 
+/** 版面模板里给「来源视图」用的短名（弹窗列表要一眼看出模板存自哪个视图）。 */
+export function boardViewLabel(view: BoardView): string {
+  if (view === 'sheet') return '标准横向'
+  if (view === 'blocks') return '四区模块'
+  return '泳道'
+}
+
 export function boardExportStem(
   code: string,
   view: BoardView,

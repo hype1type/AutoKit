@@ -18,6 +18,7 @@ import {
   parseLayoutTemplatesJson
 } from '../src/ui/boardLayoutTemplates'
 import { clampMenuPosition } from '../src/ui/boardMenu'
+import { autoBoardLayout } from '../src/ui/schematicBoardAuto'
 
 function pin(no: string, signal: string) {
   return {
@@ -129,6 +130,17 @@ describe('boardLayoutTemplates 版面模板', () => {
     const result = applyLayoutTemplate(renamed, template, fallback)
     expect(result.matched).toBe(model.nodes.length)
     expect(result.positions[renamed.nodes[0].key]).toEqual({ x: 0, y: 100 })
+  })
+
+  it('跨视图套用：未匹配的元件按目标视图（四区模块 / 泳道）自动兜底，而不是退回模板来源视图', () => {
+    const positions = Object.fromEntries(model.nodes.map((node, i) => [node.key, { x: i * 200, y: 100 }]))
+    const template = createLayoutTemplate(model, 'sheet', positions, '标准版面', '2026-01-01T00:00:00.000Z', 'tpl-cross')
+    const partial = { ...template, entries: template.entries.slice(0, 1) }
+    const fallback = { [model.nodes[0].key]: { x: 777, y: 888 } }
+    const blocksAuto = autoBoardLayout(model, 'blocks')
+    const result = applyLayoutTemplate(model, partial, fallback, 'blocks')
+    expect(result.positions[model.nodes[0].key]).toEqual({ x: 0, y: 100 })
+    expect(result.positions[model.nodes[1].key]).toEqual(blocksAuto[model.nodes[1].key])
   })
 
   it('导入导出与清洗：坏条目丢弃，空文件报错', () => {

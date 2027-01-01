@@ -60,9 +60,12 @@ export function createLayoutTemplate(
 export function applyLayoutTemplate(
   model: BoardModel,
   template: BoardLayoutTemplate,
-  fallback: BoardPositions
+  fallback: BoardPositions,
+  targetView: BoardView = template.view
 ): ApplyTemplateResult {
-  const auto = autoBoardLayout(model, template.view)
+  // 不同视图（标准横向 / 四区模块 / 泳道）的自动兜底各按当前视图算，
+  // 不能让套用到四区模块的模板把没匹配到的元件退回标准横向坐标。
+  const auto = autoBoardLayout(model, targetView)
   const used = new Set<number>()
   const byKey = new Map(template.entries.map((entry, index) => [entry.key, index]))
   const positions: BoardPositions = {}

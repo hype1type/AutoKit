@@ -64,6 +64,7 @@ import {
   type HarnessViewMode
 } from '../../ui/harnessBoard/harnessViewMode'
 import {
+  BRANCH_SIZE,
   buildHarnessSchematicBoard,
   harnessBoardLayoutKey,
   normalizeHarnessBoardLayout,
@@ -73,6 +74,7 @@ import {
   type SchematicNodeSummary,
   type SchematicPoint
 } from '../../ui/harnessBoard/schematicModel'
+import { placeNewChildNear } from '../../ui/harnessBoard/newChildPlacement'
 import {
   buildHarnessScene,
   type HarnessSceneInput,
@@ -318,6 +320,38 @@ const selectedTreeNode = computed<TreeNodeRow | null>(() => {
 const selectedTreeSegment = computed(() => {
   if (!selectedEdgeId.value) return null
   return segments.value.find((item) => item.id === selectedEdgeId.value) ?? null
+})
+
+interface SegmentEndpointInfo {
+  type: string
+  name: string
+}
+
+/** 分支段两端节点：类型 + 准确名称（接插件同时带编号 / 名称，避免只看到内部 id）。 */
+function segmentEndpointInfo(treeId: string): SegmentEndpointInfo {
+  const node = nodes.value.find((item) => item.id === treeId)
+  if (!node) return { type: '未知节点', name: treeId || '—' }
+  if (node.kind !== '接插件') {
+    return { type: node.kind || '节点', name: node.name?.trim() || node.id }
+  }
+  const connector = node.connector ? connectors.value.find((item) => item.id === node.connector) : undefined
+  const code = connector?.code?.trim() ?? ''
+  const connectorName = connector?.name?.trim() ?? ''
+  const nodeName = node.name?.trim() ?? ''
+  const parts: string[] = []
+  if (code !== '') parts.push(code)
+  if (nodeName !== '' && !parts.includes(nodeName)) parts.push(nodeName)
+  if (connectorName !== '' && !parts.includes(connectorName)) parts.push(connectorName)
+  return { type: '接插件', name: parts.join(' · ') || node.id }
+}
+
+const selectedTreeSegmentEndpoints = computed(() => {
+  const segment = selectedTreeSegment.value
+  if (!segment) return null
+  return {
+    from: segmentEndpointInfo(segment.from),
+    to: segmentEndpointInfo(segment.to)
+  }
 })
 
 const connectSourceTreeId = computed(() =>
@@ -1959,8 +1993,38 @@ function addNode(nodeKind: string): void {
     toastError('接插件节点由线束清单统一生成：先在线束清单加接插件，走向里会自动补上对应节点', '加节点')
     return
   }
-  const parentId = selectedTreeNode.value?.id ?? null
-  const id = add(nodeKind, parentId)
+  const parentTreeId = selectedTreeNode.value?.id ?? null
+  // 先量上级在当前画板上的位置：新增出来的分支点直接落在它旁边，而不是等自动布局把它甩远。
+  const parentNode =
+    selectedNode.value && (selectedNode.value.kind === 'connector' || selectedNode.value.kind === 'branch')
+      ? selectedNode.value
+      : null
+  const id = add(nodeKind, parentTreeId)
+  // 只有确实挂到了上级树下才按上级位置落点：未进走向树的孤立接插件（selectedTreeNode 为空）不能拿来当上级。
+  if (parentNode && parentTreeId) {
+    const point = placeNewChildNear(
+      {
+        key: parentNode.key,
+        kind: parentNode.kind,
+        cx: parentNode.cx,
+        cy: parentNode.cy,
+        w: parentNode.w,
+        h: parentNode.h
+      },
+      topoBoard.value.nodes
+        .filter((node) => node.key !== `branch:${id}`)
+        .map((node) => ({
+          key: node.key,
+          x: node.x,
+          y: node.y,
+          w: node.w,
+          h: node.h
+        })),
+      BRANCH_SIZE
+    )
+    layoutPositions.value = { ...layoutPositions.value, [`branch:${id}`]: point }
+    void persistLayout()
+  }
   selectedEdgeId.value = ''
   selectedPinKey.value = ''
   clearTraceUnlessLocked()
@@ -3031,6 +3095,20 @@ function onKeyDown(event: KeyboardEvent): void {
               <div class="hb-kv"><span>根数</span><b>{{ topoSelectedRun.wires }}</b></div>
               <div class="hb-kv"><span>段长</span><b>{{ topoSelectedRun.lenMm !== null ? `${topoSelectedRun.lenMm} mm` : '未填' }}</b></div>
               <div class="hb-kv"><span>线径</span><b>{{ topoSelectedRun.diaMm !== null ? `Ø${topoSelectedRun.diaMm} mm` : '未填' }}</b></div>
+            </div>
+            <div v-if="selectedTreeSegmentEndpoints" class="hb-form">
+              <div class="hb-kv">
+                <span>起点</span>
+                <b :title="`${selectedTreeSegmentEndpoints.from.type} · ${selectedTreeSegmentEndpoints.from.name}`">
+                  {{ selectedTreeSegmentEndpoints.from.type }} · {{ selectedTreeSegmentEndpoints.from.name }}
+                </b>
+              </div>
+              <div class="hb-kv">
+                <span>终点</span>
+                <b :title="`${selectedTreeSegmentEndpoints.to.type} · ${selectedTreeSegmentEndpoints.to.name}`">
+                  {{ selectedTreeSegmentEndpoints.to.type }} · {{ selectedTreeSegmentEndpoints.to.name }}
+                </b>
+              </div>
             </div>
             <template v-if="selectedTreeSegment">
               <div class="hb-form">

@@ -6,6 +6,7 @@ import SchematicBoardNode from '../src/components/schematic/SchematicBoardNode.v
 import type { BoardNode } from '../src/ui/schematicBoard'
 import type { RenderedBoardEdge } from '../src/ui/schematicBoardLayout'
 import { routeEdges, type EdgeInput, type RoutedSegment } from '../src/ui/schematicBoardRouter'
+import { pathTouchesBoxes } from '../src/ui/orthoRoute'
 import { spliceBusHeight } from '../src/ui/schematicBoardSplice'
 import { wireLabelSize } from '../src/ui/wireAnnotation'
 import { schematicPalette } from '../src/ui/schematicStyle'
@@ -333,6 +334,55 @@ describe('原理图走线器', () => {
     })
     expect(verticalXs).toEqual([475, 457, 439, 421, 403])
     expect([...verticalXs].sort((a, b) => b - a)).toEqual(verticalXs)
+  })
+
+  it('所有走线（含端点接插件）不穿、不贴、不擦接插件矩形', () => {
+    const a = node('conn:a', 'connector', 64, 112, 236, CONN_H)
+    a.rows.push(
+      { pin: '3', signal: 'S3', desc: '', kind: '', fuse: '', ground: '' },
+      { pin: '4', signal: 'S4', desc: '', kind: '', fuse: '', ground: '' }
+    )
+    a.height = 40 + 4 * 22 + 10
+    const mid = node('conn:mid', 'connector', 360, 112, 236, CONN_H)
+    const b = node('conn:b', 'connector', 656, 112, 236, CONN_H)
+    const splice = node('splice:s', 'splice', 64, 380, 110, 40)
+    const byKey = new Map<string, BoardNode>([
+      ['conn:a', a],
+      ['conn:mid', mid],
+      ['conn:b', b],
+      ['splice:s', splice]
+    ])
+    const positions = {
+      'conn:a': { x: 64, y: 112 },
+      'conn:mid': { x: 360, y: 112 },
+      'conn:b': { x: 656, y: 112 },
+      'splice:s': { x: 64, y: 380 }
+    }
+    const edges = routeEdges(
+      [
+        wire('w1', { nodeKey: 'conn:a', pin: '1' }, { nodeKey: 'conn:b', pin: '1' }),
+        wire('w2', { nodeKey: 'conn:a', pin: '2' }, { nodeKey: 'conn:b', pin: '2' }),
+        wire('w3', { nodeKey: 'conn:a', pin: '3' }, { nodeKey: 'conn:b', pin: '1' }),
+        wire('w4', { nodeKey: 'conn:a', pin: '4' }, { nodeKey: 'conn:b', pin: '2' }),
+        wire('w5', { nodeKey: 'splice:s' }, { nodeKey: 'conn:mid', pin: '1' }),
+        wire('w6', { nodeKey: 'conn:mid', pin: '2' }, { nodeKey: 'conn:b', pin: '1' })
+      ],
+      positions,
+      byKey
+    )
+    const connectors = [
+      { node: a, pos: positions['conn:a'] },
+      { node: mid, pos: positions['conn:mid'] },
+      { node: b, pos: positions['conn:b'] }
+    ].map(({ node: item, pos }) => ({
+      x1: pos.x,
+      y1: pos.y,
+      x2: pos.x + item.width,
+      y2: pos.y + item.height
+    }))
+    for (const edge of edges) {
+      expect(pathTouchesBoxes(edge.points, connectors), `${edge.wireId} 接触接插件`).toBe(false)
+    }
   })
 })
 

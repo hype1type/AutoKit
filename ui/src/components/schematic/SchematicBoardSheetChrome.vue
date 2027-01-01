@@ -15,7 +15,13 @@ import SchematicSymbol from './SchematicSymbol.vue'
 
 const props = defineProps<{
   model: BoardModel
-  bounds: { width: number; height: number }
+  /**
+   * 宽高拆成两个原始数字，而不是传 `bounds` 对象。
+   * 拖动元件时几何每帧重算都会生成新的 `bounds` 对象；传对象会让整张底图（图框 / 图例 / 标题栏 /
+   * 几十个符号）在每次 pointermove 都重渲染，这是「标准横向」拖动卡、四区模块不卡的原因。
+   */
+  width: number
+  height: number
   palette: SchematicPalette
   meta: DrawingMeta
 }>()
@@ -23,19 +29,19 @@ const props = defineProps<{
 const frame = computed(() => ({
   x: 18,
   y: 18,
-  w: props.bounds.width - 36,
-  h: props.bounds.height - 36
+  w: props.width - 36,
+  h: props.height - 36
 }))
 const panelW = 384
 const legend = computed(() => ({
-  x: props.bounds.width - panelW - 18,
+  x: props.width - panelW - 18,
   y: 54,
   w: panelW,
   h: 284
 }))
 const titleBlock = computed(() => ({
-  x: props.bounds.width - panelW - 18,
-  y: props.bounds.height - 34 - 152,
+  x: props.width - panelW - 18,
+  y: props.height - 34 - 152,
   w: panelW,
   h: 152
 }))
@@ -90,13 +96,13 @@ const latestRev = computed(() =>
 
     <!-- 页眉 -->
     <text x="44" y="50" :fill="palette.text" font-size="17" font-weight="700">
-      {{ cut(`${meta.code}  ${meta.name} · ${meta.kind}`, bounds.width - 360, 17) }}
+      {{ cut(`${meta.code}  ${meta.name} · ${meta.kind}`, width - 360, 17) }}
     </text>
-    <text x="44" y="69" :fill="palette.muted" font-size="10">{{ cut(sheetSub, bounds.width - 360, 10) }}</text>
-    <text :x="bounds.width - 44" y="50" text-anchor="end" :fill="palette.text" font-size="10.5" font-weight="600">
+    <text x="44" y="69" :fill="palette.muted" font-size="10">{{ cut(sheetSub, width - 360, 10) }}</text>
+    <text :x="width - 44" y="50" text-anchor="end" :fill="palette.text" font-size="10.5" font-weight="600">
       图号 {{ meta.number }} · 版本 {{ meta.version }} · 第 {{ meta.page }} / {{ meta.pages }} 页
     </text>
-    <line x1="44" y1="80" :x2="bounds.width - 44" y2="80" :stroke="palette.border" stroke-width="0.9" />
+    <line x1="44" y1="80" :x2="width - 44" y2="80" :stroke="palette.border" stroke-width="0.9" />
 
     <!-- 图例（0.2 冻结符号） -->
     <g :transform="`translate(${legend.x} ${legend.y})`">

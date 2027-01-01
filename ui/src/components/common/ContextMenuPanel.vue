@@ -38,6 +38,15 @@ const localNeedsIcon = computed(() =>
   props.rows.some((row) => isContextMenuAction(row) && Boolean(row.icon || row.checked))
 )
 
+/**
+ * 这一层面板里还挂着下一级子菜单吗？
+ * 挂着的层不能设 `overflow: auto`，否则绝对定位的下一级会被裁在滚动容器里（还会冒出横竖滚动条）；
+ * 只有真正的最末级列表才允许滚动。
+ */
+const hasNested = computed(() =>
+  props.rows.some((row) => isContextMenuAction(row) && Boolean(row.children && row.children.length > 0))
+)
+
 function pathAt(index: number): number[] {
   return [...props.path, index]
 }
@@ -61,7 +70,7 @@ function isOpen(path: number[]): boolean {
 <template>
   <ul
     class="ctx"
-    :class="{ sub: depth > 0, flip: depth > 0 && flip }"
+    :class="{ sub: depth > 0, flip: depth > 0 && flip, nested: hasNested }"
     :style="depth > 0 ? { width: `${subWidth}px` } : undefined"
     role="menu"
   >
@@ -315,6 +324,12 @@ function isOpen(path: number[]): boolean {
   z-index: 3;
   max-height: min(70vh, 520px);
   overflow: auto;
+}
+
+/* 还有下一级的面板：不裁切、不滚动，否则弹出的第三级菜单会被裁掉 */
+.ctx.sub.nested {
+  max-height: none;
+  overflow: visible;
 }
 
 .ctx.sub.flip {

@@ -9,11 +9,12 @@
  */
 import { computed } from 'vue'
 
-import type { PartRow } from '../../api/connectorLibrary'
+import type { PartRow, PartUsageDoc } from '../../api/connectorLibrary'
 import Mm2Input from '../common/Mm2Input.vue'
 import { KIND_HINTS, kindChipClass, PART_KINDS } from '../../ui/connectorLibraryForm'
 import PartGlyph from './PartGlyph.vue'
 import PartRelations from './PartRelations.vue'
+import PartUsage from './PartUsage.vue'
 
 const props = defineProps<{
   part: PartRow
@@ -27,6 +28,9 @@ const props = defineProps<{
   groupOptions: string[]
   seriesOptions: string[]
   fitsText: string
+  usage: PartUsageDoc | null
+  usageLoading: boolean
+  usageError: string
 }>()
 
 const emit = defineEmits<{
@@ -317,6 +321,8 @@ const fits = computed<string>({
           @select="(value) => emit('select', value)"
         />
       </template>
+
+      <PartUsage :usage="usage" :loading="usageLoading" :error="usageError" :kind="part.kind" />
     </div>
   </section>
 </template>

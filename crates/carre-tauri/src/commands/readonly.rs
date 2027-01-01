@@ -145,6 +145,7 @@ const ALLOWED: &[&str] = &[
     "harness_trace",
     "harness_index",
     "harness_impact",
+    "harness_numbering_preview",
     "harness_groups",
     "harness_power",
     "harness_schematic",
@@ -168,6 +169,8 @@ const ALLOWED: &[&str] = &[
     "connector_library_pick",
     "connector_library_hosts",
     "connector_library_guess_fill",
+    "connector_library_usage",
+    "connector_library_change_preview",
     "symbols_list",
     // ---- 图片 / PDF 查看 ----
     "read_image",

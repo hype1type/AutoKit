@@ -11,6 +11,7 @@
 import { computed } from 'vue'
 
 import { pinKindColor, schematicPalette, wireColor, wireHalo } from '../../ui/schematicStyle'
+import { pathTouchesBoxes } from '../../ui/orthoRoute'
 import { wireColorName } from '../../ui/domainColors'
 import { mm2Text } from '../../ui/connectorLibraryForm'
 import type { HarnessViewMode } from '../../ui/harnessBoard/harnessViewMode'
@@ -247,7 +248,15 @@ function offsetOrthogonalPath(points: SchematicPoint[], distance: number): Schem
 const traceLegs = computed(() => {
   const current = trace.value
   if (current === null) return []
+  // 束线图追踪只显示端口到端口，不再做多线并轨偏移（偏移会把端点挪进接插件简图内）。
+  if (props.viewMode === 'bundle') return current.legs
   if (current.legs.length <= 1) return current.legs
+  const houseBoxes = props.board.houses.map((house) => ({
+    x1: house.x,
+    y1: house.y,
+    x2: house.x + house.w,
+    y2: house.y + house.h
+  }))
   const seedIndex = Math.max(
     0,
     current.legs.findIndex((leg) => leg.wireId === props.selectedWireId)
@@ -257,7 +266,9 @@ const traceLegs = computed(() => {
   return current.legs.map((leg, index) => {
     if (index === seedIndex) return leg
     const lane = plus <= minus ? (plus += 1) : -(minus += 1)
-    return { ...leg, points: offsetOrthogonalPath(leg.points, lane * 3.2) }
+    const shifted = offsetOrthogonalPath(leg.points, lane * 3.2)
+    // 并轨平移后若会碰到接插件符号，就保持原路径，绝不让线压到卡片上。
+    return { ...leg, points: pathTouchesBoxes(shifted, houseBoxes) ? leg.points : shifted }
   })
 })
 
