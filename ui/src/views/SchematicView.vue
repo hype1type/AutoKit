@@ -40,6 +40,7 @@ import {
 } from '../api/schematic'
 import BoardCanvas from '../components/harness/BoardCanvas.vue'
 import HigIcon from '../components/common/HigIcon.vue'
+import DrawerPinButton from '../components/common/DrawerPinButton.vue'
 import DrawingMetaDialog from '../components/common/DrawingMetaDialog.vue'
 import HarnessSheet from '../components/harness/HarnessSheet.vue'
 import ConnectorDirectory from '../components/schematic/ConnectorDirectory.vue'
@@ -147,6 +148,8 @@ const wireLeftOpen = ref(true)
 const wireRightOpen = ref(true)
 /** 安卓平板（方案 B）：接线图左右栏改为浮层抽屉，这里记录当前打开的抽屉；空串表示都收起。 */
 const androidDrawer = ref<'left' | 'right' | ''>('')
+/** 安卓抽屉置顶：置顶后点画布遮罩或选接插件不再自动收起。 */
+const androidDrawerPinned = ref(false)
 /** 安卓平板：顶栏只保留一级页签与常用动作，其余动作走「更多」底部面板。 */
 const androidMoreOpen = ref(false)
 const selection = ref<SchematicSelection>(null)
@@ -310,13 +313,20 @@ const androidMoreActions = computed<ToolbarAction[]>(() => {
   return list
 })
 
-/** 安卓平板：接线图左 / 右抽屉互斥，点同一按钮再收起。 */
+/** 安卓平板：接线图左 / 右抽屉互斥，点同一按钮再收起；置顶后只能通过关闭按钮收起。 */
 function toggleAndroidDrawer(side: 'left' | 'right'): void {
-  androidDrawer.value = androidDrawer.value === side ? '' : side
+  if (androidDrawer.value === side) {
+    closeAndroidDrawer(true)
+    return
+  }
+  androidDrawer.value = side
+  androidDrawerPinned.value = false
 }
 
-function closeAndroidDrawer(): void {
+function closeAndroidDrawer(force = false): void {
+  if (!force && androidDrawerPinned.value) return
   androidDrawer.value = ''
+  androidDrawerPinned.value = false
 }
 
 /** 顶栏右上角三点菜单：执行后立即收起浮层。 */
@@ -570,6 +580,7 @@ async function setSection(next: Section): Promise<void> {
   }
   section.value = next
   androidDrawer.value = ''
+  androidDrawerPinned.value = false
   androidMoreOpen.value = false
   if (next === 'schematic' || next === 'wire') ensureSchematic()
 }
@@ -588,6 +599,7 @@ async function setMode(next: ViewMode): Promise<void> {
   }
   mode.value = next
   androidDrawer.value = ''
+  androidDrawerPinned.value = false
   ensureSchematic()
 }
 
@@ -605,6 +617,7 @@ async function onHarness(id: string): Promise<void> {
   harnessId.value = id
   history.value = []
   androidDrawer.value = ''
+  androidDrawerPinned.value = false
   doc.value = null
   board.value = null
   electrical.value = null
@@ -618,9 +631,9 @@ async function onHarness(id: string): Promise<void> {
   loadCurrent(id)
 }
 
-/** 左侧目录点选接插件：直接切，不记返回栈。 */
+/** 左侧目录点选接插件：直接切，不记返回栈；抽屉置顶时保持展开。 */
 function pickConnector(id: string): void {
-  androidDrawer.value = ''
+  closeAndroidDrawer()
   if (!doc.value || id === doc.value.connector || busy.value) return
   history.value = []
   void load(harnessId.value, id)
@@ -628,7 +641,7 @@ function pickConnector(id: string): void {
 
 /** 对端 / 并接点分支下钻：把当前接插件压栈，返回时回到这里。 */
 function drill(connectorIdTarget: string): void {
-  if (android) androidDrawer.value = ''
+  if (android) closeAndroidDrawer()
   const current = doc.value
   if (!current || busy.value || connectorIdTarget === current.connector) return
   if (!current.outline.some((item) => item.id === connectorIdTarget)) return
@@ -1005,11 +1018,21 @@ watch(
           />
           <template v-if="!app.boardFullscreen">
             <template v-if="androidDrawer">
-              <div class="android-drawer-backdrop" @click="closeAndroidDrawer"></div>
+              <div
+                v-if="!androidDrawerPinned"
+                class="android-drawer-backdrop"
+                @click="closeAndroidDrawer()"
+              ></div>
               <aside class="android-drawer" :class="androidDrawer">
                 <header class="android-drawer-head">
                   <b>{{ androidDrawer === 'left' ? '接插件目录' : '孔位信息' }}</b>
-                  <button type="button" title="关闭" aria-label="关闭" @click="closeAndroidDrawer"><HigIcon name="close" :size="18" /></button>
+                  <span class="android-drawer-head-actions">
+                    <DrawerPinButton
+                      :pinned="androidDrawerPinned"
+                      @toggle="androidDrawerPinned = !androidDrawerPinned"
+                    />
+                    <button type="button" class="android-drawer-close" title="关闭" aria-label="关闭" @click="closeAndroidDrawer(true)"><HigIcon name="close" :size="18" /></button>
+                  </span>
                 </header>
                 <div class="android-drawer-body">
                   <ConnectorDirectory
@@ -1390,7 +1413,12 @@ html.is-android .workspace.is-android-wire :deep(.schematic-canvas) {
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-semibold);
 }
-.android-drawer-head button {
+.android-drawer-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.android-drawer-close {
   width: 34px;
   height: 34px;
   border: 0;
@@ -1399,8 +1427,11 @@ html.is-android .workspace.is-android-wire :deep(.schematic-canvas) {
   color: var(--color-text-muted);
   font-size: 16px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
-.android-drawer-head button:active {
+.android-drawer-close:active {
   background: var(--color-surface-hover);
 }
 .android-drawer-body {

@@ -13,9 +13,9 @@ import type { BoardModel, BoardNode, BoardView } from './schematicBoard'
 import type { BoardPositions } from './schematicBoardLayout'
 
 /** 模块化图纸四个分区的横向常量（与几何背景共用）。 */
-export const BLOCK_ZONE_X = { power: 24, main: 334, splice: 650, load: 930 } as const
-export const BLOCK_ZONE_W = { power: 294, main: 300, splice: 264 } as const
-export const BLOCK_NODE_X = { power: 68, main: 366, splice: 724, load: 966 } as const
+export const BLOCK_ZONE_X = { power: 16, main: 262, splice: 540, load: 696 } as const
+export const BLOCK_ZONE_W = { power: 236, main: 268, splice: 146 } as const
+export const BLOCK_NODE_X = { power: 32, main: 278, splice: 558, load: 712 } as const
 
 const KIND_ORDER: Record<string, number> = { fuse: 0, connector: 1, device: 2, splice: 3, ground: 4 }
 
@@ -128,11 +128,11 @@ function classifyNodes(model: BoardModel, adj: Map<string, Set<string>>): Classi
 function sheetColumns(model: BoardModel, adj: Map<string, Set<string>>): { list: BoardNode[]; gap: number }[] {
   const { fuses, grounds, mains, loads, devices, splices } = classifyNodes(model, adj)
   const columns = [
-    { list: [...fuses, ...grounds], gap: 26 },
-    { list: mains, gap: 34 },
-    { list: splices, gap: 34 },
-    { list: devices, gap: 28 },
-    { list: loads, gap: 28 }
+    { list: [...fuses, ...grounds], gap: 18 },
+    { list: mains, gap: 24 },
+    { list: splices, gap: 24 },
+    { list: devices, gap: 20 },
+    { list: loads, gap: 20 }
   ].filter((col) => col.list.length > 0)
   sortLayersByBarycenter(columns.map((col) => col.list), adj)
   return columns
@@ -140,13 +140,13 @@ function sheetColumns(model: BoardModel, adj: Map<string, Set<string>>): { list:
 
 function sheetLayout(model: BoardModel, adj: Map<string, Set<string>>): BoardPositions {
   const out: BoardPositions = {}
-  let x = 64
+  let x = 56
   for (const col of sheetColumns(model, adj)) {
     const width = Math.max(...col.list.map((node) => node.width))
-    placeColumn(col.list, x, 112, col.gap, out)
-    x += width + 86
+    placeColumn(col.list, x, 104, col.gap, out)
+    x += width + 44
   }
-  for (const node of model.nodes) if (!out[node.key]) out[node.key] = { x: 64, y: 112 }
+  for (const node of model.nodes) if (!out[node.key]) out[node.key] = { x: 56, y: 104 }
   return out
 }
 
@@ -156,11 +156,11 @@ function blocksLayout(model: BoardModel, adj: Map<string, Set<string>>): BoardPo
   const layers = [[...fuses, ...grounds], mains, splices, [...loads, ...devices]]
   sortLayersByBarycenter(layers, adj)
   const [power, main, splice, load] = layers
-  placeColumn(power, BLOCK_NODE_X.power, 112, 28, out)
-  placeColumn(main, BLOCK_NODE_X.main, 112, 30, out)
-  placeColumn(splice, BLOCK_NODE_X.splice, 186, 44, out)
-  placeColumn(load, BLOCK_NODE_X.load, 112, 20, out)
-  for (const node of model.nodes) if (!out[node.key]) out[node.key] = { x: BLOCK_NODE_X.power, y: 112 }
+  placeColumn(power, BLOCK_NODE_X.power, 96, 18, out)
+  placeColumn(main, BLOCK_NODE_X.main, 96, 20, out)
+  placeColumn(splice, BLOCK_NODE_X.splice, 148, 28, out)
+  placeColumn(load, BLOCK_NODE_X.load, 96, 16, out)
+  for (const node of model.nodes) if (!out[node.key]) out[node.key] = { x: BLOCK_NODE_X.power, y: 96 }
   return out
 }
 
@@ -215,7 +215,7 @@ function lanesLayout(model: BoardModel, adj: Map<string, Set<string>>): BoardPos
   }
 
   fuses.forEach((node, i) => {
-    out[node.key] = { x: 164 + i * 236, y: 84 }
+    out[node.key] = { x: 104 + i * 222, y: 70 }
   })
   const laneTop = 188
   const columns = new Map<number, BoardNode[]>()
@@ -224,25 +224,25 @@ function lanesLayout(model: BoardModel, adj: Map<string, Set<string>>): BoardPos
     if (!columns.has(lv)) columns.set(lv, [])
     columns.get(lv)!.push(node)
   }
-  const gapY = 28
+  const gapY = 20
   const colList = [...columns.entries()]
     .sort((a, b) => a[0] - b[0])
     .map(([, list]) => list)
   sortLayersByBarycenter(colList, adj)
   let laneHeight = 0
-  let x = 164
+  let x = 104
   for (const list of colList) {
     const width = Math.max(...list.map((node) => node.width))
     const height = list.reduce((sum, node) => sum + node.height, 0) + gapY * Math.max(0, list.length - 1)
     laneHeight = Math.max(laneHeight, height)
     placeColumn(list, x, laneTop + 16, gapY, out)
-    x += width + 86
+    x += width + 44
   }
-  const groundTop = laneTop + Math.max(laneHeight + 32, 160) + 72
+  const groundTop = laneTop + 16 + Math.max(laneHeight, 124) + 84
   grounds.forEach((node, i) => {
-    out[node.key] = { x: 164 + i * 190, y: groundTop }
+    out[node.key] = { x: 104 + i * 166, y: groundTop }
   })
-  for (const node of nodes) if (!out[node.key]) out[node.key] = { x: 164, y: laneTop + 16 }
+  for (const node of nodes) if (!out[node.key]) out[node.key] = { x: 104, y: laneTop + 16 }
   return out
 }
 
@@ -299,7 +299,7 @@ export function mergeBoardLayout(model: BoardModel, view: BoardView, saved: Boar
   }
   for (const node of model.nodes) {
     if (out[node.key]) continue
-    const base = auto[node.key] ?? { x: 64, y: 112 }
+    const base = auto[node.key] ?? { x: 56, y: 104 }
     let candidate = { ...base }
     for (let guard = 0; guard < 64; guard++) {
       const box = boxOf(node, candidate)

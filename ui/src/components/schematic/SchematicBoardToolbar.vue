@@ -200,6 +200,16 @@ function onKindPick(event: Event): void {
           @pick="emit('pick-page', $event)"
         />
         <button
+          v-if="!isNetTable"
+          type="button"
+          class="tb-btn bt-templates"
+          title="套用版面模板"
+          @click="emit('open-templates')"
+        >
+          <HigIcon name="layers" :size="16" />
+          <span>版面模板</span>
+        </button>
+        <button
           v-if="!isNetTable && dirty"
           type="button"
           class="tb-btn primary bt-save"

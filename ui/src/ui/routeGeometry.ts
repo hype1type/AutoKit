@@ -234,8 +234,10 @@ function siblingLaneOffset(
  *
  * 同父节点的多条竖侧枝如果都从圆心同一竖颈出发，再在同一条 bendY 上分左右，
  * 重合段会叠成一根线，看起来像只有一条。这里做两件事：
- * 1. 各支从节点圆周的不同扇点出线（左右分侧、同侧拉开发散）；
- * 2. 同一侧按目标距离分配不同深度的横向跑道，且横段不落在父节点所在的水平主轴上。
+ * 1. 各支从节点圆周的不同扇点出线（左右分侧、同侧拉开发散；同 x 的多支也错开扇点）；
+ * 2. 同父节点下的所有竖侧枝（不区分左右）按目标距离分配不同深度的横向跑道，
+ *    即使两支都标了「下」、分居左右，也不会共用同一条横向跑道或竖向出线，
+ *    横段也不会落在父节点所在的水平主轴上。
  * 其余情况仍复用 `routeEdgePolyline`，方向与拐弯上限不变。
  */
 export function routeFlowPolylines(
@@ -280,23 +282,38 @@ export function routeFlowPolylines(
         const bx = points.get(b.to)!.x
         return ax - bx || a.id.localeCompare(b.id)
       })
-      byX.forEach((edge, index) => {
-        startOffset.set(edge.id, siblingStartOffset(index, byX.length, side))
-      })
-      // 横向跑道：同侧目标越远跑道越浅（索引越小），避免横段切到近支竖段。
-      if (side !== 0) {
-        const byDistance = [...list].sort((a, b) => {
-          const from = points.get(a.from)!
-          const da = Math.abs(points.get(a.to)!.x - from.x)
-          const db = Math.abs(points.get(b.to)!.x - from.x)
-          return db - da || a.id.localeCompare(b.id)
+      if (side === 0 && byX.length > 1) {
+        // 两个目标恰好都在父节点正下方/正上方：也要错开一点扇点，不能叠成同一条竖线。
+        byX.forEach((edge, index) => {
+          startOffset.set(edge.id, -4 + (index * 8) / (byX.length - 1))
         })
-        byDistance.forEach((edge, index) => {
-          laneIndex.set(edge.id, index)
-          laneCount.set(edge.id, byDistance.length)
+      } else {
+        byX.forEach((edge, index) => {
+          startOffset.set(edge.id, siblingStartOffset(index, byX.length, side))
         })
       }
     }
+    /*
+     * 横向跑道按整个父节点的分支统一排（不只按同侧）：左右各一支且都标「下」时，
+     * 若两侧都用默认 bendY，两条横段会落在同一水平线上，看起来像一条穿过父节点的直线，
+     * 竖向出线也容易视觉粘连。统一排深浅后每一支都有自己的跑道。
+     */
+    const horizontal = group.filter((edge) => {
+      const from = points.get(edge.from)!
+      const to = points.get(edge.to)!
+      return Math.abs(to.x - from.x) >= 1.5 || Math.abs(startOffset.get(edge.id) ?? 0) >= 1.5
+    })
+    const byDistance = [...horizontal].sort((a, b) => {
+      const fromA = points.get(a.from)!
+      const fromB = points.get(b.from)!
+      const da = Math.abs(points.get(a.to)!.x - fromA.x)
+      const db = Math.abs(points.get(b.to)!.x - fromB.x)
+      return db - da || a.id.localeCompare(b.id)
+    })
+    byDistance.forEach((edge, index) => {
+      laneIndex.set(edge.id, index)
+      laneCount.set(edge.id, byDistance.length)
+    })
   }
 
   for (const edge of edges) {

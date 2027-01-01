@@ -824,6 +824,9 @@ html.is-android .hb-workbench .hb-left {
   background: var(--color-popover);
   box-shadow: var(--shadow-lg);
 }
+html.is-android .hb-left .hb-count {
+  display: none;
+}
 .hb-drawer-backdrop {
   position: absolute;
   inset: 0;

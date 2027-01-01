@@ -33,6 +33,7 @@ import { pageMetaFor } from '../../ui/schematicPaging'
 import { isAndroidClient } from '../../ui/platform'
 import { schematicPalette } from '../../ui/schematicStyle'
 import ContextMenu from '../common/ContextMenu.vue'
+import DrawerPinButton from '../common/DrawerPinButton.vue'
 import HigIcon from '../common/HigIcon.vue'
 import SchematicBoardLeft from './SchematicBoardLeft.vue'
 import SchematicBoardRight from './SchematicBoardRight.vue'
@@ -72,19 +73,37 @@ const activePage = ref('')
 const android = isAndroidClient()
 const leftOpen = ref(!android)
 const rightOpen = ref(false)
+/** 安卓抽屉置顶：置顶后点画布/遮罩不再自动收起，仍可用关闭按钮收起。 */
+const leftPinned = ref(false)
+const rightPinned = ref(false)
 function toggleLeft(): void {
-  if (android) rightOpen.value = false
+  if (android) {
+    rightOpen.value = false
+    rightPinned.value = false
+  }
   leftOpen.value = !leftOpen.value
+  if (!leftOpen.value) leftPinned.value = false
   void nextTick(fitView)
 }
 function toggleRight(): void {
   rightOpen.value = !rightOpen.value
-  if (rightOpen.value) leftOpen.value = false
+  if (rightOpen.value) {
+    leftOpen.value = false
+    leftPinned.value = false
+  } else {
+    rightPinned.value = false
+  }
 }
-function closeLeftDrawer(): void {
+function closeLeftDrawer(force = false): void {
   if (!leftOpen.value) return
+  if (!force && leftPinned.value) return
   leftOpen.value = false
+  leftPinned.value = false
   void nextTick(fitView)
+}
+function closeRightDrawer(): void {
+  rightOpen.value = false
+  rightPinned.value = false
 }
 const baseSheetMeta = computed<DrawingMeta>(
   () =>
@@ -539,9 +558,9 @@ onBeforeUnmount(() => {
 
     <div class="board-body" :class="{ 'is-full': fullscreen, 'is-left-off': !fullscreen && !leftOpen, 'is-android-body': android, 'is-left-drawer-open': android && !fullscreen && leftOpen }">
       <div
-        v-if="android && !fullscreen && leftOpen"
+        v-if="android && !fullscreen && leftOpen && !leftPinned"
         class="android-board-backdrop"
-        @click="closeLeftDrawer"
+        @click="closeLeftDrawer()"
       ></div>
       <div
         v-if="android && !fullscreen && leftOpen"
@@ -549,7 +568,10 @@ onBeforeUnmount(() => {
       >
         <strong>图纸工作台</strong>
         <span class="android-board-tag">{{ activeView === 'lanes' ? '网络' : '页面' }}</span>
-        <button type="button" title="关闭工作台" aria-label="关闭工作台" @click="closeLeftDrawer"><HigIcon name="close" :size="18" /></button>
+        <span class="android-board-head-actions">
+          <DrawerPinButton :pinned="leftPinned" @toggle="leftPinned = !leftPinned" />
+          <button type="button" class="android-board-close" title="关闭工作台" aria-label="关闭工作台" @click="closeLeftDrawer(true)"><HigIcon name="close" :size="18" /></button>
+        </span>
       </div>
       <SchematicBoardLeft
         v-if="!fullscreen && leftOpen"
@@ -630,7 +652,9 @@ onBeforeUnmount(() => {
         :focus-net="focusNet"
         :android="android"
         :open="rightOpen"
-        @close="rightOpen = false"
+        :pinned="rightPinned"
+        @toggle-pin="rightPinned = !rightPinned"
+        @close="closeRightDrawer"
         @pick="onPick"
         @pick-net="pickNet"
         @navigate="(target) => emit('navigate', target)"

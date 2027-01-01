@@ -21,6 +21,7 @@ import { toastError, toastOk } from '../../ui/feedback'
 import { isAndroidClient } from '../../ui/platform'
 import { usePinchZoom } from '../../composables/usePinchZoom'
 import HigIcon from '../common/HigIcon.vue'
+import DrawerPinButton from '../common/DrawerPinButton.vue'
 import FunctionalPagePaper from './FunctionalPagePaper.vue'
 import FunctionalPageThumb from './FunctionalPageThumb.vue'
 
@@ -74,6 +75,23 @@ const viewportWidth = ref(0)
 /** 安卓平板（方案 B）：画布优先，本页网络默认收起，点右上角按钮再从右侧抽屉展开。 */
 const android = isAndroidClient()
 const panelOpen = ref(!android)
+/** 安卓平板：本页网络抽屉置顶后点画布 / 遮罩不自动收起。 */
+const panelPinned = ref(false)
+
+function togglePanel(): void {
+  if (panelOpen.value) {
+    closePanel(true)
+    return
+  }
+  panelOpen.value = true
+  panelPinned.value = false
+}
+
+function closePanel(force = false): void {
+  if (!force && panelPinned.value) return
+  panelOpen.value = false
+  panelPinned.value = false
+}
 
 const fitScale = computed(() => {
   const width = viewportWidth.value || 1000
@@ -539,7 +557,7 @@ async function exportPng(): Promise<void> {
         :class="{ open: panelOpen }"
         :aria-expanded="panelOpen"
         :title="panelOpen ? '收起网络面板' : '展开网络面板'"
-        @click="panelOpen = !panelOpen"
+        @click="togglePanel"
       >
         <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><line x1="10" y1="3" x2="10" y2="13" stroke="currentColor" stroke-width="1.3"/></svg>
         <span>本页网络</span>
@@ -598,7 +616,7 @@ async function exportPng(): Promise<void> {
       </div>
 
       <!-- 安卓平板：网络面板为浮层抽屉，带遮罩，点空白处收起 -->
-      <div v-if="android && panelOpen" class="fn-scrim" @click="panelOpen = false"></div>
+      <div v-if="android && panelOpen && !panelPinned" class="fn-scrim" @click="closePanel()"></div>
       <!-- 右侧本页网络面板 -->
       <aside v-if="panelOpen" class="fn-panel" aria-label="本页网络">
         <div class="fn-panel-head">
@@ -608,7 +626,12 @@ async function exportPng(): Promise<void> {
           </div>
           <div v-if="android || activeNet" class="fn-panel-actions">
             <button v-if="activeNet" type="button" class="fn-clear" @click="activeNet = ''">清除高亮</button>
-            <button v-if="android" type="button" class="fn-panel-close" title="关闭网络面板" aria-label="关闭网络面板" @click="panelOpen = false">
+            <DrawerPinButton
+              v-if="android"
+              :pinned="panelPinned"
+              @toggle="panelPinned = !panelPinned"
+            />
+            <button v-if="android" type="button" class="fn-panel-close" title="关闭网络面板" aria-label="关闭网络面板" @click="closePanel(true)">
               <HigIcon name="close" :size="20" />
             </button>
           </div>
