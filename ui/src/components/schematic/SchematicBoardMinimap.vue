@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 画板右下角小地图：缩略显示节点和当前视口，点击 / 拖动可快速平移舞台。 */
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, type Ref } from 'vue'
 
 import type { BoardModel } from '../../ui/schematicBoard'
 import type { BoardPositions } from '../../ui/schematicBoardLayout'
@@ -22,8 +22,13 @@ const props = defineProps<{
   nodes?: { key: string; kind: string; width: number; height: number }[]
   positions: BoardPositions
   bounds: { width: number; height: number }
-  pan: { x: number; y: number }
-  zoom: number
+  pan?: { x: number; y: number }
+  zoom?: number
+  /** 稳定引用盒：父工作台 / 舞台不再直接读取缩放值，小地图自己订阅平移与缩放。 */
+  viewportBox?: {
+    pan: Readonly<Ref<{ x: number; y: number }>>
+    zoom: Readonly<Ref<number>>
+  }
   stageSize: { w: number; h: number }
   palette: SchematicPalette
   selectedKeys: string[]
@@ -59,8 +64,10 @@ const miniNodes = computed(() => {
     .filter((item): item is NonNullable<typeof item> => item !== null)
 })
 
+const viewPan = computed(() => props.viewportBox?.pan.value ?? props.pan ?? { x: 0, y: 0 })
+const viewZoom = computed(() => props.viewportBox?.zoom.value ?? props.zoom ?? 1)
 const viewRect = computed(() => {
-  const world = viewportWorldRect(props.pan, props.zoom, props.stageSize)
+  const world = viewportWorldRect(viewPan.value, viewZoom.value, props.stageSize)
   const f = frame.value
   const p = worldToMinimap({ x: world.x, y: world.y }, f)
   return {

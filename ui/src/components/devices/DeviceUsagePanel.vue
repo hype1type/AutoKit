@@ -232,6 +232,33 @@ const links = computed(() => props.links ?? [])
   font-weight: 600;
 }
 
+/* 安卓窄屏：使用位置行允许换行，别让角色 / 型号 / 定位被省略号藏掉 */
+html.is-android .a-usage-row {
+  flex-wrap: wrap;
+}
+
+html.is-android .a-usage-row .nm {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+html.is-android .a-usage-row .dt {
+  flex: 1 1 100%;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+html.is-android .a-usage-row .go {
+  margin-left: auto;
+}
+
 .link-row .dt {
   margin-left: auto;
   color: var(--color-text-faint);

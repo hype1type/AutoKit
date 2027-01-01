@@ -38,7 +38,8 @@ const PATHS: Record<string, string> = {
   filter: '<path d="M4 6h16l-6 7v6l-4 1v-7z"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/>',
   eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
-  image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>'
+  image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
+  pin: '<path d="M9 4h6l-1 5 3 4v1h-4v5l-1 2-1-2v-5H7v-1l3-4z"/>'
 }
 </script>
 

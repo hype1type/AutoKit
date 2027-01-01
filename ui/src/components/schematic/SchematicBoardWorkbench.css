@@ -276,8 +276,8 @@ html.is-android .board-left .search-box input {
   font-size: var(--font-size-2xs);
   font-weight: var(--font-weight-semibold);
 }
-.android-board-head button {
-  margin-left: auto;
+.android-board-head .android-board-close {
+  margin-left: 0;
   min-height: 34px;
   padding: 0 11px;
   border: 1px solid var(--color-border);
@@ -289,8 +289,15 @@ html.is-android .board-left .search-box input {
   cursor: pointer;
   touch-action: manipulation;
 }
-.android-board-head button:active {
+.android-board-head .android-board-close:active {
   background: var(--color-surface-hover);
+}
+.android-board-head-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+  flex: none;
 }
 .android-board-backdrop {
   position: absolute;

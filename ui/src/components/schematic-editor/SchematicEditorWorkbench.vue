@@ -72,6 +72,25 @@ const future = ref<SchematicPage[]>([])
 const pendingHint = ref('点引脚开始连线，点空白可加拐点，Esc 取消')
 const mobileLeftOpen = ref(false)
 const mobileRightOpen = ref(false)
+const mobileLeftPinned = ref(false)
+const mobileRightPinned = ref(false)
+
+function toggleMobileLeft(): void {
+  mobileLeftOpen.value = !mobileLeftOpen.value
+  if (!mobileLeftOpen.value) mobileLeftPinned.value = false
+}
+function toggleMobileRight(): void {
+  mobileRightOpen.value = !mobileRightOpen.value
+  if (!mobileRightOpen.value) mobileRightPinned.value = false
+}
+function setMobileLeftOpen(open: boolean): void {
+  mobileLeftOpen.value = open
+  if (!open) mobileLeftPinned.value = false
+}
+function setMobileRightOpen(open: boolean): void {
+  mobileRightOpen.value = open
+  if (!open) mobileRightPinned.value = false
+}
 const writebackOpen = ref(false)
 const writebackBusy = ref(false)
 const preview = ref<WritebackPreview | null>(null)
@@ -276,7 +295,7 @@ function placeSymbol(symbolId: string, x?: number, y?: number): void {
     created = node.id
   })
   if (created) {
-    mobileLeftOpen.value = false
+    if (!mobileLeftPinned.value) mobileLeftOpen.value = false
     selection.value = { kind: 'node', id: created }
   }
 }
@@ -479,9 +498,15 @@ function onBeforeUnload(event: BeforeUnloadEvent): void {
   event.returnValue = ''
 }
 
-function closeMobileDrawers(): void {
-  mobileLeftOpen.value = false
-  mobileRightOpen.value = false
+function closeMobileDrawers(force = false): void {
+  if (force || !mobileLeftPinned.value) {
+    mobileLeftOpen.value = false
+    mobileLeftPinned.value = false
+  }
+  if (force || !mobileRightPinned.value) {
+    mobileRightOpen.value = false
+    mobileRightPinned.value = false
+  }
 }
 
 function pickTool(next: 'select' | 'wire' | 'junction'): void {
@@ -535,8 +560,8 @@ defineExpose({ confirmDiscard, hasUnsavedChanges: () => dirty.value })
       :saving="saving" :writeback-busy="writebackBusy"
       @pick-tool="pickTool" @undo="undo" @redo="redo"
       @rotate="selection && rotateNode(selection.id)" @mirror="selection && mirrorNode(selection.id)"
-      @delete="deleteSelection" @toggle-left="mobileLeftOpen = !mobileLeftOpen"
-      @toggle-right="mobileRightOpen = !mobileRightOpen"
+      @delete="deleteSelection" @toggle-left="toggleMobileLeft"
+      @toggle-right="toggleMobileRight"
       @export-svg="doExportSvg" @export-png="doExportPng"
       @save="saveCurrent" @writeback="openWriteback"
     />
@@ -565,8 +590,13 @@ defineExpose({ confirmDiscard, hasUnsavedChanges: () => dirty.value })
           @pending-change="pendingHint = $event"
         />
         <SchematicEditorSidePanels
-          v-model:left-open="mobileLeftOpen" v-model:right-open="mobileRightOpen"
+          :left-open="mobileLeftOpen" :right-open="mobileRightOpen"
+          :left-pinned="mobileLeftPinned" :right-pinned="mobileRightPinned"
           v-bind="{ page: current, selection, symbols, pages, issues, harnesses, mobile }"
+          @update:left-open="setMobileLeftOpen"
+          @update:right-open="setMobileRightOpen"
+          @toggle-left-pin="mobileLeftPinned = !mobileLeftPinned"
+          @toggle-right-pin="mobileRightPinned = !mobileRightPinned"
           @pick-page="pickPage"
           @new-page="newPage"
           @delete-page="deletePage"

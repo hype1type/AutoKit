@@ -5,10 +5,11 @@ import type { SchematicPage, SchematicPageSummary } from '../../api/schematicEdi
 import type { SymbolDef } from '../../ui/symbolLibrary'
 import type { EditorIssue } from '../../ui/schematicEditorValidate'
 import type { EditorSelection } from '../../ui/schematicEditorOps'
+import DrawerPinButton from '../common/DrawerPinButton.vue'
 import SchematicEditorInspector from './SchematicEditorInspector.vue'
 import SchematicEditorLeft from './SchematicEditorLeft.vue'
 
-defineProps<{
+const props = defineProps<{
   page: SchematicPage
   selection: EditorSelection | null
   symbols: SymbolDef[]
@@ -18,11 +19,15 @@ defineProps<{
   mobile: boolean
   leftOpen: boolean
   rightOpen: boolean
+  leftPinned: boolean
+  rightPinned: boolean
 }>()
 
 const emit = defineEmits<{
   'update:leftOpen': [value: boolean]
   'update:rightOpen': [value: boolean]
+  'toggle-left-pin': []
+  'toggle-right-pin': []
   'pick-page': [id: string]
   'new-page': []
   'delete-page': [id: string]
@@ -40,8 +45,13 @@ const emit = defineEmits<{
 }>()
 
 function pickPage(id: string): void {
-  emit('update:leftOpen', false)
+  if (!props.leftPinned) emit('update:leftOpen', false)
   emit('pick-page', id)
+}
+
+function closeUnpinned(): void {
+  if (props.leftOpen && !props.leftPinned) emit('update:leftOpen', false)
+  if (props.rightOpen && !props.rightPinned) emit('update:rightOpen', false)
 }
 </script>
 
@@ -77,11 +87,18 @@ function pickPage(id: string): void {
   />
 
   <template v-if="mobile">
-    <div v-if="leftOpen || rightOpen" class="ed-mask" @click="emit('update:leftOpen', false); emit('update:rightOpen', false)"></div>
+    <div
+      v-if="(leftOpen && !leftPinned) || (rightOpen && !rightPinned)"
+      class="ed-mask"
+      @click="closeUnpinned"
+    ></div>
     <aside v-if="leftOpen" class="ed-drawer left">
       <header class="drawer-head">
         <b>图纸与符号库</b>
-        <button type="button" @click="emit('update:leftOpen', false)">×</button>
+        <span class="drawer-head-actions">
+          <DrawerPinButton :pinned="leftPinned" @toggle="emit('toggle-left-pin')" />
+          <button type="button" class="drawer-close" title="关闭" aria-label="关闭" @click="emit('update:leftOpen', false)">×</button>
+        </span>
       </header>
       <SchematicEditorLeft
         mobile
@@ -97,7 +114,10 @@ function pickPage(id: string): void {
     <aside v-if="rightOpen" class="ed-drawer right">
       <header class="drawer-head">
         <b>属性与检查</b>
-        <button type="button" @click="emit('update:rightOpen', false)">×</button>
+        <span class="drawer-head-actions">
+          <DrawerPinButton :pinned="rightPinned" @toggle="emit('toggle-right-pin')" />
+          <button type="button" class="drawer-close" title="关闭" aria-label="关闭" @click="emit('update:rightOpen', false)">×</button>
+        </span>
       </header>
       <SchematicEditorInspector
         mobile
@@ -149,12 +169,18 @@ function pickPage(id: string): void {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 9px 12px;
   border-bottom: 1px solid var(--border, #e1e6ee);
   font-size: 13px;
   flex: 0 0 auto;
 }
-.drawer-head button {
+.drawer-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.drawer-close {
   width: 28px;
   height: 28px;
   border: 0;

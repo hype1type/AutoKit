@@ -175,36 +175,38 @@ watch(
             <span class="fill" />
             <span class="hint-inline">点一行跳到线束；图纸行点了就筛这张图</span>
           </header>
-          <el-table
-            :data="rows"
-            size="small"
-            height="100%"
-            empty-text="没有命中。试试图号、接插件编号（HX-0101.C01）或线号（W0001）"
-            @row-click="openEntry"
-          >
-            <el-table-column label="类别" width="70">
-              <template #default="{ row }">
-                <span class="kind" :class="`kind-${row.kind}`">{{ row.kind }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column label="名称" width="140">
-              <template #default="{ row }">
-                <span class="mono">{{ row.title }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column prop="subtitle" label="说明" min-width="150" show-overflow-tooltip />
-            <el-table-column label="线束" width="120">
-              <template #default="{ row }">{{ row.harnessCode || '—' }}</template>
-            </el-table-column>
-            <el-table-column label="图页" min-width="170">
-              <template #default="{ row }">
-                <span :class="['sheets', entryTone(row)]">{{ sheetsText(row.sheets) }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column label="位置 / 坐标" min-width="150" show-overflow-tooltip>
-              <template #default="{ row }">{{ row.place || '—' }}</template>
-            </el-table-column>
-          </el-table>
+          <div class="result-body">
+            <el-table
+              :data="rows"
+              size="small"
+              height="100%"
+              empty-text="没有命中。试试图号、接插件编号（HX-0101.C01）或线号（W0001）"
+              @row-click="openEntry"
+            >
+              <el-table-column label="类别" width="70">
+                <template #default="{ row }">
+                  <span class="kind" :class="`kind-${row.kind}`">{{ row.kind }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="名称" width="140">
+                <template #default="{ row }">
+                  <span class="mono">{{ row.title }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column prop="subtitle" label="说明" min-width="150" show-overflow-tooltip />
+              <el-table-column label="线束" width="120">
+                <template #default="{ row }">{{ row.harnessCode || '—' }}</template>
+              </el-table-column>
+              <el-table-column label="图页" min-width="170">
+                <template #default="{ row }">
+                  <span :class="['sheets', entryTone(row)]">{{ sheetsText(row.sheets) }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="位置 / 坐标" min-width="150" show-overflow-tooltip>
+                <template #default="{ row }">{{ row.place || '—' }}</template>
+              </el-table-column>
+            </el-table>
+          </div>
         </section>
       </div>
     </div>
@@ -340,6 +342,14 @@ html.is-android .panes.pane-folded {
 }
 
 .result-pane {
+  overflow: hidden;
+}
+
+/* el-table height=100% 必须放进独立的高度容器：否则和 pane-head 一起超过父级，底部行 / 滚动条会被裁掉 */
+.result-body {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   overflow: hidden;
 }
 

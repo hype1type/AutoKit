@@ -12,6 +12,7 @@ import { fuseKey, groundKey } from '../../ui/schematicBoardKeys'
 import type { BoardSelection } from '../../ui/schematicBoardPick'
 import { colorText } from '../../ui/schematicStyle'
 import HigIcon from '../common/HigIcon.vue'
+import DrawerPinButton from '../common/DrawerPinButton.vue'
 
 const props = defineProps<{
   model: BoardModel
@@ -22,6 +23,8 @@ const props = defineProps<{
   /** 安卓平板：检查器不再自由浮动，改为受父组件控制的右侧抽屉。 */
   android?: boolean
   open?: boolean
+  /** 安卓抽屉：置顶后点画布不再自动收起。 */
+  pinned?: boolean
 }>()
 
 interface BoardNavigate {
@@ -35,6 +38,7 @@ const emit = defineEmits<{
   (e: 'pick-net', id: string): void
   (e: 'navigate', target: BoardNavigate): void
   (e: 'close'): void
+  (e: 'toggle-pin'): void
 }>()
 
 const floatingHostRef = ref<HTMLElement | null>(null)
@@ -156,7 +160,7 @@ const overviewTip = computed(() => {
 <template>
   <div ref="floatingHostRef" class="board-right-host" :class="{ 'is-android': android, 'is-open': open }">
     <div
-      v-if="android && open"
+      v-if="android && open && !pinned"
       class="board-right-backdrop"
       @click="emit('close')"
     ></div>
@@ -176,6 +180,11 @@ const overviewTip = computed(() => {
       <div class="panel-head" title="按住标题栏拖动检查器" @pointerdown="!android && startInspectorDrag($event)">
         <strong>检查器</strong>
         <div class="panel-head-actions">
+          <DrawerPinButton
+            v-if="android"
+            :pinned="Boolean(pinned)"
+            @toggle="emit('toggle-pin')"
+          />
           <button
             v-if="selection"
             type="button"

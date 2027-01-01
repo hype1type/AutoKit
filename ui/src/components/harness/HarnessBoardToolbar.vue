@@ -6,7 +6,7 @@ import AppSelect from '../common/AppSelect.vue'
  * - 桌面端：照旧一排放全部按钮（保留原有文案与按钮顺序，快捷键 / 旧操作习惯不变）；
  * - 平板端（Android）：只留常用按钮单行横滑，其余收进「更多」底部面板，按钮加大点按热区。
  */
-import { computed, ref } from 'vue'
+import { computed, ref, type Ref } from 'vue'
 
 import { isAndroidClient } from '../../ui/platform'
 import type { HarnessViewMode } from '../../ui/harnessBoard/harnessViewMode'
@@ -31,7 +31,8 @@ const props = withDefaults(
     branchOptions: { id: string; label: string }[]
     featureValue: string
     featureOptions: string[]
-    zoom: number
+    /** 稳定的缩放引用盒：工具栏自己订阅 ref，画板主模板不跟着缩放重渲染。 */
+    zoomBox: { zoom: Readonly<Ref<number>> }
     exporting: boolean
     standalone: boolean
     allowMultiWindow: boolean
@@ -88,6 +89,7 @@ const android = isAndroidClient()
 const moreOpen = ref(false)
 type PickerKey = 'kind' | 'branch' | 'feature'
 const picker = ref<'' | PickerKey>('')
+const zoom = computed(() => props.zoomBox.zoom.value)
 const kindLabel = computed(() => (props.kind === 'branch' ? '分支' : props.kind === 'feature' ? '功能' : '总图'))
 const branchLabel = computed(() => props.branchOptions.find((item) => item.id === props.branchId)?.label ?? '选一段分支')
 const featureLabel = computed(() => props.featureValue || '功能 / 信号')

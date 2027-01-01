@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import AppSelect from '../common/AppSelect.vue'
 /** 回路图工具栏：行内搜索 / 类型 / 仅看问题、缩放、导出。 */
-import { computed, ref } from 'vue'
+import { computed, ref, type Ref } from 'vue'
 
 import type { SchematicFilters } from '../../ui/schematic'
 import { isAndroidClient } from '../../ui/platform'
 import HigIcon from '../common/HigIcon.vue'
 
 const props = defineProps<{
-  zoom: number
+  /** 稳定的缩放引用盒：工具栏自己读取 ref，画布主模板不跟着缩放重渲染。 */
+  zoomBox: { zoom: Readonly<Ref<number>> }
   exporting: boolean
   issueTotal: number
   filtersActive: boolean
@@ -28,6 +29,7 @@ const emit = defineEmits<{
 }>()
 
 const filters = defineModel<SchematicFilters>('filters', { required: true })
+const zoom = computed(() => props.zoomBox.zoom.value)
 
 const query = computed({
   get: () => filters.value.query,

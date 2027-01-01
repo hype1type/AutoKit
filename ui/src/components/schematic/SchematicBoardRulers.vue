@@ -25,7 +25,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, type Ref } from 'vue'
 
 import type { SchematicPalette } from '../../ui/schematicStyle'
 import { rulerStep, rulerTicks } from '../../ui/boardArrange'
@@ -33,12 +33,19 @@ import { rulerStep, rulerTicks } from '../../ui/boardArrange'
 const props = defineProps<{
   width: number
   height: number
-  pan: { x: number; y: number }
-  zoom: number
+  pan?: { x: number; y: number }
+  zoom?: number
+  /** 稳定引用盒：父舞台 / 工作台不再直接读取缩放值，标尺组件自己订阅更新。 */
+  viewportBox?: {
+    pan: Readonly<Ref<{ x: number; y: number }>>
+    zoom: Readonly<Ref<number>>
+  }
   palette: SchematicPalette
 }>()
 
-const step = computed(() => rulerStep(props.zoom))
-const xTicks = computed(() => rulerTicks(props.pan.x, props.width, props.zoom, step.value))
-const yTicks = computed(() => rulerTicks(props.pan.y, props.height, props.zoom, step.value))
+const viewPan = computed(() => props.viewportBox?.pan.value ?? props.pan ?? { x: 0, y: 0 })
+const viewZoom = computed(() => props.viewportBox?.zoom.value ?? props.zoom ?? 1)
+const step = computed(() => rulerStep(viewZoom.value))
+const xTicks = computed(() => rulerTicks(viewPan.value.x, props.width, viewZoom.value, step.value))
+const yTicks = computed(() => rulerTicks(viewPan.value.y, props.height, viewZoom.value, step.value))
 </script>

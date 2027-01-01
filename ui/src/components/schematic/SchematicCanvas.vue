@@ -19,6 +19,7 @@ import {
 import { SHEET, buildSchematicSheet } from '../../ui/schematicSheet'
 import type { SchematicProjection } from '../../ui/schematicProjection'
 import { exportSchematicPng, exportSchematicSvg, schematicSvgMarkup } from '../../ui/schematicExport'
+import { clampWheelBurst, wheelZoomFactor } from '../../ui/wheelZoom'
 import { usePinchZoom } from '../../composables/usePinchZoom'
 import SchematicExtrasSvg from './SchematicExtrasSvg.vue'
 import SchematicHeaderSvg from './SchematicHeaderSvg.vue'
@@ -48,6 +49,7 @@ const filters = defineModel<SchematicFilters>('filters', { required: true })
 
 const svgRef = ref<SVGSVGElement | null>(null)
 const viewportRef = ref<HTMLDivElement | null>(null)
+const worldLayer = ref<SVGGElement | null>(null)
 const viewportSize = ref({ w: 980, h: 560 })
 let resizeObserver: ResizeObserver | null = null
 
@@ -131,11 +133,31 @@ function actualSize(): void {
   pan.value = { x: 20, y: 16 }
 }
 
+let wheelRaf = 0
+let wheelPending: { factor: number; px: number; py: number } | null = null
+function flushWheel(): void {
+  wheelRaf = 0
+  const pending = wheelPending
+  wheelPending = null
+  if (!pending) return
+  zoomAt(clampWheelBurst(pending.factor), pending.px, pending.py)
+}
 function onWheel(event: WheelEvent): void {
   const vp = viewportRef.value
   if (vp === null) return
+  const factor = wheelZoomFactor(event.deltaY, event.deltaMode)
+  if (!Number.isFinite(factor) || factor === 1) return
   const rect = vp.getBoundingClientRect()
-  zoomAt(event.deltaY < 0 ? 1.12 : 1 / 1.12, event.clientX - rect.left, event.clientY - rect.top)
+  const px = event.clientX - rect.left
+  const py = event.clientY - rect.top
+  if (wheelPending) {
+    wheelPending.factor *= factor
+    wheelPending.px = px
+    wheelPending.py = py
+  } else {
+    wheelPending = { factor, px, py }
+  }
+  if (!wheelRaf) wheelRaf = requestAnimationFrame(flushWheel)
 }
 
 function onPointerDown(event: PointerEvent): void {
@@ -219,16 +241,23 @@ async function doExport(kind: 'svg' | 'png'): Promise<void> {
   }
 }
 
-// 画面始终是「视口大小 viewBox + SVG 内部 <g> 平移缩放」：
+// 画面始终是「视口大小 viewBox + SVG 内世界层平移缩放」：
 // 放大时 SVG 引擎按屏幕像素重新矢量绘制，文字和线条不会糊；导出时再切回完整世界尺寸。
+// 世界层 transform 用独立 watch 直接写 DOM，不绑在模板里：缩放拖动时不再让整棵接线图 VNode 重渲染。
 const svgSize = computed(() =>
   exporting.value ? { w: W, h: worldHeight.value } : viewportSize.value
 )
-const worldTransform = computed(() =>
-  exporting.value
-    ? 'translate(0 0) scale(1)'
-    : `translate(${pan.value.x} ${pan.value.y}) scale(${zoom.value})`
-)
+function applyWorldTransform(): void {
+  const el = worldLayer.value
+  if (el === null) return
+  if (exporting.value) {
+    el.removeAttribute('transform')
+    return
+  }
+  el.setAttribute('transform', `translate(${pan.value.x} ${pan.value.y}) scale(${zoom.value})`)
+}
+watch([zoom, pan, exporting, worldLayer], applyWorldTransform, { immediate: true, flush: 'post' })
+const viewportBox = { zoom }
 
 // ── 选中定位：搜索/检查器选中一行后，若它不在视口里就把画布平移过去 ──
 function selectionY(): number | null {
@@ -332,6 +361,11 @@ onBeforeUnmount(() => {
   themeObserver?.disconnect()
   resizeObserver?.disconnect()
   window.removeEventListener('keydown', onKeydown)
+  if (wheelRaf) {
+    cancelAnimationFrame(wheelRaf)
+    wheelRaf = 0
+    wheelPending = null
+  }
 })
 
 watch(
@@ -364,7 +398,7 @@ watch(
   <section class="schematic-canvas">
     <SchematicToolbar
       v-model:filters="filters"
-      :zoom="zoom"
+      :zoom-box="viewportBox"
       :exporting="exporting"
       :issue-total="issueTotal"
       :filters-active="filtersActive"
@@ -397,7 +431,7 @@ watch(
         :viewBox="`0 0 ${svgSize.w} ${svgSize.h}`"
         preserveAspectRatio="xMinYMin meet"
       >
-        <g class="world-layer" :transform="worldTransform">
+        <g ref="worldLayer" class="world-layer">
           <rect
             class="canvas-bg"
             x="0"

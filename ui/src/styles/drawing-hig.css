@@ -765,7 +765,7 @@ html.is-android .view.drawing-view .android-drawer-head b {
   letter-spacing: -0.015em;
 }
 
-html.is-android .view.drawing-view .android-drawer-head button {
+html.is-android .view.drawing-view .android-drawer-head .android-drawer-close {
   width: 36px;
   height: 36px;
   padding: 0;
@@ -1115,8 +1115,8 @@ html.is-android .view.drawing-view .android-board-head .android-board-tag {
   font-weight: 650;
 }
 
-html.is-android .view.drawing-view .android-board-head > button {
-  margin-left: auto;
+html.is-android .view.drawing-view .android-board-head .android-board-close {
+  margin-left: 0;
   width: 36px;
   height: 36px;
   min-height: 0;

@@ -614,6 +614,7 @@ html.is-android .pane-bar .ops {
 
 html.is-android .wire-scroll {
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 .fill {
@@ -672,6 +673,8 @@ html.is-android .wire-scroll {
 
 .grid {
   width: 100%;
+  /* 13 列固定宽合计约 1346px：窄屏由 .wire-scroll 横向滚动，否则列会被压扁 */
+  min-width: 1360px;
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;

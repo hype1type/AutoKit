@@ -87,6 +87,7 @@ import { schematicPalette } from '../../ui/schematicStyle'
 import { wireColorHex } from '../../ui/domainColors'
 import { exportSchematicPng, exportSchematicSvg, schematicSvgMarkup } from '../../ui/schematicExport'
 import ContextMenu from '../common/ContextMenu.vue'
+import DrawerPinButton from '../common/DrawerPinButton.vue'
 import HigIcon from '../common/HigIcon.vue'
 import DrawingMetaDialog from '../common/DrawingMetaDialog.vue'
 import HarnessSchematicLayer from './HarnessSchematicLayer.vue'
@@ -137,6 +138,9 @@ const connectMode = ref(false)
 const connectSourceKey = ref('')
 /** 左侧结构/搜索栏可折叠（全屏仍由 full 状态控制）；安卓平板（方案 B）默认收起为边缘窄轨抽屉。 */
 const leftHidden = ref(android)
+/** 安卓抽屉置顶：置顶后点画布遮罩不再收起，仍可用关闭按钮收起。 */
+const leftPinned = ref(false)
+const inspectorPinned = ref(false)
 /** 孔位标注：控制孔号 / 线号 / 端子代号文字，关闭只保留孔格、线色和端子线。 */
 const showPinLabels = ref(true)
 const linkStyle = ref<'elbow' | 'diagonal'>('elbow')
@@ -163,13 +167,41 @@ const {
 /** 安卓平板（方案 B）：检查器默认收起，由右侧边缘「属性」窄轨按钮呼出。 */
 function toggleInspectorDrawer(): void {
   if (android) {
-    leftHidden.value = true
-    if (inspectorHidden.value) showInspector()
-    else hideInspector()
+    if (inspectorHidden.value) {
+      leftHidden.value = true
+      leftPinned.value = false
+      inspectorPinned.value = false
+      showInspector()
+    } else {
+      inspectorPinned.value = false
+      hideInspector()
+    }
     return
   }
   if (inspectorHidden.value) showInspector()
   else hideInspector()
+}
+
+function toggleLeftDrawer(): void {
+  leftHidden.value = !leftHidden.value
+  if (leftHidden.value) {
+    leftPinned.value = false
+  } else if (android) {
+    inspectorPinned.value = false
+    hideInspector()
+  }
+}
+
+function closeLeftDrawer(force = false): void {
+  if (!leftHidden.value && !force && leftPinned.value) return
+  leftHidden.value = true
+  leftPinned.value = false
+}
+
+function closeInspectorDrawer(force = false): void {
+  if (android && !force && inspectorPinned.value) return
+  inspectorPinned.value = false
+  hideInspector()
 }
 
 const connectors = ref<ConnectorRow[]>([])
@@ -509,12 +541,6 @@ const sceneViewBox = computed(() =>
     ? `0 0 ${bounds.value.width} ${bounds.value.height}`
     : `0 0 ${Math.max(1, stageSize.value.w)} ${Math.max(1, stageSize.value.h)}`
 )
-/** 线束图画布用 CSS transform（不用 SVG transform 属性）：配合 will-change 走合成层，缩放不逐帧重绘整棵 SVG。 */
-const harnessTransform = computed(() =>
-  exporting.value
-    ? undefined
-    : `translate(${pan.value.x}px, ${pan.value.y}px) scale(${zoom.value})`
-)
 
 const summaryText = computed(() => {
   const s = scene.value.summary
@@ -582,6 +608,20 @@ const {
   }
 })
 
+// 稳定视口盒 + DOM 旁路写 transform：缩放 / 平移不再触发整棵线束图模板重渲染。
+const viewportBox = { zoom, pan, panning }
+const hbViewportEl = ref<SVGGElement | null>(null)
+function applyHarnessTransform(): void {
+  const el = hbViewportEl.value
+  if (!el) return
+  if (exporting.value) {
+    el.style.removeProperty('transform')
+    return
+  }
+  el.style.transform = `translate(${pan.value.x}px, ${pan.value.y}px) scale(${zoom.value})`
+}
+watch([zoom, pan, exporting, hbViewportEl], applyHarnessTransform, { immediate: true, flush: 'post' })
+
 function toggleEditStructure(): void {
   if (props.readonly) return
   editStructure.value = !editStructure.value
@@ -644,6 +684,8 @@ let resizeObserver: ResizeObserver | null = null
 onMounted(() => {
   if (android) {
     leftHidden.value = true
+    leftPinned.value = false
+    inspectorPinned.value = false
     hideInspector()
   }
   syncTheme()
@@ -1526,7 +1568,11 @@ function editNodePropsFromMenu(key: string): void {
   if (!treeIdOfNodeKey(key)) return
   selectNodeByKey(key, true)
   nodeEditMode.value = true
-  if (android) leftHidden.value = true
+  if (android) {
+    leftHidden.value = true
+    leftPinned.value = false
+    inspectorPinned.value = false
+  }
   showInspector()
 }
 
@@ -2435,7 +2481,7 @@ function onKeyDown(event: KeyboardEvent): void {
       :branch-options="branchOptions"
       :feature-value="featureValue"
       :feature-options="featureOptions"
-      :zoom="zoom"
+      :zoom-box="viewportBox"
       :exporting="exporting"
       :standalone="Boolean(standalone)"
       :allow-multi-window="allowMultiWindow"
@@ -2480,16 +2526,21 @@ function onKeyDown(event: KeyboardEvent): void {
 
     <div class="board-body" :class="{ 'left-collapsed': leftHidden, 'is-left-drawer-open': android && !leftHidden && !full }">
       <div
-        v-if="android && !leftHidden && !full"
+        v-if="android && !leftHidden && !full && !leftPinned"
         class="hb-drawer-backdrop"
-        @click="leftHidden = true"
+        @click="closeLeftDrawer()"
       ></div>
       <aside v-show="!leftHidden" class="hb-side hb-left">
         <div class="hb-side-head">
           <strong>结构 / 搜索</strong>
           <span class="hb-side-head-actions">
+            <DrawerPinButton
+              v-if="android"
+              :pinned="leftPinned"
+              @toggle="leftPinned = !leftPinned"
+            />
             <span class="hb-count">{{ connectors.length }} 台 · {{ segments.length }} 段</span>
-            <button type="button" class="hb-left-collapse" :title="android ? '关闭左侧结构栏' : '收起左侧结构栏'" :aria-label="android ? '关闭左侧结构栏' : '收起左侧结构栏'" @click="leftHidden = true">
+            <button type="button" class="hb-left-collapse" :title="android ? '关闭左侧结构栏' : '收起左侧结构栏'" :aria-label="android ? '关闭左侧结构栏' : '收起左侧结构栏'" @click="closeLeftDrawer(true)">
               <HigIcon v-if="android" name="close" :size="18" />
               <template v-else>收起</template>
             </button>
@@ -2682,7 +2733,7 @@ function onKeyDown(event: KeyboardEvent): void {
             :fill="palette.canvas"
             @click="clearSelectionOnBlank()"
           />
-          <g :style="harnessTransform ? { transform: harnessTransform } : undefined" class="hb-viewport">
+          <g ref="hbViewportEl" class="hb-viewport">
             <!-- 图纸纸面 -->
             <rect
               x="0"
@@ -2818,8 +2869,7 @@ function onKeyDown(event: KeyboardEvent): void {
           <SchematicBoardRulers
             :width="stageSize.w"
             :height="stageSize.h"
-            :pan="pan"
-            :zoom="zoom"
+            :viewport-box="viewportBox"
             :palette="palette"
           />
         </svg>
@@ -2831,8 +2881,7 @@ function onKeyDown(event: KeyboardEvent): void {
           :nodes="topoMinimapNodes"
           :positions="topoMinimapPositions"
           :bounds="topoBounds"
-          :pan="pan"
-          :zoom="zoom"
+          :viewport-box="viewportBox"
           :stage-size="stageSize"
           :palette="palette"
           :selected-keys="topoMinimapSelected"
@@ -2890,7 +2939,7 @@ function onKeyDown(event: KeyboardEvent): void {
           title="打开或关闭结构 / 搜索栏"
           :aria-pressed="!leftHidden"
           @pointerdown.stop
-          @click.stop="leftHidden = !leftHidden"
+          @click.stop="toggleLeftDrawer"
         >
           <HigIcon name="network" :size="19" />
           <span>结构</span>
@@ -2911,9 +2960,9 @@ function onKeyDown(event: KeyboardEvent): void {
 
       <div ref="inspectorHostRef" class="hb-inspector-host" :class="{ 'is-android-open': android && !inspectorHidden }">
         <div
-          v-if="android && !inspectorHidden"
+          v-if="android && !inspectorHidden && !inspectorPinned"
           class="hb-drawer-backdrop hb-inspector-backdrop"
-          @click="hideInspector"
+          @click="closeInspectorDrawer()"
         ></div>
         <aside
           v-show="!inspectorHidden"
@@ -2931,13 +2980,18 @@ function onKeyDown(event: KeyboardEvent): void {
           <div class="hb-side-head" :title="android ? '属性' : '按住标题栏拖动检查器'" @pointerdown="!android && startInspectorDrag($event)">
             <strong>{{ android ? '属性' : '检查器' }}</strong>
             <div class="hb-side-head-actions">
+              <DrawerPinButton
+                v-if="android"
+                :pinned="inspectorPinned"
+                @toggle="inspectorPinned = !inspectorPinned"
+              />
               <span v-if="dirty" class="hb-dirty">未保存</span>
               <button
                 type="button"
                 class="hb-hide-btn"
                 :title="android ? '关闭属性面板' : '隐藏检查器'"
                 :aria-label="android ? '关闭属性面板' : '隐藏检查器'"
-                @click="hideInspector"
+                @click="closeInspectorDrawer(true)"
               >
                 <HigIcon v-if="android" name="close" :size="18" />
                 <template v-else>隐藏</template>

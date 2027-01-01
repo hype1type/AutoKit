@@ -324,6 +324,8 @@ function toneOf(row: MateRow): string {
 /* 配对表：一行一个头，配对件就地选 */
 .grid {
   width: 100%;
+  /* 固定列合计约 782px + 状态列：窄屏由 .grid-scroll 横向滚动，别把型号 / 映射压没 */
+  min-width: 920px;
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
@@ -538,6 +540,39 @@ html.is-android .link-wrap {
   padding: 8px;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
+}
+
+/* 安卓窄屏：标题说明允许换行，不能因 blk-head 固定高度 + overflow:hidden 被裁掉 */
+html.is-android .blk-head {
+  height: auto;
+  min-height: 32px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 6px 9px;
+}
+
+html.is-android .blk-head .note {
+  flex: 1 1 220px;
+  white-space: normal;
+  line-height: 1.45;
+}
+
+html.is-android .blk-head .cnt2 {
+  white-space: normal;
+}
+
+/* 安卓触屏没有 hover 提示：本束编号 / 型号 / 孔号映射允许换行显示全文 */
+html.is-android .grid td.lk-no,
+html.is-android .grid td.lk-model,
+html.is-android .grid td.lk-map {
+  height: auto;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
 }
 
 .empty {

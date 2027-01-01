@@ -117,7 +117,7 @@ function blockZones(model: BoardModel, width: number, height: number): BoardZone
       sub: `${loadCount} 个负载插件${devices.length ? ` · ${devices.length} 个独立器件` : ''} · 按孔位核对`,
       x: BLOCK_ZONE_X.load,
       y: 40,
-      width: Math.max(300, width - BLOCK_ZONE_X.load - 24),
+      width: Math.max(268, width - BLOCK_ZONE_X.load - 24),
       height: height - 64
     }
   ]
@@ -202,8 +202,8 @@ export function buildBoardGeometry(
     }
   }
   if (view === 'blocks') {
-    const width = Math.max(1280, maxX + 60)
-    const height = Math.max(860, maxY + 90)
+    const width = Math.max(1004, maxX + 40)
+    const height = Math.max(760, maxY + 72)
     return {
       bounds: { width, height },
       wires: edges,
@@ -222,7 +222,7 @@ export function buildBoardGeometry(
     { key: 'ground', label: '03 搭铁', y: middleBottom + 56, height: Math.max(150, maxY - middleBottom - 40) }
   )
   return {
-    bounds: { width: Math.max(1280, maxX + 90), height: Math.max(640, maxY + 110) },
+    bounds: { width: Math.max(1120, maxX + 64), height: Math.max(600, maxY + 90) },
     wires: edges,
     lanes,
     blocks: [],

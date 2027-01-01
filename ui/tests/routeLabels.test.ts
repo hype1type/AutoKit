@@ -247,6 +247,36 @@ describe('routeLabels（走向图文字度量与避让）', () => {
     }
   })
 
+  it('两个同向「下」分支分居父节点左右时，横向跑道也不共线重叠', () => {
+    const nodes = [
+      node('root', '分支点', 'A'),
+      node('left', '接插件', 'HX-0101.C01'),
+      node('right', '接插件', 'HX-0101.C02')
+    ]
+    const segments = [
+      segment('root', 'left', 160, '下'),
+      segment('root', 'right', 160, '下')
+    ]
+    const layout = layoutFlow(nodes, segments)
+    const polylines = routeFlowPolylines(layout.nodes, layout.edges)
+    const lines = layout.edges.map((edge) => ({ id: edge.id, points: polylines.get(edge.id)! }))
+    expect(lines).toHaveLength(2)
+    expect(hasCollinearOverlap(lines[0].points, lines[1].points)).toBe(false)
+    // 两支从父节点分出的横向折线段不能落在同一水平线上
+    const bends = lines.map((item) => {
+      const points = item.points
+      for (let i = 0; i + 1 < points.length; i += 1) {
+        if (Math.abs(points[i].y - points[i + 1].y) < 0.5 && Math.abs(points[i].x - points[i + 1].x) > 0.5) {
+          return points[i].y
+        }
+      }
+      return NaN
+    })
+    expect(Number.isFinite(bends[0])).toBe(true)
+    expect(Number.isFinite(bends[1])).toBe(true)
+    expect(Math.abs(bends[0] - bends[1])).toBeGreaterThan(0.5)
+  })
+
   it('走向折线严格正交：错位分支先竖颈后横折，最多两个拐弯，没有斜线段、不走回头路', () => {
     const from = { x: 100, y: 100 }
     const cases: { to: { x: number; y: number }; dir: string }[] = [

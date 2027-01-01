@@ -114,11 +114,11 @@ function countText(items: MaterialRow[]): string {
               </td>
             </tr>
             <tr v-for="(row, index) in group.rows" :key="`${row.code}-${index}`">
-              <td class="b-no mono">
+              <td class="b-no mono" :title="row.code">
                 <span v-if="row.code">{{ row.code }}</span>
                 <span v-else class="muted">—</span>
               </td>
-              <td class="b-name">{{ row.name }}</td>
+              <td class="b-name" :title="row.name">{{ row.name }}</td>
               <td class="b-qty num">{{ row.qty }}</td>
               <td class="b-unit muted">{{ row.unit }}</td>
               <td class="b-len num">
@@ -205,11 +205,30 @@ html.is-android .bom-head .ops {
 
 html.is-android .gapbar {
   flex-wrap: wrap;
+  max-height: min(28vh, 200px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   padding: 6px 9px;
 }
 
 html.is-android .bom-wrap {
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+/* 安卓触屏没有 hover 提示：名称 / 用在哪 / 备注允许换行显示全文，不再靠省略号隐藏 */
+html.is-android .grid td.b-name,
+html.is-android .grid td.b-used,
+html.is-android .grid td.b-rm {
+  height: auto;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
 }
 
 .gapbar {
@@ -254,6 +273,8 @@ html.is-android .bom-wrap {
 
 .grid {
   width: 100%;
+  /* 列宽合计约 828px：窄屏不能再压成 100%，让 .bom-wrap 横向滚动，避免各列被省略号吞掉 */
+  min-width: 860px;
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
