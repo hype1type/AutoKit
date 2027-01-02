@@ -34,7 +34,7 @@ use crate::pdf::PdfDoc;
 /// 裁边留白：4 mm（与 `trim_pdf.py` 默认一致）。
 pub const DEFAULT_MARGIN_MM: f64 = 4.0;
 /// 裁边时低分辨率渲染的长边（只用来找墨迹范围，不给人看）。
-const TRIM_SCAN_SIDE: f32 = 900.0;
+const TRIM_SCAN_SIDE: f32 = 600.0;
 /// 读图渲染长边上限（像素）。
 const READER_MAX_SIDE: f64 = 4200.0;
 

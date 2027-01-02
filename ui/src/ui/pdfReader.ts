@@ -2,8 +2,8 @@
  * PDF 读图的纯逻辑：分类规则配置、有序正则分类、互斥归类、同文本聚合。
  *
  * 分类规则链按顺序匹配，**先命中先归类**，命中后不再进入后面的分类；
- * 都没命中的落到「其他」兜底。线号这一类不用正则，而是复用设置里的
- * 端子代号册（`matchSignalLoose`，支持全匹配优先 + 前缀流水号兜底）。
+ * 都没命中的落到「其他」兜底。线号这一类先用正则粗筛（端子号形态），
+ * 过了正则再复用设置里的端子代号册（`matchSignalLoose`，全匹配优先 + 前缀流水号兜底）。
  */
 import type { PdfReaderText } from '../api/pdf'
 import {
@@ -49,7 +49,13 @@ export function defaultReaderConfig(): ReaderConfig {
     matchMode: 'exact-then-prefix',
     marginMm: 4,
     categories: [
-      { id: 'wire', name: '线号', kind: 'terminal', patterns: [] },
+      {
+        id: 'wire',
+        name: '线号',
+        kind: 'terminal',
+        // 先粗筛出像端子号的短代号（字母数字 + + . _ - /），再做端子册匹配
+        patterns: ['^[A-Za-z0-9][A-Za-z0-9+._\\-/]{0,19}$']
+      },
       {
         id: 'orientation',
         name: '方位',
@@ -103,11 +109,19 @@ export function normalizeReaderConfig(raw: unknown): ReaderConfig {
     if (!isKind(cat.kind)) continue
     if (cat.kind === 'terminal') {
       if (terminal) continue
+      const terminalDefaults = base.categories.find((c) => c.kind === 'terminal')!
+      const patterns = Array.isArray(cat.patterns)
+        ? cat.patterns
+            .filter((p): p is string => typeof p === 'string')
+            .map((p) => p.trim())
+            .filter(Boolean)
+        : []
       terminal = {
         id: typeof cat.id === 'string' && cat.id ? cat.id : 'wire',
         name: typeof cat.name === 'string' && cat.name.trim() ? cat.name.trim() : '线号',
         kind: 'terminal',
-        patterns: []
+        // 老配置里线号没有正则：补上默认粗筛表达式，保证升级后仍能读到端子号
+        patterns: patterns.length ? patterns : [...terminalDefaults.patterns]
       }
       usedIds.add(terminal.id)
       continue
@@ -174,9 +188,9 @@ export function validateReaderConfig(config: ReaderConfig): string[] {
   const last = config.categories[config.categories.length - 1]
   if (!last || last.kind !== 'fallback') errors.push('「其他」必须排在最后')
   config.categories.forEach((cat, idx) => {
-    if (cat.kind !== 'regex') return
+    if (cat.kind === 'fallback') return
     const name = cat.name.trim()
-    if (!name) errors.push(`第 ${idx + 1} 个分类缺少名称`)
+    if (cat.kind === 'regex' && !name) errors.push(`第 ${idx + 1} 个分类缺少名称`)
     if (!cat.patterns.length) {
       errors.push(`分类「${name || idx + 1}」至少写一条正则表达式`)
       return
@@ -243,7 +257,8 @@ export function classifyReaderTexts(
 ): ReaderCategoryBucket[] {
   const compiled = categories.map((category) => {
     const regexes: RegExp[] = []
-    if (category.kind === 'regex') {
+    // 端子分类同样要正则粗筛：先过正则，再过端子代号册
+    if (category.kind !== 'fallback') {
       for (const pattern of category.patterns) {
         const trimmed = pattern.trim()
         if (!trimmed) continue
@@ -279,6 +294,9 @@ export function classifyReaderTexts(
     for (const entry of compiled) {
       const cat = entry.category
       if (cat.kind === 'terminal') {
+        // 端子号必须先经过该分类的正则粗筛；表达式为空 / 全非法时不参与端子匹配
+        if (!entry.regexes.length) continue
+        if (!entry.regexes.some((regex) => regex.test(text))) continue
         const hit = matchSignalLoose(text, rules, matchMode)
         if (hit) {
           chosen = cat

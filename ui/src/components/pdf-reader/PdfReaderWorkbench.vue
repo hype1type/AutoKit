@@ -137,14 +137,16 @@ const detailView = ref<PdfReaderRect | null>(null)
 let detailUrlOwner = ''
 let detailSeq = 0
 let detailTimer: ReturnType<typeof setTimeout> | null = null
-const DETAIL_MIN_ZOOM = 1.25
+let detailInFlight = false
+let detailPending = false
+const DETAIL_MIN_ZOOM = 1.35
 let pageSeq = 0
 
 const zoom = ref(1)
 const panX = ref(0)
 const panY = ref(0)
 const ZOOM_MIN = 0.35
-const ZOOM_MAX = 12
+const ZOOM_MAX = 40
 
 const fitScale = computed(() => {
   const meta = page.value
@@ -200,6 +202,7 @@ function revokeDetailUrl(): void {
 
 function cancelDetailWork(): void {
   detailSeq += 1
+  detailPending = false
   if (detailTimer) {
     clearTimeout(detailTimer)
     detailTimer = null
@@ -220,8 +223,8 @@ async function renderPageImage(): Promise<void> {
     const dpr = window.devicePixelRatio || 1
     const longSide = Math.max(meta.view.w, meta.view.h)
     const desiredLong = Math.min(
-      3200,
-      Math.max(1800, Math.max(viewportW.value, viewportH.value, 900) * dpr * 1.25)
+      1800,
+      Math.max(1200, Math.max(viewportW.value, viewportH.value, 800) * dpr)
     )
     const targetW = Math.max(120, Math.round((desiredLong * meta.view.w) / longSide))
     const buf = await pdfReaderRender(path, meta.index, meta.view, targetW)
@@ -258,7 +261,7 @@ function computeDetailRect(): PdfReaderRect | null {
   const sy1 = Math.min(viewportH.value, top + dispH)
   if (sx1 - sx0 < 2 || sy1 - sy0 < 2) return null
   // 多取一圈，普通拖一下不用马上重渲染；拖出这一圈再由防抖重绘补上。
-  const pad = Math.min(180, Math.max(56, Math.max(sx1 - sx0, sy1 - sy0) * 0.16))
+  const pad = Math.min(90, Math.max(28, Math.max(sx1 - sx0, sy1 - sy0) * 0.08))
   const ex0 = Math.max(left, sx0 - pad)
   const ey0 = Math.max(top, sy0 - pad)
   const ex1 = Math.min(left + dispW, sx1 + pad)
@@ -274,6 +277,12 @@ function computeDetailRect(): PdfReaderRect | null {
 }
 
 async function renderDetailImage(): Promise<void> {
+  // 同一时间只跑一张高清图：上一张没渲染完时先把新请求记下来，
+  // 完成后只按最新视口再画一次，避免连续缩放/拖动把 CPU 堆满。
+  if (detailInFlight) {
+    detailPending = true
+    return
+  }
   const meta = page.value
   const path = filePath.value
   if (!meta || !path) {
@@ -288,11 +297,13 @@ async function renderDetailImage(): Promise<void> {
     return
   }
   const seq = ++detailSeq
+  detailInFlight = true
   try {
     const dpr = window.devicePixelRatio || 1
     const scale = fitScale.value * zoom.value
     const screenW = rect.w * scale
-    const targetW = Math.max(256, Math.min(4200, Math.round(screenW * dpr * 1.12)))
+    // 按屏幕物理像素 1:1 重绘就够清楚；再往上加只会白等
+    const targetW = Math.max(256, Math.min(3600, Math.round(screenW * dpr)))
     // 如果渲染出来并不比整页底图在这块区域更密，就不必多发一次渲染。
     const basePixelsInRect = basePixelWidth * (rect.w / meta.view.w)
     if (targetW <= basePixelsInRect * 1.12) {
@@ -319,23 +330,22 @@ async function renderDetailImage(): Promise<void> {
     if (old) URL.revokeObjectURL(old)
   } catch {
     // 高清层失败不打断读图：整页底图还在，界面不弹错误打断操作
+  } finally {
+    detailInFlight = false
+    if (detailPending) {
+      detailPending = false
+      scheduleDetailRender(30)
+    }
   }
 }
 
-function scheduleDetailRender(delay = 160): void {
+function scheduleDetailRender(delay = 220): void {
   if (detailTimer) clearTimeout(detailTimer)
   detailTimer = setTimeout(() => {
     detailTimer = null
     void renderDetailImage()
   }, delay)
 }
-
-watch(
-  () => [zoom.value, panX.value, panY.value, viewportW.value, viewportH.value] as const,
-  () => {
-    if (page.value) scheduleDetailRender()
-  }
-)
 
 function resetView(): void {
   zoom.value = 1
@@ -445,6 +455,9 @@ function updatePinch(): void {
 function onPointerDown(event: PointerEvent): void {
   if (event.pointerType === 'mouse' && event.button !== 0) return
   if (!page.value) return
+  // 右下角缩放工具条在画布里面，别把它的点击当成拖动画布
+  const target = event.target as Element | null
+  if (target?.closest?.('.rd-zoom')) return
   activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
   try {
     viewportEl.value?.setPointerCapture(event.pointerId)
@@ -497,6 +510,7 @@ function onPointerUp(event: PointerEvent): void {
   if (activePointers.size === 0) {
     dragging.value = false
     activePointerId = null
+    if (page.value) scheduleDetailRender(120)
   }
 }
 
@@ -504,6 +518,13 @@ function onPointerUp(event: PointerEvent): void {
 function onContextMenu(event: MouseEvent): void {
   if (page.value) event.preventDefault()
 }
+
+// 视图变化后延迟补一张高清图；正在拖动 / 捏合中不排渲染，松手后再补
+watch([zoom, panX, panY, viewportW, viewportH], () => {
+  if (!page.value) return
+  if (dragging.value || pinching || activePointers.size > 0) return
+  scheduleDetailRender()
+})
 
 function focusOccurrence(occurrence: ReaderOccurrence | null, zoomIn = true): void {
   const meta = page.value
@@ -872,7 +893,7 @@ onBeforeUnmount(() => {
             {{ loading ? '正在读取 PDF…' : '正在渲染图纸…' }}
           </div>
 
-          <div class="rd-zoom">
+          <div class="rd-zoom" @pointerdown.stop @wheel.stop.prevent @contextmenu.stop>
             <button type="button" title="缩小" @click="zoomBy(1 / 1.25)">−</button>
             <span class="zoom-val" title="当前缩放">{{ zoomLabel }}</span>
             <button type="button" title="放大" @click="zoomBy(1.25)">＋</button>

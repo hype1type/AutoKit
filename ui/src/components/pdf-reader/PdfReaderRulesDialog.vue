@@ -3,7 +3,7 @@
  * PDF 读图 · 分类规则对话框。
  *
  * 左侧分类按这个顺序匹配，**先命中先归类、命中后不再进入后面的分类**；
- * 线号分类不写正则，直接用设置里的端子代号册（全匹配优先 / 仅全匹配可选）；
+ * 线号分类先写正则粗筛端子号，再用设置里的端子代号册解析（全匹配优先 / 仅全匹配可选）；
  * 「其他」永远兜底并固定在最后。
  */
 import { computed, ref, watch } from 'vue'
@@ -115,7 +115,8 @@ function save(): void {
     categories: draft.value.categories.map((cat) => ({
       ...cat,
       name: cat.name.trim(),
-      patterns: cat.kind === 'regex' ? cat.patterns.map((p) => p.trim()).filter(Boolean) : []
+      patterns:
+        cat.kind === 'fallback' ? [] : cat.patterns.map((p) => p.trim()).filter(Boolean)
     }))
   }
   const errors = validateReaderConfig(cleaned)
@@ -130,7 +131,7 @@ function save(): void {
 const invalidCount = computed(() => {
   let n = 0
   for (const cat of draft.value.categories) {
-    if (cat.kind !== 'regex') continue
+    if (cat.kind === 'fallback') continue
     for (const pattern of cat.patterns) {
       if (!pattern.trim() || !compilePattern(pattern.trim()).ok) n += 1
     }
@@ -215,7 +216,7 @@ const invalidCount = computed(() => {
                 placeholder="分类名称"
               />
               <strong v-else class="cat-name">{{ cat.name }}</strong>
-              <span v-if="cat.kind === 'terminal'" class="cat-badge">端子代号解析</span>
+              <span v-if="cat.kind === 'terminal'" class="cat-badge">正则粗筛 + 端子解析</span>
               <span v-else-if="cat.kind === 'fallback'" class="cat-badge muted">兜底（固定在最后）</span>
               <span v-else class="cat-badge muted">正则 {{ cat.patterns.length }} 条</span>
               <button
@@ -227,12 +228,16 @@ const invalidCount = computed(() => {
               >删除</button>
             </div>
 
-            <template v-if="cat.kind === 'regex'">
+            <template v-if="cat.kind !== 'fallback'">
               <textarea
                 class="pattern-input"
                 rows="2"
                 spellcheck="false"
-                placeholder="每行一条正则（多条为 OR 关系），例如：^左前|右后$"
+                :placeholder="
+                  cat.kind === 'terminal'
+                    ? '端子号粗筛正则（每行一条，OR 关系），过了正则再查端子代号册'
+                    : '每行一条正则（多条为 OR 关系），例如：^左前|右后$'
+                "
                 :value="cat.patterns.join('\n')"
                 @input="setPatterns(cat, ($event.target as HTMLTextAreaElement).value)"
               />
@@ -240,11 +245,14 @@ const invalidCount = computed(() => {
                 {{ patternErrors(cat)[0] }}
               </div>
             </template>
-            <p v-else-if="cat.kind === 'terminal'" class="cat-note">
-              自动用设置里的端子代号册解析：全匹配优先；开启前缀匹配时，图里的
-              <code>12345</code> 可按 <code>12</code> + 流水号 <code>345</code> 认出。
+            <p v-if="cat.kind === 'terminal'" class="cat-note">
+              先用上面的正则粗筛端子号（不命中就不做端子解析），再用设置里的端子代号册解析：
+              全匹配优先；开启前缀匹配时，图里的 <code>12345</code> 可按 <code>12</code> +
+              流水号 <code>345</code> 认出。
             </p>
-            <p v-else class="cat-note">未命中上面任何分类的文字都会集中在这里。</p>
+            <p v-else-if="cat.kind === 'fallback'" class="cat-note">
+              未命中上面任何分类的文字都会集中在这里。
+            </p>
           </div>
         </div>
       </div>

@@ -32,7 +32,33 @@ describe('读图分类：有序规则链、互斥归类、同文本聚合', () =
     const cfg = defaultReaderConfig()
     expect(cfg.categories.map((c) => c.kind)).toEqual(['terminal', 'regex', 'regex', 'fallback'])
     expect(cfg.categories[0].name).toBe('线号')
+    expect(cfg.categories[0].patterns.length).toBeGreaterThan(0)
     expect(cfg.categories[cfg.categories.length - 1].name).toBe('其他')
+  })
+
+  it('端子号先经过正则粗筛：正则不通过时不做端子匹配，落入后面的分类', () => {
+    const cats: ReaderCategory[] = [
+      { id: 'wire', name: '线号', kind: 'terminal', patterns: ['^[0-9]+$'] },
+      { id: 'other', name: '其他', kind: 'fallback', patterns: [] }
+    ]
+    // 12-345 归一化后本来能按 12 + 345 命中的；但正则 ^[0-9]+$ 先把它挡掉
+    const buckets = classifyReaderTexts([text(1, '12-345')], cats, [rule('12')], 'exact-then-prefix')
+    expect(buckets.find((b) => b.category.kind === 'terminal')!.groups).toHaveLength(0)
+    expect(buckets.find((b) => b.category.kind === 'fallback')!.groups.map((g) => g.text)).toEqual([
+      '12-345'
+    ])
+  })
+
+  it('端子号正则通过后才查端子代号册：过了正则但册里认不出仍不算线号', () => {
+    const cats: ReaderCategory[] = [
+      { id: 'wire', name: '线号', kind: 'terminal', patterns: ['^[0-9]+$'] },
+      { id: 'other', name: '其他', kind: 'fallback', patterns: [] }
+    ]
+    const buckets = classifyReaderTexts([text(1, '99999')], cats, [rule('12')], 'exact-then-prefix')
+    expect(buckets.find((b) => b.category.kind === 'terminal')!.groups).toHaveLength(0)
+    expect(buckets.find((b) => b.category.kind === 'fallback')!.groups.map((g) => g.text)).toEqual([
+      '99999'
+    ])
   })
 
   it('先命中先归类：左前归方位，不再被后面的中文器件正则抢走', () => {
@@ -137,6 +163,26 @@ describe('分类配置校验与归一', () => {
     expect(errors.some((e) => e.includes('不合法'))).toBe(true)
   })
 
+  it('线号正则也参与校验：空表达式或非法正则拦保存', () => {
+    const empty: ReaderConfig = {
+      matchMode: 'exact-then-prefix',
+      marginMm: 4,
+      categories: [
+        { id: 'wire', name: '线号', kind: 'terminal', patterns: [] },
+        { id: 'other', name: '其他', kind: 'fallback', patterns: [] }
+      ]
+    }
+    expect(validateReaderConfig(empty).some((e) => e.includes('线号') && e.includes('至少写一条'))).toBe(true)
+    const bad: ReaderConfig = {
+      ...empty,
+      categories: [
+        { id: 'wire', name: '线号', kind: 'terminal', patterns: ['['] },
+        { id: 'other', name: '其他', kind: 'fallback', patterns: [] }
+      ]
+    }
+    expect(validateReaderConfig(bad).some((e) => e.includes('线号') && e.includes('不合法'))).toBe(true)
+  })
+
   it('正则分类必须有名称且至少一条表达式', () => {
     const cfg: ReaderConfig = {
       matchMode: 'exact-only',
@@ -165,6 +211,7 @@ describe('分类配置校验与归一', () => {
     expect(cfg.matchMode).toBe('exact-only')
     expect(cfg.marginMm).toBe(8)
     expect(cfg.categories[0].kind).toBe('terminal')
+    expect(cfg.categories[0].patterns.length).toBeGreaterThan(0)
     expect(cfg.categories[cfg.categories.length - 1].kind).toBe('fallback')
     expect(cfg.categories.some((c) => c.id === 'foo')).toBe(true)
   })
