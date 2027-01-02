@@ -288,12 +288,13 @@ export function effectiveBoxFeeds(box: BoxRow | null | undefined): BoxFeedRow[] 
     .map((feed) => ({
       code: (feed.code ?? '').trim(),
       upstream: (feed.upstream ?? '').trim(),
-      upstreamPort: (feed.upstreamPort ?? '').trim()
+      upstreamPort: (feed.upstreamPort ?? '').trim(),
+      ratingMa: feed.ratingMa ?? null
     }))
     .filter((feed) => feed.code || feed.upstream || feed.upstreamPort)
   if (feeds.length) return feeds
   const legacy = (box.supply ?? '').trim()
-  return legacy ? [{ code: legacy, upstream: legacy }] : []
+  return legacy ? [{ code: legacy, upstream: legacy, ratingMa: null }] : []
 }
 
 /**

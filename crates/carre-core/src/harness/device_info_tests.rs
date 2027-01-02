@@ -61,6 +61,7 @@ fn sample_power() -> (Vec<Fuse>, Vec<GroundPoint>, Vec<DistributionBox>) {
             code: "BAT".to_string(),
             upstream: "BAT".to_string(),
             upstream_port: "d-bat:B+".to_string(),
+        rating_ma: None,
         }],
         ..DistributionBox::default()
     }];

@@ -76,6 +76,15 @@ export interface NavIntent {
   deviceId?: string
   /** 电源分配页命中：要定位 / 过滤的配电盒 id */
   boxId?: string
+  /** 电源分配页命中：目标页签（fuse / ground / slots / calc） */
+  powerTab?: string
+  /** 电源分配页命中：要选中的保险丝 / 接地点 id */
+  fuseId?: string
+  groundId?: string
+  /** 线束页命中：要选中的孔号（1 起） */
+  pinNo?: string
+  /** 电源核算问题命中：规则中心 / 电源页之间对齐的问题稳定键（只用于标识） */
+  calcIssueKey?: string
   /**
    * 反查页命中：要预先填进搜索框的关键词。
    *

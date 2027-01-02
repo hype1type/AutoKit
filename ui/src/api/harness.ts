@@ -1002,6 +1002,8 @@ export interface BoxFeedRow {
   upstream: string
   /** 结构化上游端口引用（`器件id:端口id`）；填了优先于 `upstream`。 */
   upstreamPort?: string
+  /** 这一路馈电的额定电流（mA）；`null` / 缺省 = 未填，不判过载。 */
+  ratingMa?: number | null
 }
 
 /**
@@ -1099,3 +1101,143 @@ export const harnessPower = () => harnessCall<PowerDoc>('harness_power')
  */
 export const saveHarnessPower = (fuses: FuseRow[], grounds: GroundRow[], boxes: BoxRow[] = []) =>
   harnessCall<PowerDoc>('harness_save_power', { fuses, grounds, boxes })
+
+// ───────────────────────────── 电源分配计算（只读派生） ─────────────────────────────
+
+export type PowerCalcStatus = 'ok' | 'overload' | 'missingRating' | 'unknown' | 'spare'
+
+export interface PowerCalcProfile {
+  loadFactorPct: number
+}
+
+export interface CalcMemberRow {
+  harnessId: string
+  harnessCode: string
+  connectorId: string
+  connectorCode: string
+  pin: string
+  signal: string
+  desc: string
+  kind: string
+  currentMa: number | null
+  terminal: string
+  terminalRatingMa: number | null
+  wire: number | null
+  wireAmpacityMa: number | null
+  recommendedWire: number | null
+  deviceId: string
+  devicePort: string
+  title: string
+}
+
+export interface FuseCalcRow {
+  fuse: FuseRow
+  boxId: string
+  boxCode: string
+  boxName: string
+  feedCode: string
+  feedUpstream: string
+  upstream: string
+  members: CalcMemberRow[]
+  loadMa: number
+  totalMa: number
+  childFuses: string[]
+  missingCurrent: number
+  totalComplete: boolean
+  requiredMa: number | null
+  recommendedFuseMa: number | null
+  utilizationPermille: number | null
+  status: PowerCalcStatus
+}
+
+export interface FeedCalcRow {
+  boxId: string
+  boxCode: string
+  boxName: string
+  code: string
+  upstream: string
+  upstreamPort: string
+  ratingMa: number | null
+  fuseIds: string[]
+  loadMa: number
+  totalMa: number
+  missingCurrent: number
+  requiredMa: number | null
+  overloaded: boolean
+}
+
+export interface BoxCalcRow {
+  boxId: string
+  code: string
+  name: string
+  feeds: FeedCalcRow[]
+  fuseCount: number
+  totalMa: number
+}
+
+export interface GroundCalcRow {
+  ground: GroundRow
+  members: PinUseRow[]
+  capacity: number
+  count: number
+  crowded: boolean
+}
+
+export interface CalcIssueRow {
+  key: string
+  rule: string
+  severity: 'error' | 'warn' | string
+  title: string
+  detail: string
+  fuseId: string
+  boxId: string
+  feedCode: string
+  groundId: string
+  harnessId: string
+  connectorId: string
+  pin: string
+  wireId: string
+}
+
+export interface CalcSummaryRow {
+  fuseCount: number
+  loadedFuseCount: number
+  spareFuseCount: number
+  overloadedFuses: number
+  missingRatingFuses: number
+  unknownFuses: number
+  feedCount: number
+  overloadedFeeds: number
+  groundCount: number
+  crowdedGrounds: number
+  errorCount: number
+  warningCount: number
+}
+
+export interface PowerCalcDoc {
+  profile: PowerCalcProfile
+  fuses: FuseCalcRow[]
+  boxes: BoxCalcRow[]
+  grounds: GroundCalcRow[]
+  issues: CalcIssueRow[]
+  summary: CalcSummaryRow
+  unreadable: string[]
+}
+
+export interface PowerCalcDraft {
+  fuses?: FuseRow[]
+  grounds?: GroundRow[]
+  boxes?: BoxRow[]
+  loadFactorPct?: number
+}
+
+/** 只读计算当前项目（已保存数据）。 */
+export const powerCalc = () => harnessCall<PowerCalcDoc>('harness_power_calc')
+
+/** 用界面当前电源草稿预览计算（孔位 / 导线仍读已保存数据）。 */
+export const powerCalcPreview = (draft: PowerCalcDraft) =>
+  harnessCall<PowerCalcDoc>('harness_power_calc_preview', { draft })
+
+/** 保存项目级负载率，并返回按新口径重算的核算结果。 */
+export const savePowerCalcProfile = (loadFactorPct: number) =>
+  harnessCall<PowerCalcDoc>('harness_power_profile_set', { loadFactorPct })

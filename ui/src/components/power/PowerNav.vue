@@ -13,6 +13,7 @@ defineProps<{
   boxes: BoxRow[]
   fuseCount: number
   groundCount: number
+  issueCount?: number
   /** 键是 `boxFilterKey(box, index)`：真实 id 或 `unsaved:<index>`。 */
   boxCounts: Record<string, number>
   boxIssues: Record<string, boolean>
@@ -57,6 +58,16 @@ const emit = defineEmits<{
       <span class="nav-dot slots" />
       <span>配电盒槽位</span>
       <em>{{ boxes.length }}</em>
+    </button>
+    <button
+      type="button"
+      class="nav-item"
+      :class="{ on: tab === 'calc' }"
+      @click="emit('update:tab', 'calc')"
+    >
+      <span class="nav-dot calc" />
+      <span>核算结果</span>
+      <em>{{ issueCount ?? 0 }}</em>
     </button>
 
     <div class="nav-divider" />
@@ -211,6 +222,10 @@ const emit = defineEmits<{
 
 .nav-dot.slots {
   background: var(--pw-warn);
+}
+
+.nav-dot.calc {
+  background: var(--pw-accent-ink);
 }
 
 .nav-divider {

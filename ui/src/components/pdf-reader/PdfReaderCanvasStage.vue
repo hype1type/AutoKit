@@ -21,6 +21,7 @@ const props = defineProps<{
   layerStyle: Record<string, string>
   minimapViewport: Record<string, string> | null
   minimapMarkers: ReaderMinimapMarker[]
+  minimapDragging: boolean
   selectedOccurrences: ReaderOccurrence[]
   activeOccurrence: ReaderOccurrence | null
   noTextNotice: string
@@ -39,10 +40,19 @@ const emit = defineEmits<{
   (e: 'pointermove', event: PointerEvent): void
   (e: 'pointerup', event: PointerEvent): void
   (e: 'viewport-dblclick', event: MouseEvent): void
-  (e: 'minimap-click', event: MouseEvent): void
+  (e: 'minimap-pointerdown', event: PointerEvent, el: HTMLElement): void
   (e: 'zoom-by', factor: number): void
   (e: 'reset-view'): void
 }>()
+
+function stopPointer(event: Event): void {
+  event.stopPropagation()
+}
+
+function onMinimapDown(event: PointerEvent): void {
+  const el = event.currentTarget as HTMLElement | null
+  if (el) emit('minimap-pointerdown', event, el)
+}
 
 function bindViewport(el: Element | ComponentPublicInstance | null): void {
   props.setViewportEl(el instanceof HTMLElement ? el : null)
@@ -180,11 +190,14 @@ onBeforeUnmount(() => {
       <div
         v-if="page && imageUrl"
         class="rd-minimap"
-        title="点击定位视野 · 快捷键：+ / - 缩放，0 适应，← / → 切换同名位置，双击画布放大"
-        @pointerdown.stop
+        :class="{ dragging: minimapDragging }"
+        title="按住拖动小地图移动视野 · 快捷键：+ / - 缩放，0 适应，← / → 切换同名位置，双击画布放大"
+        @pointerdown.stop="onMinimapDown"
+        @pointermove.stop="stopPointer"
+        @pointerup.stop="stopPointer"
+        @pointercancel.stop="stopPointer"
         @wheel.stop.prevent
         @contextmenu.stop
-        @click.stop="emit('minimap-click', $event)"
       >
         <img :src="imageUrl" alt="" draggable="false" />
         <span v-if="minimapViewport" class="rd-mini-view" :style="minimapViewport" />
@@ -384,16 +397,35 @@ onBeforeUnmount(() => {
 }
 .rd-minimap {
   position: absolute;
-  left: 14px;
-  bottom: 14px;
+  left: 12px;
+  bottom: 12px;
   z-index: 3;
-  width: clamp(120px, 18vw, 190px);
+  width: clamp(92px, 11vw, 136px);
   border: 1px solid var(--rd-line);
   border-radius: var(--radius-control);
   background: #fff;
   box-shadow: 0 4px 14px rgba(25, 35, 55, 0.12);
   overflow: hidden;
-  cursor: crosshair;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.rd-minimap.dragging {
+  cursor: grabbing;
+}
+:global(html.is-android .reader-workbench .rd-minimap) {
+  left: 8px;
+  bottom: 8px;
+  width: clamp(70px, 9.5vw, 98px);
+  opacity: 0.94;
+}
+@media (max-width: 1080px) {
+  .rd-minimap {
+    left: 10px;
+    bottom: 10px;
+    width: clamp(74px, 12vw, 108px);
+  }
 }
 .rd-minimap img {
   display: block;
@@ -461,6 +493,23 @@ onBeforeUnmount(() => {
 }
 .rd-zoom .fit-btn {
   font-size: 11px;
+}
+:global(html.is-android .reader-workbench .rd-zoom) {
+  right: 8px;
+  bottom: 8px;
+}
+:global(html.is-android .reader-workbench .rd-zoom button) {
+  min-width: 34px;
+  height: 34px;
+  font-size: 16px;
+}
+:global(html.is-android .reader-workbench .rd-zoom .fit-btn) {
+  padding: 0 8px;
+  font-size: 12px;
+}
+:global(html.is-android .reader-workbench .zoom-val) {
+  min-width: 46px;
+  font-size: 12px;
 }
 .zoom-val {
   min-width: 42px;

@@ -5,13 +5,15 @@
  */
 import { computed } from 'vue'
 
-import type { DeviceElectricalInfo } from '../../api/harness'
+import type { DeviceElectricalInfo, DeviceFunctional } from '../../api/harness'
 import { buildElectricalCells } from '../../ui/deviceElectrical'
+import CalcDeviceBadge from '../power/CalcDeviceBadge.vue'
 
 const props = defineProps<{
   info: DeviceElectricalInfo | null
   location: string
   ready: boolean
+  functional?: DeviceFunctional
 }>()
 
 const cells = computed(() => buildElectricalCells(props.info, props.location, props.ready))
@@ -22,7 +24,14 @@ const cells = computed(() => buildElectricalCells(props.info, props.location, pr
     <div class="section-head">
       <b>电气信息</b>
       <span class="note">由端口绑定 · 逻辑连接 · 保险丝 · 接地点 · 信号名自动推导</span>
-      <span class="push"><span class="pill accent">自动</span></span>
+      <span class="push">
+        <CalcDeviceBadge
+          :fuse-id="functional?.fuseId"
+          :box-id="functional?.boxId"
+          :ground-id="functional?.groundId"
+        />
+        <span class="pill accent">自动</span>
+      </span>
     </div>
     <div class="rows">
       <div v-for="cell in cells" :key="cell.key" class="row" :class="cell.tone">

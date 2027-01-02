@@ -183,6 +183,68 @@ export function minimapViewportBox(
   }
 }
 
+/**
+ * 小地图拖动时，指针相对当前视野中心在整页里的偏移（归一化 0–1）。
+ * 指针落在当前视野框内时保留抓取偏移，避免一按下视野就跳到手指下；
+ * 落在框外时偏移为 0，按点击位置直接居中。
+ */
+export function minimapGrabOffset(
+  meta: PdfReaderPage | null,
+  fitScale: number,
+  zoom: number,
+  viewportW: number,
+  viewportH: number,
+  panX: number,
+  panY: number,
+  fx: number,
+  fy: number
+): { dx: number; dy: number } {
+  const none = { dx: 0, dy: 0 }
+  if (!meta || !meta.view.w || !meta.view.h) return none
+  if (viewportW <= 1 || viewportH <= 1) return none
+  const scale = fitScale * zoom
+  if (!Number.isFinite(scale) || scale <= 0) return none
+  const dispW = meta.view.w * scale
+  const dispH = meta.view.h * scale
+  const centerFx = 0.5 - panX / dispW
+  const centerFy = 0.5 - panY / dispH
+  const halfViewW = viewportW / (2 * dispW)
+  const halfViewH = viewportH / (2 * dispH)
+  if (Math.abs(fx - centerFx) <= halfViewW && Math.abs(fy - centerFy) <= halfViewH) {
+    return { dx: fx - centerFx, dy: fy - centerFy }
+  }
+  return none
+}
+
+/**
+ * 把指针在小地图上的比例位置（0–1）换算成新的平移量，
+ * 使视野中心落在「指针位置 − 抓取偏移」处。
+ */
+export function minimapPanForPoint(
+  meta: PdfReaderPage | null,
+  fitScale: number,
+  zoom: number,
+  viewportW: number,
+  viewportH: number,
+  fx: number,
+  fy: number,
+  grabDx = 0,
+  grabDy = 0
+): { panX: number; panY: number } | null {
+  if (!meta || !meta.view.w || !meta.view.h) return null
+  if (viewportW <= 1 || viewportH <= 1) return null
+  const scale = fitScale * zoom
+  if (!Number.isFinite(scale) || scale <= 0) return null
+  const dispW = meta.view.w * scale
+  const dispH = meta.view.h * scale
+  const tx = Math.min(1, Math.max(0, fx - grabDx))
+  const ty = Math.min(1, Math.max(0, fy - grabDy))
+  return {
+    panX: dispW * (0.5 - tx),
+    panY: dispH * (0.5 - ty)
+  }
+}
+
 /** 小地图里当前高亮框中心的标记位置（百分比）。 */
 export function minimapMarkerPos(
   meta: PdfReaderPage | null,

@@ -4,6 +4,7 @@
 //! 分配关系：每条保险丝下挂了哪些孔、负载合计 / 是否过载 / 上游链路 / 所属馈电，
 //! 以及每个搭铁点压了哪些孔、固定形式容量与是否超限。
 
+use carre_core::connector_library::ConnectorLibrary;
 use carre_core::harness::*;
 use serde_json::{json, Value};
 
@@ -14,6 +15,7 @@ pub fn call(name: &str, args: &Value) -> Result<Value, ServiceError> {
     match name {
         "get_power_allocation" => get_power_allocation(args),
         "get_ground_allocation" => get_ground_allocation(args),
+        "get_power_calc" => get_power_calc(args),
         other => Err(ServiceError::new(
             "TOOL_NOT_FOUND",
             format!("未知工具：{other}"),
@@ -103,6 +105,7 @@ fn boxes_json(boxes: &[DistributionBox]) -> Vec<Value> {
                     "code": feed.code,
                     "upstream": feed.upstream,
                     "upstreamPort": feed.upstream_port,
+                    "ratingMa": feed.rating_ma,
                 })).collect::<Vec<_>>(),
             })
         })
@@ -178,8 +181,7 @@ fn get_power_allocation(args: &Value) -> Result<Value, ServiceError> {
     }))
 }
 
-fn ground_use_json(item: &GroundUse) -> Value {
-    let capacity = ground_capacity(&item.ground.mount);
+fn ground_use_json(item: &GroundUse) -> Value {    let capacity = ground_capacity(&item.ground.mount);
     let current_ma: u64 = item
         .members
         .iter()
@@ -242,5 +244,153 @@ fn get_ground_allocation(args: &Value) -> Result<Value, ServiceError> {
         "problems": doc.problems,
         "notes": doc.notes,
         "unreadable": unreadable,
+    }))
+}
+
+fn calc_member_json(item: &CalcMember) -> Value {
+    json!({
+        "harnessId": item.harness_id,
+        "harnessCode": item.harness_code,
+        "connectorId": item.connector_id,
+        "connectorCode": item.connector_code,
+        "pin": item.pin,
+        "signal": item.signal,
+        "desc": item.desc,
+        "kind": item.kind,
+        "currentMa": item.current_ma,
+        "terminal": item.terminal,
+        "terminalRatingMa": item.terminal_rating_ma,
+        "wire": item.wire,
+        "wireAmpacityMa": item.wire_ampacity_ma,
+        "recommendedWire": item.recommended_wire,
+        "deviceId": item.device_id,
+        "devicePort": item.device_port,
+        "title": item.title,
+    })
+}
+
+fn calc_issue_json(item: &CalcIssue) -> Value {
+    json!({
+        "key": item.key,
+        "rule": item.rule,
+        "severity": item.severity,
+        "title": item.title,
+        "detail": item.detail,
+        "fuseId": item.fuse_id,
+        "boxId": item.box_id,
+        "feedCode": item.feed_code,
+        "groundId": item.ground_id,
+        "harnessId": item.harness_id,
+        "connectorId": item.connector_id,
+        "pin": item.pin,
+        "wireId": item.wire_id,
+    })
+}
+
+fn get_power_calc(args: &Value) -> Result<Value, ServiceError> {
+    let project_id = require_str(args, "projectId")?;
+    require_project(&project_id)?;
+    let (harnesses, unreadable) = project_harnesses(&project_id);
+    let saved = load_power(&project_id);
+    let library = ConnectorLibrary::load_default();
+    let profile = load_power_profile(&project_id);
+    let doc = calculate_power_with_profile(
+        &harnesses,
+        &saved.fuses,
+        &saved.grounds,
+        &saved.boxes,
+        &library,
+        unreadable,
+        profile,
+    );
+    let fuses: Vec<Value> = doc
+        .fuses
+        .iter()
+        .map(|item| {
+            json!({
+                "fuse": fuse_json(&item.fuse),
+                "boxId": item.box_id,
+                "boxCode": item.box_code,
+                "boxName": item.box_name,
+                "feedCode": item.feed_code,
+                "feedUpstream": item.feed_upstream,
+                "upstream": item.upstream,
+                "members": item.members.iter().map(calc_member_json).collect::<Vec<_>>(),
+                "loadMa": item.load_ma,
+                "totalMa": item.total_ma,
+                "childFuses": item.child_fuses,
+                "missingCurrent": item.missing_current,
+                "totalComplete": item.total_complete,
+                "requiredMa": item.required_ma,
+                "recommendedFuseMa": item.recommended_fuse_ma,
+                "utilizationPermille": item.utilization_permille,
+                "status": item.status.as_str(),
+            })
+        })
+        .collect();
+    let boxes: Vec<Value> = doc
+        .boxes
+        .iter()
+        .map(|box_| {
+            json!({
+                "boxId": box_.box_id,
+                "code": box_.code,
+                "name": box_.name,
+                "fuseCount": box_.fuse_count,
+                "totalMa": box_.total_ma,
+                "feeds": box_.feeds.iter().map(|feed| json!({
+                    "boxId": feed.box_id,
+                    "boxCode": feed.box_code,
+                    "boxName": feed.box_name,
+                    "code": feed.code,
+                    "upstream": feed.upstream,
+                    "upstreamPort": feed.upstream_port,
+                    "ratingMa": feed.rating_ma,
+                    "fuseIds": feed.fuse_ids,
+                    "loadMa": feed.load_ma,
+                    "totalMa": feed.total_ma,
+                    "missingCurrent": feed.missing_current,
+                    "requiredMa": feed.required_ma,
+                    "overloaded": feed.overloaded,
+                })).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let grounds: Vec<Value> = doc
+        .grounds
+        .iter()
+        .map(|item| {
+            json!({
+                "ground": ground_json(&item.ground),
+                "capacity": item.capacity,
+                "count": item.count,
+                "crowded": item.crowded,
+                "members": item.members.iter().map(pin_use_json).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let s = &doc.summary;
+    Ok(json!({
+        "projectId": project_id,
+        "profile": { "loadFactorPct": doc.profile.load_factor_pct },
+        "summary": {
+            "fuseCount": s.fuse_count,
+            "loadedFuseCount": s.loaded_fuse_count,
+            "spareFuseCount": s.spare_fuse_count,
+            "overloadedFuses": s.overloaded_fuses,
+            "missingRatingFuses": s.missing_rating_fuses,
+            "unknownFuses": s.unknown_fuses,
+            "feedCount": s.feed_count,
+            "overloadedFeeds": s.overloaded_feeds,
+            "groundCount": s.ground_count,
+            "crowdedGrounds": s.crowded_grounds,
+            "errorCount": s.error_count,
+            "warningCount": s.warning_count,
+        },
+        "fuses": fuses,
+        "boxes": boxes,
+        "grounds": grounds,
+        "issues": doc.issues.iter().map(calc_issue_json).collect::<Vec<_>>(),
+        "unreadable": doc.unreadable,
     }))
 }

@@ -30,6 +30,7 @@ import {
   type ReaderOccurrence
 } from '../../ui/pdfReader'
 import { minimapMarkersFor, readerNoTextNotice } from '../../ui/pdfReaderDisplay'
+import { isAndroidClient } from '../../ui/platform'
 import PdfReaderTopBar from './PdfReaderTopBar.vue'
 import PdfReaderCategoryPanel from './PdfReaderCategoryPanel.vue'
 import PdfReaderCanvasStage from './PdfReaderCanvasStage.vue'
@@ -70,11 +71,63 @@ const page = ref<PdfReaderPage | null>(null)
 const loading = ref(false)
 const errorText = ref('')
 
-const leftOpen = ref(true)
-const rightOpen = ref(true)
+const COMPACT_QUERY = '(max-width: 1080px)'
+function matchesCompactQuery(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  return window.matchMedia(COMPACT_QUERY).matches
+}
+
+// Android 平板与窄窗口都用抽屉：默认收起两侧栏，把画布让出来。
+const compactLayout = ref(isAndroidClient() || matchesCompactQuery())
+const leftOpen = ref(!compactLayout.value)
+const rightOpen = ref(!compactLayout.value)
 const selectedKey = ref('')
 const occIndex = ref(0)
 const categoryPanelRef = ref<InstanceType<typeof PdfReaderCategoryPanel> | null>(null)
+let narrowQuery: MediaQueryList | null = null
+
+function toggleLeft(): void {
+  if (compactLayout.value) {
+    const next = !leftOpen.value
+    leftOpen.value = next
+    if (next) rightOpen.value = false
+  } else {
+    leftOpen.value = !leftOpen.value
+  }
+}
+
+function toggleRight(): void {
+  if (compactLayout.value) {
+    const next = !rightOpen.value
+    rightOpen.value = next
+    if (next) leftOpen.value = false
+  } else {
+    rightOpen.value = !rightOpen.value
+  }
+}
+
+function closeCompactDrawers(): void {
+  if (!compactLayout.value) return
+  leftOpen.value = false
+  rightOpen.value = false
+}
+
+function closeCompactDrawersOnNewPdf(): void {
+  if (compactLayout.value) closeCompactDrawers()
+}
+
+function onNarrowQueryChange(event: MediaQueryListEvent): void {
+  const next = isAndroidClient() || event.matches
+  if (next === compactLayout.value) return
+  compactLayout.value = next
+  if (next) {
+    leftOpen.value = false
+    rightOpen.value = false
+  } else {
+    leftOpen.value = true
+    rightOpen.value = true
+  }
+}
 
 const buckets = computed<ReaderCategoryBucket[]>(() => {
   const meta = page.value
@@ -135,11 +188,12 @@ const {
   layerStyle,
   zoomLabel,
   minimapViewport,
+  minimapDragging,
   setViewportEl,
   resetView,
   zoomBy,
   onWheel,
-  onMinimapClick,
+  onMinimapPointerDown,
   onViewportDblClick,
   onPointerDown,
   onPointerMove,
@@ -227,6 +281,7 @@ async function openPdf(path: string): Promise<void> {
     page.value = null
     revokeImageUrl()
     resetPageState()
+    closeCompactDrawersOnNewPdf()
     // 旧版本可能把 content:// 直接记进历史：升级成真实路径后删掉旧条目，避免出现两条。
     if (path !== resolved) removePdf(path)
     rememberPdf(resolved)
@@ -266,7 +321,12 @@ async function changePage(delta: number): Promise<void> {
 async function selectGroup(group: ReaderGroup): Promise<void> {
   selectedKey.value = group.key
   occIndex.value = 0
-  if (!rightOpen.value) rightOpen.value = true
+  if (compactLayout.value) {
+    // 触屏抽屉：选完先收起分类，不自动再弹右侧信息遮住图纸；需要详情点顶栏「信息」。
+    leftOpen.value = false
+  } else if (!rightOpen.value) {
+    rightOpen.value = true
+  }
   await nextTick()
   void focusOccurrence(group.occurrences[0])
 }
@@ -296,6 +356,11 @@ function isEditableTarget(target: EventTarget | null): boolean {
 function onKeyDown(event: KeyboardEvent): void {
   if (rulesOpen.value || event.ctrlKey || event.metaKey || event.altKey) return
   if (isEditableTarget(event.target)) return
+  if (event.key === 'Escape' && compactLayout.value && (leftOpen.value || rightOpen.value)) {
+    event.preventDefault()
+    closeCompactDrawers()
+    return
+  }
   if (!page.value) return
   if (event.key === '+' || event.key === '=') {
     event.preventDefault()
@@ -336,10 +401,16 @@ function saveRules(next: ReaderConfig): void {
 
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown)
+  if (typeof window.matchMedia === 'function') {
+    narrowQuery = window.matchMedia(COMPACT_QUERY)
+    narrowQuery.addEventListener('change', onNarrowQueryChange)
+  }
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeyDown)
+  narrowQuery?.removeEventListener('change', onNarrowQueryChange)
+  narrowQuery = null
   pageSeq += 1
   disposeDetail()
   disposePageImage()
@@ -366,12 +437,17 @@ onBeforeUnmount(() => {
       @remove-recent="removePdf"
       @clear-recent="clearPdfs"
       @change-page="changePage"
-      @toggle-left="leftOpen = !leftOpen"
-      @toggle-right="rightOpen = !rightOpen"
+      @toggle-left="toggleLeft"
+      @toggle-right="toggleRight"
       @open-rules="rulesOpen = true"
     />
 
-    <div class="rd-main">
+    <div class="rd-main" :class="{ 'is-compact': compactLayout }">
+      <div
+        v-if="compactLayout && (leftOpen || rightOpen)"
+        class="rd-mask"
+        @click="closeCompactDrawers"
+      ></div>
       <PdfReaderCategoryPanel
         v-show="leftOpen"
         ref="categoryPanelRef"
@@ -379,7 +455,9 @@ onBeforeUnmount(() => {
         :buckets="buckets"
         :no-text-notice="noTextNotice"
         :selected-key="selectedKey"
+        :compact="compactLayout"
         @select="selectGroup"
+        @close="leftOpen = false"
       />
 
       <PdfReaderCanvasStage
@@ -391,6 +469,7 @@ onBeforeUnmount(() => {
         :layer-style="layerStyle"
         :minimap-viewport="minimapViewport"
         :minimap-markers="minimapMarkers"
+        :minimap-dragging="minimapDragging"
         :selected-occurrences="selectedOccurrences"
         :active-occurrence="activeOccurrence"
         :no-text-notice="noTextNotice"
@@ -406,7 +485,7 @@ onBeforeUnmount(() => {
         @pointermove="onPointerMove"
         @pointerup="onPointerUp"
         @viewport-dblclick="onViewportDblClick"
-        @minimap-click="onMinimapClick"
+        @minimap-pointerdown="onMinimapPointerDown"
         @zoom-by="zoomBy"
         @reset-view="resetView"
       />
@@ -419,8 +498,10 @@ onBeforeUnmount(() => {
         :selected-occurrences="selectedOccurrences"
         :occ-index="occIndex"
         :active-occurrence="activeOccurrence"
+        :compact="compactLayout"
         @step-occurrence="stepOccurrence"
         @jump-occurrence="jumpToOccurrence"
+        @close="rightOpen = false"
       />
     </div>
 
@@ -495,7 +576,17 @@ onBeforeUnmount(() => {
 .rd-main {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   display: flex;
   position: relative;
+  overflow: hidden;
+}
+.rd-mask {
+  position: absolute;
+  inset: 0;
+  /* 必须压住画布内的小地图(z3) / 缩放条(z2) / 提示条(z4)，抽屉与顶栏再高一层。 */
+  z-index: 5;
+  background: rgba(15, 23, 42, 0.28);
+  touch-action: manipulation;
 }
 </style>

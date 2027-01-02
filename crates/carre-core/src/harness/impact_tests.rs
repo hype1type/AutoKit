@@ -369,6 +369,7 @@ fn device_impact_full_reports_logical_wires_and_upstream_refs() {
             code: "BAT".into(),
             upstream: "BAT".into(),
             upstream_port: "d-bat:B+".into(),
+        rating_ma: None,
         }],
         ..Default::default()
     }];

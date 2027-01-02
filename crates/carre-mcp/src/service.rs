@@ -206,7 +206,10 @@ impl Service {
         ) {
             return connector_online::call(name, args);
         }
-        if matches!(name, "get_power_allocation" | "get_ground_allocation") {
+        if matches!(
+            name,
+            "get_power_allocation" | "get_ground_allocation" | "get_power_calc"
+        ) {
             return power_tools::call(name, args);
         }
         if name.starts_with("search_")
