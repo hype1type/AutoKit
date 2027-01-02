@@ -5,7 +5,7 @@
  * 都没命中的落到「其他」兜底。线号这一类先用正则粗筛（端子号形态），
  * 过了正则再复用设置里的端子代号册（`matchSignalLoose`，全匹配优先 + 前缀流水号兜底）。
  */
-import type { PdfReaderText } from '../api/pdf'
+import type { PdfReaderRect, PdfReaderText } from '../api/pdf'
 import {
   matchSignalLoose,
   type SignalLooseMatch,
@@ -341,6 +341,47 @@ export function classifyReaderTexts(
       total: totals.get(category.id) ?? 0
     }
   })
+}
+
+/**
+ * AutoCAD 导出的 SHX `/Square` 批注外框并不是贴着文字笔画的：
+ * 左 / 上 / 右 / 下各留了一圈固定磅值的空白（实测约 3.6 / 2.25 / 2.5 / 3.85 pt，
+ * 小到单个数字、大到几十磅的中文标题都一样），所以小子号的框看起来格外大。
+ * 这里先剪掉这圈空白，再往文字外留 `OUT` pt 的呼吸边，得到贴着文字的框。
+ * 剪裁量再按外框比例封顶，避免遇到本来就贴边的异常小框被剪穿。
+ */
+const SHX_RECT_GAP = { left: 3.6, top: 2.25, right: 2.5, bottom: 3.85 }
+const READER_BOX_OUT = 1.1
+const MAX_TRIM_RATIO = 0.34
+
+export function tightenShxRect(rect: PdfReaderRect): PdfReaderRect {
+  const capX = rect.w * MAX_TRIM_RATIO
+  const capY = rect.h * MAX_TRIM_RATIO
+  const tl = Math.min(Math.max(0, SHX_RECT_GAP.left - READER_BOX_OUT), capX)
+  const tr = Math.min(Math.max(0, SHX_RECT_GAP.right - READER_BOX_OUT), capX)
+  const tt = Math.min(Math.max(0, SHX_RECT_GAP.top - READER_BOX_OUT), capY)
+  const tb = Math.min(Math.max(0, SHX_RECT_GAP.bottom - READER_BOX_OUT), capY)
+  const w = Math.max(0.5, rect.w - tl - tr)
+  const h = Math.max(0.5, rect.h - tt - tb)
+  return { x: rect.x + tl, y: rect.y + tt, w, h }
+}
+
+/**
+ * 画布尺寸变化（如收起/展开左右侧栏）时，保持页面的实际显示比例不变。
+ * zoom 是相对“适应视口”的倍率，视口一变 fitScale 就会变；这里按
+ * oldZoom * oldFit 算出原实际比例，再换算成新视口下的倍率。
+ */
+export function holdZoomOnResize(
+  oldZoom: number,
+  oldFit: number,
+  newFit: number,
+  min: number,
+  max: number
+): number {
+  if (!(oldFit > 0) || !(newFit > 0) || !(oldZoom > 0)) return oldZoom
+  const next = (oldZoom * oldFit) / newFit
+  if (!Number.isFinite(next)) return oldZoom
+  return Math.min(max, Math.max(min, next))
 }
 
 /** 页面显示坐标 pt → mm（给右侧信息区显示）。 */

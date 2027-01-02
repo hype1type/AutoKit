@@ -33,6 +33,28 @@ fn rect_union_and_clamp() {
 }
 
 #[test]
+fn annot_scan_counts_subtypes_and_unknown() {
+    let mut scan = AnnotScan {
+        total: 0,
+        subtypes: Vec::new(),
+    };
+    scan.record("Square");
+    scan.record("FreeText");
+    scan.record("Square");
+    scan.record("");
+    scan.subtypes
+        .sort_by(|a, b| b.count.cmp(&a.count).then(a.subtype.cmp(&b.subtype)));
+    assert_eq!(scan.total, 4);
+    assert_eq!(
+        scan.subtypes
+            .iter()
+            .map(|it| (it.subtype.as_str(), it.count))
+            .collect::<Vec<_>>(),
+        vec![("Square", 2), ("FreeText", 1), ("未知", 1)]
+    );
+}
+
+#[test]
 fn map_rect_applies_y_flip() {
     // PDF 用户空间 y 向上 → 页面显示 y 向下：高 100 的页面，y=10..30 变 70..90。
     let cov = [1.0, 0.0, 0.0, -1.0, 0.0, 100.0];

@@ -130,6 +130,12 @@ export interface PdfReaderText {
   subtype: string
 }
 
+/** 按 `/Subtype` 统计的批注数量。 */
+export interface PdfReaderAnnotSubtype {
+  subtype: string
+  count: number
+}
+
 /** 一页的读图数据。 */
 export interface PdfReaderPage {
   index: number
@@ -140,6 +146,9 @@ export interface PdfReaderPage {
   content: PdfReaderRect
   trimmed: boolean
   texts: PdfReaderText[]
+  /** `/Annots` 里的批注总数（含不认识的类型）。 */
+  annotationTotal: number
+  annotationSubtypes: PdfReaderAnnotSubtype[]
 }
 
 export interface PdfReaderOpen {

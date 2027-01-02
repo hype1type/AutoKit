@@ -11,6 +11,7 @@ import { ElMessage } from 'element-plus'
 
 import {
   READER_MATCH_MODES,
+  classifyReaderTexts,
   compilePattern,
   defaultReaderConfig,
   splitPatterns,
@@ -18,12 +19,20 @@ import {
   type ReaderCategory,
   type ReaderConfig
 } from '../../ui/pdfReader'
+import type { PdfReaderText } from '../../api/pdf'
+import type { SignalRule } from '../../ui/signalRules'
+import PdfReaderRulesCategoryList from './PdfReaderRulesCategoryList.vue'
+import PdfReaderRulesPreview from './PdfReaderRulesPreview.vue'
 
 const props = defineProps<{
   modelValue: boolean
   config: ReaderConfig
   /** 当前端子代号册名（没有自定义册时就是内置 DIN）。 */
   bookLabel: string
+  /** 当前页批注文字：规则弹窗里实时试跑用。 */
+  texts: PdfReaderText[]
+  /** 当前生效的端子代号册规则。 */
+  terminalRules: SignalRule[]
 }>()
 
 const emit = defineEmits<{
@@ -57,23 +66,6 @@ const editableCategories = computed(() =>
   draft.value.categories.filter((cat) => cat.kind === 'regex')
 )
 
-function patternErrors(cat: ReaderCategory): string[] {
-  const errors: string[] = []
-  cat.patterns.forEach((pattern, idx) => {
-    if (!pattern.trim()) {
-      errors.push(`第 ${idx + 1} 条为空表达式`)
-      return
-    }
-    const res = compilePattern(pattern.trim())
-    if (!res.ok) errors.push(`第 ${idx + 1} 条：${res.error}`)
-  })
-  return errors
-}
-
-function setPatterns(cat: ReaderCategory, text: string): void {
-  cat.patterns = splitPatterns(text)
-}
-
 function moveCategory(index: number, delta: number): void {
   const list = draft.value.categories
   const target = index + delta
@@ -85,9 +77,20 @@ function moveCategory(index: number, delta: number): void {
   list[target] = tmp
 }
 
-function removeCategory(cat: ReaderCategory): void {
-  if (cat.kind !== 'regex') return
-  draft.value.categories = draft.value.categories.filter((item) => item.id !== cat.id)
+function removeCategoryById(id: string): void {
+  const cat = draft.value.categories.find((item) => item.id === id)
+  if (!cat || cat.kind !== 'regex') return
+  draft.value.categories = draft.value.categories.filter((item) => item.id !== id)
+}
+
+function updateName(id: string, value: string): void {
+  const cat = draft.value.categories.find((item) => item.id === id)
+  if (cat) cat.name = value
+}
+
+function updatePatterns(id: string, value: string): void {
+  const cat = draft.value.categories.find((item) => item.id === id)
+  if (cat) cat.patterns = splitPatterns(value)
 }
 
 function addCategory(): void {
@@ -138,13 +141,37 @@ const invalidCount = computed(() => {
   }
   return n
 })
+
+/** 按当前草稿规则（哪怕还没保存）试跑当前页全部批注文字。 */
+const previewBuckets = computed(() => {
+  if (!props.modelValue || !props.texts.length) return []
+  return classifyReaderTexts(
+    props.texts,
+    draft.value.categories,
+    props.terminalRules,
+    draft.value.matchMode
+  )
+})
+
+const previewByCat = computed(() => {
+  const map = new Map<string, { groups: number; total: number; samples: string[] }>()
+  for (const bucket of previewBuckets.value) {
+    map.set(bucket.category.id, {
+      groups: bucket.groups.length,
+      total: bucket.total,
+      samples: bucket.groups.slice(0, 3).map((g) => g.text)
+    })
+  }
+  return map
+})
 </script>
 
 <template>
   <el-dialog
     :model-value="modelValue"
     title="读图 · 分类规则"
-    width="720px"
+    width="min(920px, 94vw)"
+    top="5vh"
     append-to-body
     destroy-on-close
     class="reader-rules-dialog"
@@ -176,84 +203,32 @@ const invalidCount = computed(() => {
         </div>
       </div>
 
-      <div class="cat-head">
-        <span class="block-title">分类顺序与正则</span>
-        <button type="button" class="mini-btn" @click="addCategory">＋ 添加分类</button>
-      </div>
-
-      <div class="cat-list">
-        <div
-          v-for="(cat, idx) in draft.categories"
-          :key="cat.id"
-          class="cat-row"
-          :class="{ fallback: cat.kind === 'fallback', terminal: cat.kind === 'terminal' }"
-        >
-          <div class="cat-order">
-            <span class="order-num">{{ idx + 1 }}</span>
-            <button
-              type="button"
-              class="arrow-btn"
-              title="上移"
-              :disabled="idx === 0 || cat.kind === 'fallback' || draft.categories[idx - 1]?.kind === 'fallback'"
-              @click="moveCategory(idx, -1)"
-            >↑</button>
-            <button
-              type="button"
-              class="arrow-btn"
-              title="下移"
-              :disabled="cat.kind === 'fallback' || draft.categories[idx + 1]?.kind === 'fallback'"
-              @click="moveCategory(idx, 1)"
-            >↓</button>
+      <div class="rules-split">
+        <div class="rules-left">
+          <div class="cat-head">
+            <span class="block-title">分类顺序与正则</span>
+            <button type="button" class="mini-btn" @click="addCategory">＋ 添加分类</button>
           </div>
 
-          <div class="cat-main">
-            <div class="cat-line">
-              <input
-                v-if="cat.kind === 'regex'"
-                v-model="cat.name"
-                class="cat-name-input"
-                maxlength="20"
-                placeholder="分类名称"
-              />
-              <strong v-else class="cat-name">{{ cat.name }}</strong>
-              <span v-if="cat.kind === 'terminal'" class="cat-badge">正则粗筛 + 端子解析</span>
-              <span v-else-if="cat.kind === 'fallback'" class="cat-badge muted">兜底（固定在最后）</span>
-              <span v-else class="cat-badge muted">正则 {{ cat.patterns.length }} 条</span>
-              <button
-                v-if="cat.kind === 'regex'"
-                type="button"
-                class="del-btn"
-                title="删除这个分类"
-                @click="removeCategory(cat)"
-              >删除</button>
-            </div>
+          <PdfReaderRulesCategoryList
+            :categories="draft.categories"
+            :texts-count="texts.length"
+            :preview-by-cat="previewByCat"
+            @update-name="updateName"
+            @update-patterns="updatePatterns"
+            @move="moveCategory"
+            @remove="removeCategoryById"
+          />
+        </div>
 
-            <template v-if="cat.kind !== 'fallback'">
-              <textarea
-                class="pattern-input"
-                rows="2"
-                spellcheck="false"
-                :placeholder="
-                  cat.kind === 'terminal'
-                    ? '端子号粗筛正则（每行一条，OR 关系），过了正则再查端子代号册'
-                    : '每行一条正则（多条为 OR 关系），例如：^左前|右后$'
-                "
-                :value="cat.patterns.join('\n')"
-                @input="setPatterns(cat, ($event.target as HTMLTextAreaElement).value)"
-              />
-              <div v-if="patternErrors(cat).length" class="pattern-error">
-                {{ patternErrors(cat)[0] }}
-              </div>
-            </template>
-            <p v-if="cat.kind === 'terminal'" class="cat-note">
-              先用上面的正则粗筛端子号（不命中就不做端子解析），再用设置里的端子代号册解析：
-              全匹配优先；开启前缀匹配时，图里的 <code>12345</code> 可按 <code>12</code> +
-              流水号 <code>345</code> 认出。
-            </p>
-            <p v-else-if="cat.kind === 'fallback'" class="cat-note">
-              未命中上面任何分类的文字都会集中在这里。
-            </p>
-          </div>
+        <div class="rules-right">
+          <PdfReaderRulesPreview
+            :texts="texts"
+            :buckets="previewBuckets"
+            :categories="draft.categories"
+            :match-mode="draft.matchMode"
+            :terminal-rules="terminalRules"
+          />
         </div>
       </div>
 
@@ -288,41 +263,43 @@ const invalidCount = computed(() => {
 .rules-body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
+  max-height: calc(100vh - 180px);
+  overflow: auto;
   color: var(--el-text-color-primary, #1d2433);
 }
 .rules-tip {
   margin: 0;
   font-size: 12px;
   color: var(--el-text-color-secondary, #697589);
-  line-height: 1.6;
+  line-height: 1.5;
 }
 .block-title {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: var(--font-weight-semibold);
 }
 .mode-block {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 6px;
+  padding: 8px 10px;
   border: 1px solid var(--el-border-color-lighter, #e4e7ed);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   background: var(--el-fill-color-lighter, #fafafa);
 }
 .mode-options {
   display: flex;
-  gap: 10px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 .mode-card {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  flex: 1 1 260px;
-  padding: 8px 10px;
+  gap: 6px;
+  flex: 1 1 230px;
+  padding: 6px 8px;
   border: 1px solid var(--el-border-color, #dcdfe6);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--el-bg-color, #fff);
   cursor: pointer;
 }
@@ -354,127 +331,20 @@ const invalidCount = computed(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-}
-.cat-list {
-  display: flex;
-  flex-direction: column;
   gap: 8px;
-  max-height: 320px;
-  overflow: auto;
-  padding-right: 2px;
 }
-.cat-row {
-  display: flex;
+.rules-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(220px, 0.85fr);
   gap: 10px;
-  padding: 8px 10px;
-  border: 1px solid var(--el-border-color-lighter, #e4e7ed);
-  border-radius: 8px;
-  background: var(--el-bg-color, #fff);
+  align-items: start;
 }
-.cat-row.fallback {
-  background: var(--el-fill-color-light, #f5f7fa);
-}
-.cat-order {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  width: 24px;
-  flex: none;
-}
-.order-num {
-  font-size: 11px;
-  color: var(--el-text-color-secondary, #909399);
-}
-.arrow-btn {
-  width: 22px;
-  height: 20px;
-  padding: 0;
-  border: 1px solid var(--el-border-color, #dcdfe6);
-  border-radius: 4px;
-  background: var(--el-bg-color, #fff);
-  color: var(--el-text-color-regular, #3b4557);
-  cursor: pointer;
-  line-height: 1;
-}
-.arrow-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-.cat-main {
-  flex: 1;
+.rules-left,
+.rules-right {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-}
-.cat-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.cat-name {
-  font-size: 13px;
-}
-.cat-name-input {
-  width: 160px;
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--el-border-color, #dcdfe6);
-  border-radius: 4px;
-  background: var(--el-bg-color, #fff);
-  color: inherit;
-  font-size: 13px;
-}
-.cat-badge {
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--el-color-primary-light-9, #eaf0fb);
-  color: var(--el-color-primary, #34509b);
-  white-space: nowrap;
-}
-.cat-badge.muted {
-  background: var(--el-fill-color, #f0f2f5);
-  color: var(--el-text-color-secondary, #697589);
-}
-.del-btn {
-  margin-left: auto;
-  border: 0;
-  background: transparent;
-  color: var(--el-color-danger, #d24a41);
-  font-size: 12px;
-  cursor: pointer;
-}
-.pattern-input {
-  width: 100%;
-  box-sizing: border-box;
-  resize: vertical;
-  min-height: 46px;
-  padding: 6px 8px;
-  border: 1px solid var(--el-border-color, #dcdfe6);
-  border-radius: 5px;
-  background: var(--el-bg-color, #fff);
-  color: inherit;
-  font-family: var(--dw-mono, Consolas, monospace);
-  font-size: 12px;
-  line-height: 1.5;
-}
-.pattern-error {
-  font-size: 11px;
-  color: var(--el-color-danger, #d24a41);
-}
-.cat-note {
-  margin: 0;
-  font-size: 12px;
-  color: var(--el-text-color-secondary, #697589);
-  line-height: 1.55;
-}
-.cat-note code {
-  font-family: var(--dw-mono, Consolas, monospace);
-  padding: 0 3px;
-  border-radius: 3px;
-  background: var(--el-fill-color, #f0f2f5);
+  gap: 7px;
 }
 .margin-row {
   display: flex;
@@ -487,7 +357,7 @@ const invalidCount = computed(() => {
   height: 26px;
   padding: 0 6px;
   border: 1px solid var(--el-border-color, #dcdfe6);
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: var(--el-bg-color, #fff);
   color: inherit;
 }
@@ -510,7 +380,7 @@ const invalidCount = computed(() => {
   height: 28px;
   padding: 0 12px;
   border: 1px solid var(--el-border-color, #dcdfe6);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--el-bg-color, #fff);
   color: var(--el-text-color-regular, #3b4557);
   font-size: 12px;
@@ -528,5 +398,10 @@ const invalidCount = computed(() => {
 .mini-btn.primary:hover {
   opacity: 0.9;
   color: #fff;
+}
+@media (max-width: 640px) {
+  .rules-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

@@ -5,13 +5,22 @@ import {
   classifyReaderTexts,
   compilePattern,
   defaultReaderConfig,
+  holdZoomOnResize,
   normalizeReaderConfig,
   splitPatterns,
+  tightenShxRect,
   validateReaderConfig,
   type ReaderCategory,
   type ReaderConfig
 } from '../src/ui/pdfReader'
 import type { SignalRule } from '../src/ui/signalRules'
+import {
+  minimapMarkersFor,
+  normalizeRecentPdfs,
+  recentPdfName,
+  rememberRecentPdf,
+  removeRecentPdf
+} from '../src/ui/pdfReaderDisplay'
 
 function text(id: number, content: string, x = id * 10): PdfReaderText {
   return {
@@ -228,3 +237,106 @@ describe('分类配置校验与归一', () => {
     expect(bad.ok).toBe(false)
   })
 })
+
+describe('读图小地图：选中文本的全部位置用圆点标出', () => {
+  const meta = {
+    index: 0,
+    width: 100,
+    height: 100,
+    rotation: 0,
+    view: { x: 0, y: 0, w: 100, h: 100 },
+    content: { x: 0, y: 0, w: 100, h: 100 },
+    trimmed: false,
+    texts: [],
+    annotationTotal: 0,
+    annotationSubtypes: []
+  }
+
+  function occurrence(id: number, x: number) {
+    const item = text(id, '左前', x)
+    return { item, text: item.text, terminal: null }
+  }
+
+  it('全部出现位置都生成标记，只有当前项是 active', () => {
+    const marks = minimapMarkersFor(meta, [occurrence(1, 10), occurrence(2, 50), occurrence(3, 80)], 2)
+    expect(marks.map((m) => m.id)).toEqual([1, 2, 3])
+    expect(marks.filter((m) => m.active).map((m) => m.id)).toEqual([2])
+    // 框中心 = x + inset 2.4 + (30 - inset*2)/2 = x + 15
+    expect(marks[0].left).toBe('25%')
+    expect(marks[1].left).toBe('65%')
+  })
+
+  it('当前项为空时没有红色标记，但浅色位置仍然保留', () => {
+    const marks = minimapMarkersFor(meta, [occurrence(1, 10)], null)
+    expect(marks).toHaveLength(1)
+    expect(marks[0].active).toBe(false)
+  })
+})
+
+describe('读图历史：最近打开记录归一与排序', () => {
+  it('去掉空值 / 非字符串 / 重复项，并限制条数', () => {
+    expect(normalizeRecentPdfs(['a.pdf', '', 'a.pdf', 3, 'b.pdf'], 2)).toEqual(['a.pdf', 'b.pdf'])
+    expect(normalizeRecentPdfs('bad')).toEqual([])
+  })
+
+  it('重新打开已存在路径时挪到最前，不重复', () => {
+    expect(rememberRecentPdf(['a.pdf', 'b.pdf', 'c.pdf'], 'b.pdf')).toEqual([
+      'b.pdf',
+      'a.pdf',
+      'c.pdf'
+    ])
+    expect(rememberRecentPdf(['a.pdf', 'b.pdf'], 'c.pdf', 2)).toEqual(['c.pdf', 'a.pdf'])
+  })
+
+  it('移除一条记录，文件名取路径最后一段', () => {
+    expect(removeRecentPdf(['a.pdf', 'b.pdf'], 'a.pdf')).toEqual(['b.pdf'])
+    expect(recentPdfName('E:\\Software\\pdf\\drawing.pdf')).toBe('drawing.pdf')
+    expect(recentPdfName('/storage/emulated/0/drawing.pdf')).toBe('drawing.pdf')
+  })
+})
+
+describe('读图高亮框：Square 批注收紧到文字外一点点', () => {
+  it('大标题：剪掉批注外框四周的固定留白，只往外留约 1.1pt', () => {
+    const r = tightenShxRect({ x: 100, y: 50, w: 53, h: 26 })
+    expect(r.x).toBeCloseTo(102.5)
+    expect(r.y).toBeCloseTo(51.15)
+    expect(r.w).toBeCloseTo(49.1)
+    expect(r.h).toBeCloseTo(22.1)
+  })
+
+  it('小数字框：按比例封顶，不会把自己剪穿', () => {
+    const r = tightenShxRect({ x: 10, y: 20, w: 7, h: 8 })
+    expect(r.x).toBeCloseTo(12.38)
+    expect(r.y).toBeCloseTo(21.15)
+    expect(r.w).toBeCloseTo(3.22)
+    expect(r.h).toBeCloseTo(4.13)
+    expect(r.w).toBeGreaterThan(0.5)
+    expect(r.h).toBeGreaterThan(0.5)
+  })
+
+  it('极小框保留最小尺寸，不出现负宽高', () => {
+    const r = tightenShxRect({ x: 0, y: 0, w: 1, h: 1 })
+    expect(r.w).toBeGreaterThanOrEqual(0.5)
+    expect(r.h).toBeGreaterThanOrEqual(0.5)
+  })
+})
+
+describe('侧栏开合改变画布尺寸时，保持页面实际显示比例', () => {
+  it('收起侧栏后 fit 变大，zoom 相应调小，显示比例不变', () => {
+    const next = holdZoomOnResize(1, 0.5, 0.6, 0.35, 40)
+    expect(next * 0.6).toBeCloseTo(1 * 0.5)
+    expect(next).toBeCloseTo(0.8333, 3)
+  })
+
+  it('展开侧栏后 fit 变小，zoom 相应调大，显示比例不变', () => {
+    const next = holdZoomOnResize(1.8, 0.6, 0.45, 0.35, 40)
+    expect(next * 0.45).toBeCloseTo(1.8 * 0.6)
+    expect(next).toBeCloseTo(2.4)
+  })
+
+  it('换算超出缩放上下限时按边界收敛，非法输入保持原值', () => {
+    expect(holdZoomOnResize(20, 0.8, 0.4, 0.35, 40)).toBe(40)
+    expect(holdZoomOnResize(1, 0, 0.5, 0.35, 40)).toBe(1)
+  })
+})
+

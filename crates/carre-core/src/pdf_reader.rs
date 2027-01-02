@@ -93,8 +93,16 @@ pub struct ReaderText {
     pub subtype: String,
 }
 
+/// 批注子类型统计（异常提示用：告诉用户这一页到底是什么批注）。
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct ReaderAnnotSubtype {
+    pub subtype: String,
+    pub count: usize,
+}
+
 /// 一页的读图数据。
 #[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ReaderPage {
     pub index: usize,
     /// 页面显示尺寸（pt）。
@@ -110,6 +118,10 @@ pub struct ReaderPage {
     pub trimmed: bool,
     /// 这一页读到的 SHX 批注文字。
     pub texts: Vec<ReaderText>,
+    /// 这一页 `/Annots` 里的批注总数（含不认识的类型）。
+    pub annotation_total: usize,
+    /// 按 `/Subtype` 统计的批注数量。
+    pub annotation_subtypes: Vec<ReaderAnnotSubtype>,
 }
 
 /// 打开一份读图 PDF，只返回页数（重活留给下一步按页读）。
@@ -139,7 +151,7 @@ pub fn reader_page(path: &str, index: usize, margin_mm: Option<f64>) -> Result<R
     let rotation = rotation_degrees(&page);
 
     let cov = page_covariant(&page);
-    let mut texts = read_shx_texts(&page, cov);
+    let (mut texts, annot) = read_shx_texts(&page, cov);
     texts.sort_by(|a, b| {
         a.rect
             .y
@@ -195,6 +207,8 @@ pub fn reader_page(path: &str, index: usize, margin_mm: Option<f64>) -> Result<R
         content,
         trimmed,
         texts,
+        annotation_total: annot.total,
+        annotation_subtypes: annot.subtypes,
     })
 }
 
@@ -268,20 +282,46 @@ pub fn reader_render(
 // 批注读取
 // ----------------------------------------------------------------------
 
-fn read_shx_texts(page: &Page<'_>, cov: [f64; 6]) -> Vec<ReaderText> {
+struct AnnotScan {
+    total: usize,
+    subtypes: Vec<ReaderAnnotSubtype>,
+}
+
+impl AnnotScan {
+    fn record(&mut self, subtype: &str) {
+        self.total += 1;
+        let name = if subtype.is_empty() { "未知" } else { subtype };
+        if let Some(entry) = self.subtypes.iter_mut().find(|it| it.subtype == name) {
+            entry.count += 1;
+        } else {
+            self.subtypes.push(ReaderAnnotSubtype {
+                subtype: name.to_string(),
+                count: 1,
+            });
+        }
+    }
+}
+
+fn read_shx_texts(page: &Page<'_>, cov: [f64; 6]) -> (Vec<ReaderText>, AnnotScan) {
+    let mut scan = AnnotScan {
+        total: 0,
+        subtypes: Vec::new(),
+    };
     let raw: &Dict<'_> = page.raw();
     let Some(annots) = raw.get::<Array<'_>>(b"Annots") else {
-        return Vec::new();
+        return (Vec::new(), scan);
     };
     let mut out: Vec<ReaderText> = Vec::new();
     for obj in annots.iter::<Object<'_>>() {
         let Some(dict) = obj.into_dict() else {
+            scan.record("");
             continue;
         };
         let subtype = dict
             .get::<hayro::hayro_syntax::object::Name<'_>>(b"Subtype")
             .map(|n| n.as_str().to_string())
             .unwrap_or_default();
+        scan.record(&subtype);
         if subtype != "Square" && subtype != "FreeText" {
             continue;
         }
@@ -324,7 +364,8 @@ fn read_shx_texts(page: &Page<'_>, cov: [f64; 6]) -> Vec<ReaderText> {
             subtype,
         });
     }
-    out
+    scan.subtypes.sort_by(|a, b| b.count.cmp(&a.count).then(a.subtype.cmp(&b.subtype)));
+    (out, scan)
 }
 
 fn same_box(a: &ReaderRect, b: &ReaderRect) -> bool {
