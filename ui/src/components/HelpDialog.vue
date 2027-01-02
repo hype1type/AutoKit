@@ -26,7 +26,7 @@ const ALL_GROUPS: { title: string; rows: Row[] }[] = [
       { keys: 'Ctrl + T', what: '窗口置顶 / 取消置顶' },
       { keys: 'Ctrl + ,', what: '打开设置面板' },
       { keys: 'Ctrl + Shift + F', what: '跨库搜索（标准件 / 接插件库 / 线束 / 数据页）' },
-      { keys: 'Ctrl + \\', what: '侧栏三档：展开 → 图标 → 全隐藏（隐藏后鼠标压左边缘可叫回来）' },
+      { keys: 'Ctrl + \\', what: '侧栏抽屉：展开 / 收起（覆盖在内容上方，选完工具或点抽屉外自动收起）' },
       { keys: 'Ctrl + B', what: '收起 / 展开当前页左侧的目录（线束 / 接插件物料 / 图纸）' },
       { keys: 'F1', what: '打开 / 关闭这个帮助' },
       { keys: 'Esc', what: '关闭当前弹层（逐层关，最上面那层先关）' }
@@ -85,7 +85,7 @@ const ANDROID_GROUPS: { title: string; rows: Row[] }[] = [
     title: '外壳',
     rows: [
       { keys: '底部「帮助」', what: '打开 / 关闭这个说明' },
-      { keys: '侧栏底部图标', what: '侧栏三档：展开 → 图标 → 全隐藏（全隐藏后点左侧「侧栏」把手找回）' },
+      { keys: '侧栏底部图标', what: '展开 / 收起侧栏抽屉（点抽屉外或选完工具自动收起）' },
       { keys: '设置', what: '侧栏底部的齿轮：外观、字号、数据根目录、关于' }
     ]
   },

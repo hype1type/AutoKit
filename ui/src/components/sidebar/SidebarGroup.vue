@@ -102,56 +102,42 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
 </template>
 
 <style scoped>
-/* 方案 B：分组不再套灰底块，组头轻量成一行小标题，让选中项的整行填充自己说话 */
+/* 双端共用：抽屉里是紧凑列表（一屏放完 13 项），窄轨里纯图标 + 细分隔线。
+   图标组件沿用同一套（iconOf）；颜色一律走侧栏继承的 --and-* 变量。 */
 .sb-group {
   padding: 0;
   background: transparent;
 }
 
 .sb-group + .sb-group {
-  margin-top: 12px;
+  margin-top: 6px;
 }
 
 .sb-group-head {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   height: 25px;
-  padding: 0 10px;
+  padding: 0 7px;
   border-radius: var(--radius-control);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-bold);
-  letter-spacing: 0.25px;
-  color: var(--color-sidebar-muted);
+  font-size: var(--font-size-sm);
+  font-weight: 650;
+  letter-spacing: 0.35px;
+  color: var(--and-muted);
   cursor: pointer;
   user-select: none;
-  transition: color 0.09s ease;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
 .sb-group-head:hover {
-  color: var(--color-sidebar-fg);
+  background: var(--and-surface-2);
+  color: var(--and-ink);
 }
 
-.mini .sb-group + .sb-group {
-  margin-top: 8px;
-}
-
-.mini .sb-group-head {
-  justify-content: center;
-  height: 20px;
-  padding: 0;
-}
-
-/* 图标档只有一条横线当分隔：箭头留着会和横线叠在 56 宽里像乱码 */
-.mini .caret {
-  display: none;
-}
-
-/* 描边箭头在 10–12px 下不糊成一团（原来实心三角缩到 10px 只剩一个点） */
 .caret {
-  font-size: var(--font-size-xs);
+  font-size: 12px;
   flex: none;
-  opacity: 0.72;
+  opacity: 0.7;
   transition: transform var(--transition-fast);
 }
 
@@ -167,122 +153,6 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
 
 .group-count {
   margin-left: auto;
-  font-size: var(--font-size-xs);
-  color: var(--color-sidebar-count);
-  font-variant-numeric: tabular-nums;
-}
-
-.group-dash {
-  width: 16px;
-  height: 1px;
-  background: var(--color-sidebar-sep);
-  display: block;
-}
-
-.group-empty {
-  padding: 6px 10px;
-  font-size: var(--font-size-xs);
-  color: var(--color-sidebar-muted);
-  opacity: 0.7;
-}
-
-.item.dragging {
-  opacity: 0.45;
-}
-
-/* 没有项目时的电气页：整项压暗，右边挂一个「需项目」（不是禁用 —— 点进去是引导页） */
-.item.locked {
-  color: var(--color-sidebar-muted);
-}
-
-.item.locked .icon {
-  opacity: 0.55;
-}
-
-.need-proj {
-  margin-left: auto;
-  padding: 0 4px;
-  border-radius: var(--radius-micro);
-  background: var(--color-sidebar-group-hover);
-  color: var(--color-sidebar-muted);
-  font-size: 9.5px;
-  line-height: 15px;
-  white-space: nowrap;
-}
-
-.mini .item {
-  justify-content: center;
-  padding: 0;
-  gap: 0;
-}
-
-.icon {
-  width: 16px;
-  flex: none;
-  font-size: 16px;
-  display: flex;
-  justify-content: center;
-  color: var(--color-sidebar-icon);
-  transition: color var(--transition-fast);
-}
-
-.item:hover .icon {
-  color: var(--color-sidebar-fg);
-}
-
-.item.active .icon {
-  color: var(--color-sidebar-mark);
-}
-
-.label {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-/* 拖动时的插入线：落在这一项前面就画在它上面 */
-.drop-line {
-  height: 2px;
-  margin: 1px 6px;
-  border-radius: var(--radius-micro);
-  background: var(--color-sidebar-mark);
-}
-
-/* 「汽车标准件」不收数据页：整组压暗一点，配合侧栏的禁止光标 */
-.sb-group.blocked .sb-group-head {
-  opacity: 0.5;
-}
-
-/* ── Android 平板：抽屉里紧凑列表（一屏放完 13 项），窄轨里纯图标 + 细分隔线 ──
-   图标组件沿用 Windows 同一套（iconOf）；这里只统一尺寸、圆角和暖色选中态。 */
-html.is-android .sb-group + .sb-group {
-  margin-top: 6px;
-}
-
-html.is-android .sb-group-head {
-  height: 25px;
-  padding: 0 7px;
-  gap: 6px;
-  border-radius: var(--radius-control);
-  font-size: var(--font-size-sm);
-  font-weight: 650;
-  letter-spacing: 0.35px;
-  color: var(--and-muted);
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-html.is-android .sb-group-head:hover {
-  background: var(--and-surface-2);
-  color: var(--and-ink);
-}
-
-html.is-android .caret {
-  font-size: 12px;
-  opacity: 0.7;
-}
-
-html.is-android .group-count {
-  margin-left: auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -295,22 +165,65 @@ html.is-android .group-count {
   font-size: var(--font-size-2xs);
   font-weight: 650;
   letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
 }
 
-html.is-android .group-dash {
+.group-dash {
   width: 20px;
   height: 1px;
   background: var(--and-line-strong);
+  display: block;
 }
 
-html.is-android .group-empty {
+.group-empty {
   padding: 6px 8px;
   font-size: var(--font-size-sm);
   color: var(--and-muted);
 }
 
-/* 抽屉条目：36px 高，左侧 27px 暖色图标块，选中项带 3px 暖色竖条 */
-html.is-android .sidebar.drawer .item {
+.item.dragging {
+  opacity: 0.45;
+}
+
+/* 没有项目时的电气页：整项压暗，右边挂一个「需项目」（不是禁用 —— 点进去是引导页） */
+.item.locked {
+  color: var(--and-muted);
+}
+
+.item.locked .icon {
+  opacity: 0.6;
+}
+
+.need-proj {
+  margin-left: auto;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--and-surface-2);
+  color: var(--and-muted);
+  font-size: 9.5px;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+.icon {
+  width: 16px;
+  flex: none;
+  font-size: 16px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  color: var(--and-icon-ink);
+  transition: color var(--transition-fast);
+}
+
+.label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 抽屉条目：36px 高，左侧 27px 图标块，选中项带 3px 强调竖条 */
+.sidebar.drawer .item {
   position: relative;
   height: 36px;
   min-height: 36px;
@@ -324,12 +237,12 @@ html.is-android .sidebar.drawer .item {
   letter-spacing: 0.1px;
 }
 
-html.is-android .sidebar.drawer .item:hover {
+.sidebar.drawer .item:hover {
   background: var(--and-surface-2);
   color: var(--and-ink);
 }
 
-html.is-android .sidebar.drawer .item .icon {
+.sidebar.drawer .item .icon {
   width: 27px;
   height: 27px;
   border-radius: var(--radius-control);
@@ -338,17 +251,17 @@ html.is-android .sidebar.drawer .item .icon {
   font-size: 16px;
 }
 
-html.is-android .sidebar.drawer .item:hover .icon {
+.sidebar.drawer .item:hover .icon {
   color: var(--and-ink);
 }
 
-html.is-android .sidebar.drawer .item.active {
+.sidebar.drawer .item.active {
   background: var(--and-accent-soft);
   color: var(--and-accent-ink);
   font-weight: var(--font-weight-semibold);
 }
 
-html.is-android .sidebar.drawer .item.active::before {
+.sidebar.drawer .item.active::before {
   content: "";
   position: absolute;
   left: 0;
@@ -359,42 +272,53 @@ html.is-android .sidebar.drawer .item.active::before {
   background: var(--and-accent);
 }
 
-html.is-android .sidebar.drawer .item.active .icon {
+.sidebar.drawer .item.active .icon {
   background: var(--and-accent-soft-strong);
   color: var(--and-accent);
 }
 
-html.is-android .sidebar.drawer .item.locked {
+.sidebar.drawer .item.locked {
   color: var(--and-muted);
 }
 
-html.is-android .sidebar.drawer .item.locked .icon {
+.sidebar.drawer .item.locked .icon {
   opacity: 0.6;
 }
 
-html.is-android .sidebar.drawer .need-proj {
-  border-radius: var(--radius-pill);
-  background: var(--and-surface-2);
-  color: var(--and-muted);
+/* 拖动时的插入线：落在这一项前面就画在它上面 */
+.drop-line {
+  height: 2px;
+  margin: 1px 6px;
+  border-radius: var(--radius-micro);
+  background: var(--and-accent);
+}
+
+/* 「汽车标准件」不收数据页：整组压暗一点，配合侧栏的禁止光标 */
+.sb-group.blocked .sb-group-head {
+  opacity: 0.5;
 }
 
 /* 窄轨：一枚图标占 34px 高，组间用细线分隔，13 项全部落在屏内 */
-html.is-android .mini .sb-group + .sb-group {
+.mini .sb-group + .sb-group {
   margin-top: 3px;
 }
 
-html.is-android .mini .sb-group-head {
+.mini .sb-group-head {
   height: 7px;
   margin: 3px 0;
   padding: 0;
   justify-content: center;
 }
 
-html.is-android .mini .sb-group-head:hover {
+.mini .sb-group-head:hover {
   background: transparent;
 }
 
-html.is-android .mini .item {
+.mini .caret {
+  display: none;
+}
+
+.mini .item {
   position: relative;
   justify-content: center;
   width: 100%;
@@ -408,12 +332,12 @@ html.is-android .mini .item {
   font-size: 13px;
 }
 
-html.is-android .mini .item:hover {
+.mini .item:hover {
   background: var(--and-surface-2);
   color: var(--and-ink);
 }
 
-html.is-android .mini .item .icon {
+.mini .item .icon {
   width: 18px;
   height: 18px;
   font-size: 18px;
@@ -421,16 +345,16 @@ html.is-android .mini .item .icon {
   color: var(--and-icon-ink);
 }
 
-html.is-android .mini .item:hover .icon {
+.mini .item:hover .icon {
   color: var(--and-ink);
 }
 
-html.is-android .mini .item.active {
+.mini .item.active {
   background: var(--and-accent-soft);
   color: var(--and-accent);
 }
 
-html.is-android .mini .item.active::before {
+.mini .item.active::before {
   content: "";
   position: absolute;
   left: -2px;
@@ -441,7 +365,7 @@ html.is-android .mini .item.active::before {
   background: var(--and-accent);
 }
 
-html.is-android .mini .item.active .icon {
+.mini .item.active .icon {
   background: transparent;
   color: var(--and-accent);
 }
