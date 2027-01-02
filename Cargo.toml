@@ -37,6 +37,6 @@ opt-level = 3
 opt-level = 3
 
 [workspace.package]
-version = "1.30.53"
+version = "1.30.54"
 edition = "2021"
 rust-version = "1.85"
