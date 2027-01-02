@@ -13,6 +13,8 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { ElMessage } from 'element-plus'
 
 import { pdfReaderOpen, pdfReaderPage, type PdfReaderPage } from '../../api/pdf'
+import { stageContentUri } from '../../api/system'
+import { resolvePdfSource } from '../../ui/pdfSource'
 import { useTerminalBooks } from '../../composables/useTerminalBooks'
 import { usePdfReaderViewport } from '../../composables/usePdfReaderViewport'
 import { usePdfReaderDetail } from '../../composables/usePdfReaderDetail'
@@ -208,27 +210,32 @@ async function loadPage(index: number): Promise<void> {
 }
 
 async function openPdf(path: string): Promise<void> {
-  filePath.value = path
-  clearDetailCache()
-  pageCount.value = 0
-  pageIndex.value = 0
-  page.value = null
-  revokeImageUrl()
-  resetPageState()
   loading.value = true
   errorText.value = ''
   try {
-    const info = await pdfReaderOpen(path)
-    pageCount.value = info.pages
+    const resolved = await resolvePdfSource(path, stageContentUri)
+    const info = await pdfReaderOpen(resolved)
     if (!info.pages) {
       throw new Error('这份 PDF 里没有页')
     }
-    rememberPdf(path)
+    // 新文件确认能打开后再替换当前页面；同时让旧 PDF 的迟到渲染失效。
+    pageSeq += 1
+    filePath.value = resolved
+    clearDetailCache()
+    pageCount.value = info.pages
+    pageIndex.value = 0
+    page.value = null
+    revokeImageUrl()
+    resetPageState()
+    // 旧版本可能把 content:// 直接记进历史：升级成真实路径后删掉旧条目，避免出现两条。
+    if (path !== resolved) removePdf(path)
+    rememberPdf(resolved)
     await loadPage(0)
   } catch (err) {
     errorText.value = String(err)
-    loading.value = false
     ElMessage.error(errorText.value)
+  } finally {
+    loading.value = false
   }
 }
 
@@ -459,6 +466,11 @@ onBeforeUnmount(() => {
   color: var(--rd-text);
   font-size: 13px;
   line-height: 1.45;
+  box-sizing: border-box;
+}
+/* 安卓图纸页一级顶栏（top 8 / 高 46）是悬浮层：读图页顶部让出空间，避免「打开 PDF」和右侧按钮被压住。 */
+:global(html.is-android .view.drawing-view:not(.is-fullscreen) .reader-workbench) {
+  padding-top: 62px;
 }
 :global(:root[data-theme='dark'] .reader-workbench) {
   --rd-bg: #11141a;

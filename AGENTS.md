@@ -914,6 +914,37 @@ cd ui; node ./node_modules/vite/bin/vite.js build
    `docs/android-ui-checklist.md` 在竖屏、横屏、小高度窗口各过一遍；自动守卫全绿也不能省这一步。
    记录设备型号、Android / WebView 版本、APK commit 和失败截图。
 
+### 5.8 安卓双端检查门（凡涉及安卓必须走）
+
+只要改动满足以下任意一条，就视为「涉及安卓双端」，**Windows 与 Android 两端都要检查**，
+不能只跑桌面构建或只跑前端单测就交付：
+
+- `crates/carre-tauri/src/mobile.rs` 或带 `#[cfg(target_os = "android")]` 的分支；
+- `crates/carre-tauri/gen/android/` 下的 Kotlin / Manifest / Gradle / 资源；
+- 前端 `html.is-android`、安卓悬浮顶栏 / 二级胶囊 / 抽屉 / 触控布局相关样式或组件；
+- 系统文件选择器、SAF、`content://`、存储权限、外部路径读写；
+- 双端共用的文件 / PDF / 导入导出 / 历史记录 / 缓存路径逻辑。
+
+必做检查（缺一不可）：
+
+1. **Windows 回归**：同一功能入口在 Windows 端仍能正常工作，原有布局和交互不回归。
+2. **Android 编译**：
+   - Kotlin 至少过 `:app:compileUniversalDebugKotlin`（命令见 `docs/android-ui-checklist.md` §0）；
+   - 动了 `cfg(target_os = "android")` 的 Rust 代码时，还要通过 Android debug 构建
+     （`./scripts/android.ps1` 或等价 `cargo check --target` 检查）；
+   - 桌面端 `cargo check -p carre-tauri`、`cargo test -p carre-tauri --lib` 照常通过。
+3. **前端门**：`vue-tsc --noEmit`、`vite build`、相关单测，以及
+   `tests/appSelect.test.ts`、`tests/androidUiGuard.test.ts` 全绿。
+4. **文件与路径**：Android 选择器返回的 `content://`（或其它 SAF URI）不得直接交给
+   `std::fs` / PDF 渲染库；必须先经 `ContentResolver` 转存到应用私有目录并返回真实路径，
+   同时检查重复打开、历史记录、页码偏移、权限拒绝时的错误提示。
+5. **悬浮条与遮挡**：安卓图纸页一级顶栏（`top: 8px` / 高 46）和二级胶囊（`top: 64px`）
+   不得遮住页面自己的顶部 / 右上角按钮；非全屏内容要让位，全屏模式同样可点；
+   竖屏、横屏、分屏 / 小高度窗口各过一遍。
+6. **交付记录**：写清 Windows / Android 各自验证了什么、跑了哪些命令及结果；
+   真机信息按 `docs/android-ui-checklist.md` 记录。**没做真机检查时必须明确写「未做真机验证」，
+   不能写成「安卓已通过」。**
+
 ---
 
 ## 6. 双仓库同步（本项目特有，最容易出"功能没出现"）
@@ -984,3 +1015,5 @@ cd ui; node ./node_modules/vite/bin/vite.js build
 12. 新加的测试，我把被测逻辑改坏时真的会红吗？（§5.5）
 13. 这份规则里有没有被这次改动推翻的条目？该删的删了吗？
 14. 动了 Android 下拉 / 浮层 / 滚动或打 APK / Release，过 `docs/android-ui-checklist.md` 了吗？
+    凡涉及安卓双端的改动，Windows 回归、Android 编译、悬浮条避让、SAF / `content://` 路径都检查了吗？
+    交付说明里是否如实写了「已测 / 未真机验证」？

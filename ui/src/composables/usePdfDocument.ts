@@ -18,6 +18,8 @@ import { shallowRef, ref, type Ref } from 'vue'
 import { errorText } from '../api/ipc'
 import { open } from '@tauri-apps/plugin-dialog'
 import { pdfOpen, pdfPageIndex, pdfRender, pdfSetOffset } from '../api/pdf'
+import { stageContentUri } from '../api/system'
+import { resolvePdfSource } from '../ui/pdfSource'
 import { toastError, toastOk } from '../ui/feedback'
 import { signed } from '../ui/pdfStatus'
 
@@ -102,7 +104,8 @@ export function usePdfDocument(deps: PdfDocumentDeps) {
     errorMessage.value = ''
     deps.status.value = '正在打开 PDF…'
     try {
-      const info = await pdfOpen(target)
+      const resolved = await resolvePdfSource(target, stageContentUri)
+      const info = await pdfOpen(resolved)
       path.value = info.path
       pages.value = info.pages
       offset.value = info.offset

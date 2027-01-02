@@ -64,6 +64,9 @@ export const androidRequestAllFiles = () => call<void>('android_request_all_file
 /** Android：调起系统目录选择器，返回真实路径；取消返回 null。 */
 export const androidPickDataRoot = () => call<string | null>('android_pick_data_root')
 
+/** Android：把文件选择器返回的 content:// 复制成应用私有目录里的真实文件路径。 */
+export const stageContentUri = (uri: string) => call<string>('stage_content_uri', { uri })
+
 export const openDataDir = () => call<void>('open_data_dir')
 
 /** 读一个文本文件（CSV 导入用；只收文本、有大小上限）。 */
