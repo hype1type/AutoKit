@@ -108,3 +108,59 @@ export const pdfSetOffset = (path: string, offset: number) =>
 
 export const pdfPageIndex = (pageNo: number, offset: number, pages: number) =>
   call<number | null>('pdf_page_index', { pageNo, offset, pages })
+
+// ----------------------------------------------------------------------
+// PDF 读图工作台（只读批注 + 自动裁边 + 按区域渲染）
+// ----------------------------------------------------------------------
+
+/** 页面显示坐标里的矩形（左上原点，单位 pt）。 */
+export interface PdfReaderRect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/** 从 SHX 批注里读到的一条文字。 */
+export interface PdfReaderText {
+  id: number
+  text: string
+  rect: PdfReaderRect
+  rotation: number
+  subtype: string
+}
+
+/** 一页的读图数据。 */
+export interface PdfReaderPage {
+  index: number
+  width: number
+  height: number
+  rotation: number
+  view: PdfReaderRect
+  content: PdfReaderRect
+  trimmed: boolean
+  texts: PdfReaderText[]
+}
+
+export interface PdfReaderOpen {
+  path: string
+  pages: number
+}
+
+/** 打开读图 PDF（只读页数）。 */
+export const pdfReaderOpen = (path: string) =>
+  call<PdfReaderOpen>('pdf_reader_open', { path })
+
+/** 读某一页的批注和裁边视口（marginMm 省略时后端用 4mm）。 */
+export const pdfReaderPage = (path: string, index: number, marginMm?: number) =>
+  call<PdfReaderPage>('pdf_reader_page', { path, index, marginMm: marginMm ?? null })
+
+/** 把指定页面区域渲染成 PNG 字节。 */
+export async function pdfReaderRender(
+  path: string,
+  index: number,
+  view: PdfReaderRect,
+  targetWidth: number
+): Promise<ArrayBuffer> {
+  return await call<ArrayBuffer>('pdf_reader_render', { path, index, view, targetWidth })
+}

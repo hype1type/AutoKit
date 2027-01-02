@@ -48,6 +48,7 @@ pub mod parser;
 pub mod partcode;
 pub mod paths;
 pub mod pdf;
+pub mod pdf_reader;
 pub mod platform;
 pub mod report;
 pub mod reset;

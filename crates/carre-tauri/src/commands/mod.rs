@@ -28,6 +28,7 @@ pub mod pages;
 pub mod parser;
 pub mod parts;
 pub mod pdf;
+pub mod pdf_reader;
 pub mod platform_guard;
 pub mod print;
 pub mod python_env;
@@ -309,6 +310,9 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         pdf::pdf_attach_rects,
         pdf::pdf_set_offset,
         pdf::pdf_page_index,
+        pdf_reader::pdf_reader_open,
+        pdf_reader::pdf_reader_page,
+        pdf_reader::pdf_reader_render,
         image_window::image_window_context,
         image_window::open_image_window,
         board_window::board_window_context,
