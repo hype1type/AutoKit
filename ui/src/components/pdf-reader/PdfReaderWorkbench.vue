@@ -152,12 +152,12 @@ const pageImageApi = usePdfReaderPageImage(
   viewportApi.viewportH,
   (delay?: number) => detailApi?.scheduleDetailRender(delay)
 )
-const { imageUrl, revokeImageUrl, renderPageImage, dispose: disposePageImage } = pageImageApi
+const { imageUrl, imageBitmap, revokeImageUrl, renderPageImage, dispose: disposePageImage } = pageImageApi
 
 const detailApiObj = usePdfReaderDetail(page, filePath, viewportApi, pageImageApi.basePixelWidth)
 detailApi = detailApiObj
 const {
-  detailImageUrl,
+  detailBitmap,
   detailStyle,
   cancelDetailWork,
   focusOccurrence,
@@ -378,7 +378,8 @@ onBeforeUnmount(() => {
       <PdfReaderCanvasStage
         :page="page"
         :image-url="imageUrl"
-        :detail-image-url="detailImageUrl"
+        :image-bitmap="imageBitmap"
+        :detail-bitmap="detailBitmap"
         :detail-style="detailStyle"
         :layer-style="layerStyle"
         :minimap-viewport="minimapViewport"

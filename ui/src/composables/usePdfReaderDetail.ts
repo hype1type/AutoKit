@@ -2,7 +2,7 @@
  * 读图高清层：放大后按当前可见区域从矢量内容重渲染，保证不糊；
  * 统一排队、丢弃过期请求，并用 LRU 缓存复用刚看过的区域。
  */
-import { computed, ref, type Ref } from 'vue'
+import { computed, ref, shallowRef, type Ref } from 'vue'
 
 import type { PdfReaderPage, PdfReaderRect } from '../api/pdf'
 import type { ReaderOccurrence } from '../ui/pdfReader'
@@ -24,9 +24,8 @@ export function usePdfReaderDetail(
   viewport: PdfReaderViewportApi,
   basePixelWidth: Ref<number>
 ) {
-  const detailImageUrl = ref('')
+  const detailBitmap = shallowRef<ImageBitmap | null>(null)
   const detailView = ref<PdfReaderRect | null>(null)
-  let detailUrlOwner = ''
   let detailViewKey = ''
   let detailDensity = 0
   let detailSeq = 0
@@ -40,42 +39,23 @@ export function usePdfReaderDetail(
     detailStyleFor(page.value, detailView.value, viewport.fitScale.value, viewport.zoom.value)
   )
 
-  function detailKey(meta: PdfReaderPage, rect: PdfReaderRect, targetW: number): string {
-    return readerDetailKey(meta.index, rect, targetW)
-  }
+  const detailKey = (meta: PdfReaderPage, rect: PdfReaderRect, targetW: number) =>
+    readerDetailKey(meta.index, rect, targetW)
 
-  function detailTarget(meta: PdfReaderPage, rect: PdfReaderRect, zoomVal: number) {
-    return readerDetailTarget(
-      meta,
-      rect,
-      viewport.fitScale.value,
-      zoomVal,
-      basePixelWidth.value,
-      window.devicePixelRatio || 1
-    )
-  }
+  const detailTarget = (meta: PdfReaderPage, rect: PdfReaderRect, zoomVal: number) =>
+    readerDetailTarget(meta, rect, viewport.fitScale.value, zoomVal, basePixelWidth.value, window.devicePixelRatio || 1)
 
-  function computeDetailRect(): PdfReaderRect | null {
-    return computeDetailRectFor(
-      page.value,
-      viewport.zoom.value,
-      viewport.panX.value,
-      viewport.panY.value,
-      viewport.fitScale.value,
-      viewport.viewportW.value,
-      viewport.viewportH.value
-    )
-  }
+  const computeDetailRect = (): PdfReaderRect | null =>
+    computeDetailRectFor(page.value, viewport.zoom.value, viewport.panX.value, viewport.panY.value,
+      viewport.fitScale.value, viewport.viewportW.value, viewport.viewportH.value, window.devicePixelRatio || 1)
 
   function revokeDetailUrl(): void {
-    if (detailUrlOwner) {
-      URL.revokeObjectURL(detailUrlOwner)
-      detailUrlOwner = ''
-    }
-    detailImageUrl.value = ''
+    const old = detailBitmap.value
+    detailBitmap.value = null
     detailView.value = null
     detailViewKey = ''
     detailDensity = 0
+    if (old) old.close()
   }
 
   function cancelDetailWork(): void {
@@ -89,35 +69,36 @@ export function usePdfReaderDetail(
     revokeDetailUrl()
   }
 
-  function applyDetailBlob(blob: Blob, rect: PdfReaderRect, key: string, targetW: number): void {
-    const url = URL.createObjectURL(blob)
-    const old = detailUrlOwner
-    detailUrlOwner = url
-    detailImageUrl.value = url
+  function decodeDetailBitmap(blob: Blob): Promise<ImageBitmap | null> {
+    return createImageBitmap(blob).catch(() => null)
+  }
+
+  function detailRequestStale(seq: number, meta: PdfReaderPage, path: string): boolean {
+    return (
+      seq !== detailSeq ||
+      page.value !== meta ||
+      filePath.value !== path ||
+      viewport.zoom.value < READER_DETAIL_MIN_ZOOM
+    )
+  }
+
+  function adoptDetailBitmap(bitmap: ImageBitmap, rect: PdfReaderRect, key: string, targetW: number): void {
+    const old = detailBitmap.value
+    detailBitmap.value = bitmap
     detailView.value = rect
     detailViewKey = key
     detailDensity = rect.w > 0 ? targetW / rect.w : 0
-    if (old) URL.revokeObjectURL(old)
+    if (old) old.close()
   }
 
   function cancelPendingFocus(): void {
     focusSeq += 1
   }
 
-  function detailCoversCurrentViewport(meta: PdfReaderPage, zoomVal: number): boolean {
-    return detailCoversViewport(
-      meta,
-      zoomVal,
-      detailView.value,
-      detailDensity,
-      viewport.fitScale.value,
-      viewport.viewportW.value,
-      viewport.viewportH.value,
-      viewport.panX.value,
-      viewport.panY.value,
-      window.devicePixelRatio || 1
-    )
-  }
+  const detailCoversCurrentViewport = (meta: PdfReaderPage, zoomVal: number): boolean =>
+    detailCoversViewport(meta, zoomVal, detailView.value, detailDensity, viewport.fitScale.value,
+      viewport.viewportW.value, viewport.viewportH.value, viewport.panX.value, viewport.panY.value,
+      window.devicePixelRatio || 1)
 
   async function renderDetailImage(): Promise<void> {
     // 同一时间只跑一张高清图：上一张没渲染完时先把新请求记下来，
@@ -156,8 +137,13 @@ export function usePdfReaderDetail(
     if (detailViewKey === key) return
     const cached = cache.read(key)
     if (cached) {
-      detailSeq += 1
-      applyDetailBlob(cached, rect, key, targetW)
+      const seq = ++detailSeq
+      const bitmap = await decodeDetailBitmap(cached)
+      if (!bitmap || detailRequestStale(seq, meta, path)) {
+        bitmap?.close()
+        return
+      }
+      adoptDetailBitmap(bitmap, rect, key, targetW)
       return
     }
     const seq = ++detailSeq
@@ -184,7 +170,12 @@ export function usePdfReaderDetail(
       ) {
         return
       }
-      applyDetailBlob(loaded.blob, rect, loaded.key, targetW)
+      const bitmap = await decodeDetailBitmap(loaded.blob)
+      if (!bitmap || detailRequestStale(seq, meta, path)) {
+        bitmap?.close()
+        return
+      }
+      adoptDetailBitmap(bitmap, rect, loaded.key, targetW)
     } catch {
       // 高清层失败不打断读图：整页底图还在，界面不弹错误打断操作
     } finally {
@@ -218,15 +209,8 @@ export function usePdfReaderDetail(
     const targetPanY = dispH / 2 - cy
     const seq = ++focusSeq
     const path = filePath.value
-    const rect = computeDetailRectFor(
-      meta,
-      targetZoom,
-      targetPanX,
-      targetPanY,
-      viewport.fitScale.value,
-      viewport.viewportW.value,
-      viewport.viewportH.value
-    )
+    const rect = computeDetailRectFor(meta, targetZoom, targetPanX, targetPanY,
+      viewport.fitScale.value, viewport.viewportW.value, viewport.viewportH.value, window.devicePixelRatio || 1)
     let blob: Blob | null = null
     let key = ''
     let appliedW = 0
@@ -260,7 +244,11 @@ export function usePdfReaderDetail(
         }
       }
     }
-    if (seq !== focusSeq || page.value !== meta || filePath.value !== path) return
+    const bitmap = blob ? await decodeDetailBitmap(blob) : null
+    if (seq !== focusSeq || page.value !== meta || filePath.value !== path) {
+      bitmap?.close()
+      return
+    }
     detailSeq += 1
     detailPending = false
     if (detailTimer) {
@@ -270,8 +258,8 @@ export function usePdfReaderDetail(
     viewport.zoom.value = targetZoom
     viewport.panX.value = targetPanX
     viewport.panY.value = targetPanY
-    if (blob && rect && key) {
-      applyDetailBlob(blob, rect, key, appliedW)
+    if (bitmap && rect && key) {
+      adoptDetailBitmap(bitmap, rect, key, appliedW)
     } else {
       revokeDetailUrl()
       scheduleDetailRender(0)
@@ -288,7 +276,7 @@ export function usePdfReaderDetail(
   }
 
   return {
-    detailImageUrl,
+    detailBitmap,
     detailStyle,
     scheduleDetailRender,
     cancelDetailWork,

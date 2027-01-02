@@ -270,7 +270,7 @@ export function readerDetailTarget(
   dpr: number
 ): { targetW: number; useful: boolean } {
   const screenW = rect.w * fitScale * zoomVal
-  const targetW = Math.max(256, Math.min(3600, Math.round(screenW * dpr)))
+  const targetW = Math.max(256, Math.min(4200, Math.round(screenW * dpr)))
   const basePixelsInRect = basePixelWidth * (rect.w / meta.view.w)
   return { targetW, useful: targetW > basePixelsInRect * 1.12 }
 }
@@ -283,7 +283,8 @@ export function computeDetailRectFor(
   panYVal: number,
   fitScale: number,
   viewportW: number,
-  viewportH: number
+  viewportH: number,
+  dpr = 1
 ): PdfReaderRect | null {
   if (!meta || !meta.view.w || !meta.view.h) return null
   if (zoomVal < READER_DETAIL_MIN_ZOOM) return null
@@ -299,12 +300,20 @@ export function computeDetailRectFor(
   const sx1 = Math.min(viewportW, left + dispW)
   const sy1 = Math.min(viewportH, top + dispH)
   if (sx1 - sx0 < 2 || sy1 - sy0 < 2) return null
-  // 多取一圈，普通拖一下不用马上重渲染；拖出这一圈再由防抖重绘补上。
-  const pad = Math.min(90, Math.max(28, Math.max(sx1 - sx0, sy1 - sy0) * 0.08))
-  const ex0 = Math.max(left, sx0 - pad)
-  const ey0 = Math.max(top, sy0 - pad)
-  const ex1 = Math.min(left + dispW, sx1 + pad)
-  const ey1 = Math.min(top + dispH, sy1 + pad)
+  // 多取上下左右各半屏：小幅平移或缩小（最多约 2 倍）时旧高清层仍能盖住整个
+  // 视口，不用等防抖重渲染，也不会露出四周被放大的低清底图。
+  // 大视口 / 高 DPI 下若两倍会超过后端 4200 长边上限，就把余量收窄到刚好保持 1:1 密度。
+  const visW = sx1 - sx0
+  const visH = sy1 - sy0
+  const visMax = Math.max(visW, visH)
+  const maxCss = 4200 / Math.max(1, dpr)
+  const padFrac = Math.min(0.5, Math.max(0, (maxCss - visMax) / (2 * visMax)))
+  const padX = visW * padFrac
+  const padY = visH * padFrac
+  const ex0 = Math.max(left, sx0 - padX)
+  const ey0 = Math.max(top, sy0 - padY)
+  const ex1 = Math.min(left + dispW, sx1 + padX)
+  const ey1 = Math.min(top + dispH, sy1 + padY)
   const maxX = meta.view.x + meta.view.w
   const maxY = meta.view.y + meta.view.h
   const x0 = Math.min(maxX, Math.max(meta.view.x, meta.view.x + (ex0 - left) / scale))

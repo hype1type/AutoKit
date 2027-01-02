@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import type { PdfReaderText } from '../src/api/pdf'
+import type { PdfReaderPage, PdfReaderText } from '../src/api/pdf'
 import {
   classifyReaderTexts,
   compilePattern,
@@ -15,6 +15,8 @@ import {
 } from '../src/ui/pdfReader'
 import type { SignalRule } from '../src/ui/signalRules'
 import {
+  computeDetailRectFor,
+  detailCoversViewport,
   minimapMarkersFor,
   normalizeRecentPdfs,
   recentPdfName,
@@ -318,6 +320,35 @@ describe('读图高亮框：Square 批注收紧到文字外一点点', () => {
     const r = tightenShxRect({ x: 0, y: 0, w: 1, h: 1 })
     expect(r.w).toBeGreaterThanOrEqual(0.5)
     expect(r.h).toBeGreaterThanOrEqual(0.5)
+  })
+})
+
+describe('高清层覆盖范围：缩小 / 小幅平移时不露出模糊底图', () => {
+  const meta = {
+    index: 0,
+    view: { x: 0, y: 0, w: 2384, h: 1684 }
+  } as unknown as PdfReaderPage
+  const fitScale = 0.23
+  const dpr = 1.5
+  const rect = computeDetailRectFor(meta, 4, 0, 0, fitScale, 800, 420)
+  const targetW = Math.round(rect!.w * fitScale * 4 * dpr)
+  const density = targetW / rect!.w
+
+  it('在 4 倍下渲染的高清层，缩到 3 倍仍然盖满整个视口', () => {
+    expect(rect).not.toBeNull()
+    expect(detailCoversViewport(meta, 3, rect, density, fitScale, 800, 420, 0, 0, dpr)).toBe(true)
+  })
+
+  it('左右平移 0.4 屏仍在覆盖范围内，平移 1 屏则需要重绘', () => {
+    expect(detailCoversViewport(meta, 4, rect, density, fitScale, 800, 420, 320, 0, dpr)).toBe(true)
+    expect(detailCoversViewport(meta, 4, rect, density, fitScale, 800, 420, 800, 0, dpr)).toBe(false)
+  })
+
+  it('大窗口高 DPI 时自动收窄余量，输出仍不超过 4200 像素且保持物理像素密度', () => {
+    const large = computeDetailRectFor(meta, 2, 0, 0, 0.6, 1600, 900, 2)!
+    const screenW = large.w * 0.6 * 2
+    expect(Math.round(screenW * 2)).toBe(4200)
+    expect(screenW).toBeGreaterThan(1600)
   })
 })
 

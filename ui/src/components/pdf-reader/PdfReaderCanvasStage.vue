@@ -3,7 +3,7 @@
  * 读图中栏画布：整页概览 + 高清层 + 高亮框 + 提示条 + 小地图 + 缩放工具条。
  * 只画、只转发原始指针 / 滚轮 / 按钮事件，视图状态归父组件的 composable。
  */
-import type { ComponentPublicInstance } from 'vue'
+import { onBeforeUnmount, ref, watch, type ComponentPublicInstance } from 'vue'
 
 import type { PdfReaderPage } from '../../api/pdf'
 import type { ReaderOccurrence } from '../../ui/pdfReader'
@@ -15,7 +15,8 @@ import {
 const props = defineProps<{
   page: PdfReaderPage | null
   imageUrl: string
-  detailImageUrl: string
+  imageBitmap: ImageBitmap | null
+  detailBitmap: ImageBitmap | null
   detailStyle: Record<string, string> | null
   layerStyle: Record<string, string>
   minimapViewport: Record<string, string> | null
@@ -55,6 +56,83 @@ function isActiveOccurrence(occurrence: ReaderOccurrence): boolean {
   const active = props.activeOccurrence
   return !!active && active.item.id === occurrence.item.id
 }
+
+const canvasEl = ref<HTMLCanvasElement | null>(null)
+let rafId = 0
+
+function px(value: string | undefined): number {
+  return Number.parseFloat(value || '0') || 0
+}
+
+/**
+ * 页面和概览 / 高清位图都直接画到视口大小的 canvas，而不是缩放巨大的 <img>。
+ * 位图始终按当前布局尺寸 1:1 绘制，平移只需重画画布，避免 WebView 位图瓦片
+ * 重排时闪灰块，也不会像 CSS transform 那样被低分辨率缓存后整张发糊。
+ */
+function drawCanvas(): void {
+  const canvas = canvasEl.value
+  const page = props.page
+  const ctx = canvas?.getContext('2d')
+  if (!canvas || !ctx || !page) return
+  const bounds = canvas.getBoundingClientRect()
+  const vw = bounds.width
+  const vh = bounds.height
+  if (!vw || !vh) return
+  const dpr = window.devicePixelRatio || 1
+  const bw = Math.max(1, Math.round(vw * dpr))
+  const bh = Math.max(1, Math.round(vh * dpr))
+  if (canvas.width !== bw) canvas.width = bw
+  if (canvas.height !== bh) canvas.height = bh
+  // 全程用设备像素绘制：高清层按整数像素落点，避免 1.5x 等 DPR 下每行都被小数坐标重采样发虚。
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.clearRect(0, 0, bw, bh)
+  const left = px(props.layerStyle.left) * dpr
+  const top = px(props.layerStyle.top) * dpr
+  const width = px(props.layerStyle.width) * dpr
+  const height = px(props.layerStyle.height) * dpr
+  if (width <= 0 || height <= 0) return
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(left, top, width, height)
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
+  if (props.imageBitmap) ctx.drawImage(props.imageBitmap, left, top, width, height)
+  const ds = props.detailStyle
+  const detail = props.detailBitmap
+  if (detail && ds) {
+    const dw = px(ds.width) * dpr
+    const dh = px(ds.height) * dpr
+    if (dw > 0 && dh > 0) {
+      const dx = Math.round(left + px(ds.left) * dpr)
+      const dy = Math.round(top + px(ds.top) * dpr)
+      const destW = Math.max(1, Math.round(dw))
+      const destH = Math.max(1, Math.round(dh))
+      // 静止时高清图与目标尺寸基本 1:1，用最近邻保住线稿锐度；缩放过渡期才插值。
+      const nearNative =
+        Math.abs(destW - detail.width) <= 1 && Math.abs(destH - detail.height) <= 1
+      ctx.imageSmoothingEnabled = !nearNative
+      ctx.drawImage(detail, dx, dy, destW, destH)
+      ctx.imageSmoothingEnabled = true
+    }
+  }
+}
+
+function scheduleDraw(): void {
+  if (rafId) return
+  rafId = requestAnimationFrame(() => {
+    rafId = 0
+    drawCanvas()
+  })
+}
+
+watch(
+  () => [props.page, props.imageBitmap, props.detailBitmap, props.detailStyle, props.layerStyle, canvasEl.value],
+  scheduleDraw,
+  { flush: 'post' }
+)
+
+onBeforeUnmount(() => {
+  if (rafId) cancelAnimationFrame(rafId)
+})
 </script>
 
 <template>
@@ -81,22 +159,8 @@ function isActiveOccurrence(occurrence: ReaderOccurrence): boolean {
       @pointercancel="emit('pointerup', $event)"
       @dblclick="emit('viewport-dblclick', $event)"
     >
+      <canvas ref="canvasEl" class="rd-canvas" role="img" aria-label="PDF 图纸页面" />
       <div class="rd-layer" :style="layerStyle">
-        <img
-          v-if="imageUrl"
-          class="rd-page-img"
-          :src="imageUrl"
-          alt="PDF 图纸页面"
-          draggable="false"
-        />
-        <img
-          v-if="detailImageUrl && detailStyle"
-          class="rd-page-detail"
-          :style="detailStyle"
-          :src="detailImageUrl"
-          alt=""
-          draggable="false"
-        />
         <div
           v-for="occ in selectedOccurrences"
           :key="`${occ.item.id}-${occ.item.text}`"
@@ -218,29 +282,20 @@ function isActiveOccurrence(occurrence: ReaderOccurrence): boolean {
 .rd-viewport.dragging {
   cursor: grabbing;
 }
-.rd-layer {
+.rd-canvas {
   position: absolute;
-  background: #fff;
-  box-shadow: 0 12px 30px rgba(25, 35, 55, 0.14);
-  box-sizing: border-box;
-}
-.rd-page-img {
+  inset: 0;
   width: 100%;
   height: 100%;
   display: block;
   pointer-events: none;
-  user-select: none;
-  -webkit-user-drag: none;
 }
-/* 当前可见区按矢量内容重渲染的高清层：绝对定位盖在概览图对应子区域上 */
-.rd-page-detail {
+.rd-layer {
   position: absolute;
-  max-width: none;
-  display: block;
+  background: transparent;
+  box-shadow: 0 12px 30px rgba(25, 35, 55, 0.14);
+  box-sizing: border-box;
   pointer-events: none;
-  user-select: none;
-  -webkit-user-drag: none;
-  image-rendering: auto;
 }
 .rd-box {
   position: absolute;
