@@ -50,7 +50,7 @@ function issueObjects(issue: CalcIssueRow, doc: PowerCalcDoc): string {
   return parts.join(' / ')
 }
 
-function fuseVerdict(item: FuseCalcRow): string {
+export function fuseVerdict(item: FuseCalcRow): string {
   if (item.status === 'spare') return '空置备用'
   if (item.status === 'overload') return '过载，需换大档或分流'
   if (item.status === 'missingRating') return '缺额定电流'
@@ -178,4 +178,73 @@ export function buildPowerCalcCsv(doc: PowerCalcDoc): string {
     )
   }
   return `\uFEFF${lines.join('\r\n')}\r\n`
+}
+
+/** 核算过程里精确到 mA 的电流写法（用于把代入过程列出来，不做四舍五入）。 */
+export function ampCalc(ma: number | null | undefined): string {
+  if (ma === null || ma === undefined) return '—'
+  return `${(ma / 1000).toFixed(3).replace(/\.?0+$/, '')} A`
+}
+
+export interface FuseFormulaInput {
+  loadMa: number
+  totalMa: number
+  missingCurrent: number
+  requiredMa: number | null
+  recommendedFuseMa: number | null
+  utilizationPermille: number | null
+  fuse: { ratingMa: number | null }
+}
+
+/** 把一条保险丝的计算过程展开成可读公式：累计、必要额定、推荐档位、利用率。 */
+export function fuseFormulaText(item: FuseFormulaInput, factorPct: number): string {
+  const steps: string[] = []
+  const downstreamMa = Math.max(0, item.totalMa - item.loadMa)
+  if (downstreamMa > 0) {
+    steps.push(
+      `累计 = 本路 ${ampCalc(item.loadMa)} + 下游 ${ampCalc(downstreamMa)} = ${ampCalc(item.totalMa)}`
+    )
+  } else {
+    steps.push(`累计 = 本路 ${ampCalc(item.totalMa)}`)
+  }
+  if (item.missingCurrent > 0) {
+    steps.push(`缺 ${item.missingCurrent} 孔负载电流，必要额定暂不计算`)
+  } else if (item.requiredMa !== null) {
+    steps.push(
+      `必要额定 = ${ampCalc(item.totalMa)} ÷ ${factorPct}% = ${ampCalc(item.requiredMa)}`
+    )
+    if (item.recommendedFuseMa !== null) {
+      steps.push(`推荐档位 = ≥ 必要额定的最小标准档 ${ampCalc(item.recommendedFuseMa)}`)
+    }
+  } else if (item.totalMa === 0) {
+    steps.push('无负载，按备用处理')
+  }
+  const rating = item.fuse.ratingMa
+  if (rating && rating > 0 && item.utilizationPermille !== null) {
+    steps.push(
+      `利用率 = ${ampCalc(item.totalMa)} ÷ ${ampCalc(rating)} = ${(item.utilizationPermille / 10).toFixed(1)}%`
+    )
+  }  return steps.join('；')
+}
+
+export interface FeedFormulaInput {
+  totalMa: number
+  missingCurrent: number
+  requiredMa: number | null
+  ratingMa: number | null
+}
+
+/** 把一路馈电的计算过程展开成可读公式。 */
+export function feedFormulaText(feed: FeedFormulaInput, factorPct: number): string {
+  const steps = [`累计 = ${ampCalc(feed.totalMa)}`]
+  if (feed.missingCurrent > 0) {
+    steps.push(`缺 ${feed.missingCurrent} 孔负载电流，必要额定暂不计算`)
+  } else if (feed.requiredMa !== null) {
+    steps.push(`必要额定 = ${ampCalc(feed.totalMa)} ÷ ${factorPct}% = ${ampCalc(feed.requiredMa)}`)
+  }
+  if (feed.ratingMa && feed.ratingMa > 0) {
+    const pct = Math.round((feed.totalMa / feed.ratingMa) * 1000) / 10
+    steps.push(`利用率 = ${ampCalc(feed.totalMa)} ÷ ${ampCalc(feed.ratingMa)} = ${pct.toFixed(1)}%`)
+  }
+  return steps.join('；')
 }

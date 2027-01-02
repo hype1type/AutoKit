@@ -12,6 +12,7 @@ import { writeTextFile } from '../../api/system'
 import { toastError, toastOk } from '../../ui/feedback'
 import { ampText } from '../../ui/power'
 import { buildPowerCalcCsv } from '../../ui/powerCalc'
+import PowerCalcTable from './PowerCalcTable.vue'
 
 const props = defineProps<{
   doc: PowerCalcDoc | null
@@ -28,7 +29,7 @@ const emit = defineEmits<{
   'save-profile': [loadFactorPct: number]
 }>()
 
-const view = ref<'overview' | 'fuses' | 'issues'>('overview')
+const view = ref<'overview' | 'table' | 'fuses' | 'issues'>('overview')
 const expanded = ref('')
 const factorInput = ref(70)
 
@@ -51,6 +52,7 @@ function saveProfile(): void {
 }
 
 const doc = computed(() => props.doc)
+const tableDoc = computed(() => doc.value as PowerCalcDoc)
 const fuses = computed(() => doc.value?.fuses ?? [])
 const boxes = computed(() => doc.value?.boxes ?? [])
 const grounds = computed(() => doc.value?.grounds ?? [])
@@ -166,6 +168,7 @@ async function exportCsv(): Promise<void> {
       <div class="pc-top-r">
         <div class="pc-seg">
           <button type="button" :class="{ on: view === 'overview' }" @click="view = 'overview'">总览</button>
+          <button type="button" :class="{ on: view === 'table' }" @click="view = 'table'">明细表</button>
           <button type="button" :class="{ on: view === 'fuses' }" @click="view = 'fuses'">
             保险丝 {{ fuses.length }}
           </button>
@@ -220,6 +223,23 @@ async function exportCsv(): Promise<void> {
           <b>{{ summary.warningCount }}</b>
         </div>
       </div>
+
+      <section v-if="doc" class="pc-formulas" aria-label="计算公式与口径">
+        <div class="pc-formulas-head">
+          <b>计算公式（当前口径）</b>
+          <span>后端 carre-core 统一计算；下表把每条保险丝的数值代入过程也列了出来</span>
+        </div>
+        <div class="pc-formula-grid">
+          <span><b>负载电流</b><em>I = P ÷ U（优先用实测 / 规格电流；仅给功率时按 12 V 标称电压算）</em></span>
+          <span><b>累计负载</b><em>累计 = 本路直接负载 + 下游保险丝子树（同一负载只算一次）</em></span>
+          <span><b>必要额定</b><em>必要额定 = 累计负载 ÷ 负载率（当前 {{ doc.profile.loadFactorPct }}%），向上取整到 mA</em></span>
+          <span><b>推荐保险丝</b><em>≥ 必要额定的最小标准档（5 / 7.5 / 10 / 15 / … / 200 A）</em></span>
+          <span><b>利用率</b><em>利用率 = 累计负载 ÷ 保险丝额定 × 100%</em></span>
+          <span><b>推荐线径</b><em>首个 成束载流量 ≥ 孔位电流 的标准档（薄壁单根 30℃ × 成束系数 0.7）</em></span>
+          <span><b>端子校核</b><em>孔位电流 &gt; 端子系列额定 → 端子过流</em></span>
+          <span><b>馈电 / 搭铁</b><em>馈电总负载 &gt; 馈电额定 → 过载；搭铁并接根数 &gt; 固定形式上限 → 拥挤</em></span>
+        </div>
+      </section>
 
       <!-- 总览：馈电 + 保险丝摘要 + 接地点 -->
       <template v-if="view === 'overview'">
@@ -315,6 +335,15 @@ async function exportCsv(): Promise<void> {
             </button>
           </div>
         </div>
+      </template>
+
+      <!-- 明细表：保险丝 / 馈电 / 搭铁逐行摊开 -->
+      <template v-else-if="view === 'table'">
+        <PowerCalcTable
+          :doc="tableDoc"
+          @pick-fuse="(fuseId: string, code: string) => emit('pick-fuse', fuseId, code)"
+          @pick-ground="(groundId: string) => emit('pick-ground', groundId)"
+        />
       </template>
 
       <!-- 保险丝明细 -->
