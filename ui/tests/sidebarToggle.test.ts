@@ -1,8 +1,8 @@
 /**
- * 侧栏底部那个「收一档」按钮：真的在、真的能把档位推一格。
+ * 侧栏底部的抽屉切换按钮：真的在、真的能在两态之间切换。
  *
- * 这条用例是补上「按钮在哪」这个疑问的 —— 纯函数测试证明不了按钮画出来了，
- * 而人找不到入口时，第一件要排除的就是「它根本没渲染」。
+ * 双端统一为「图标窄轨 + 覆盖式抽屉」：默认窄轨，点一下展开抽屉、再点收起；
+ * 抽屉展开后选完工具要自动收起，不能继续盖着主内容。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -39,50 +39,54 @@ function mountSidebar() {
   return { wrapper, store: useAppStore() }
 }
 
-/** 底部最后一项就是「收起侧栏」（设置 / 回收站 / 主题 / 置顶 之后）。 */
+/** 底部最后一项就是「展开 / 收起侧栏抽屉」（设置 / 回收站 / 主题 / 置顶 之后）。 */
 function lastFooterItem(wrapper: ReturnType<typeof mountSidebar>['wrapper']) {
   const items = wrapper.findAll('.footer .item')
   return items[items.length - 1]
 }
 
-describe('侧栏底部的宽度按钮', () => {
+describe('侧栏底部的抽屉切换按钮', () => {
   beforeEach(() => {
     document.documentElement.dataset.theme = ''
   })
 
-  it('按钮在底部，说明文字写着「收起侧栏」', async () => {
-    const { wrapper } = mountSidebar()
-    await flushPromises()
-    // 底部改成纯图标行（B2）以后文字只在 tooltip 里，`aria-label` 是它在 DOM 上的落点
-    expect(lastFooterItem(wrapper).attributes('aria-label')).toContain('收起侧栏')
-  })
-
-  it('点一下：展开 → 图标 → 隐藏 → 展开', async () => {
+  it('默认是图标窄轨，按钮在底部且带「展开侧栏抽屉」说明', async () => {
     const { wrapper, store } = mountSidebar()
     await flushPromises()
-    expect(store.sidebarMode).toBe('full')
-
-    for (const expected of ['mini', 'hidden', 'full']) {
-      await lastFooterItem(wrapper).trigger('click')
-      await flushPromises()
-      expect(store.sidebarMode).toBe(expected)
-    }
+    expect(store.sidebarMode).toBe('mini')
+    expect(lastFooterItem(wrapper).attributes('aria-label')).toContain('展开侧栏抽屉')
   })
 
-  it('图标档下按钮还在（还能再收一档到全隐藏）', async () => {
+  it('点一下：图标窄轨 → 覆盖式抽屉 → 图标窄轨', async () => {
     const { wrapper, store } = mountSidebar()
     await flushPromises()
+
     await lastFooterItem(wrapper).trigger('click')
     await flushPromises()
+    expect(store.sidebarMode).toBe('full')
+    expect(wrapper.find('.sidebar').classes()).toContain('drawer')
+    expect(lastFooterItem(wrapper).attributes('aria-label')).toContain('关闭侧栏抽屉')
 
+    await lastFooterItem(wrapper).trigger('click')
+    await flushPromises()
     expect(store.sidebarMode).toBe('mini')
-    expect(lastFooterItem(wrapper).exists()).toBe(true)
-    // mini 档下按钮的说明仍在（tooltip / aria-label 不随档位丢）
-    expect(lastFooterItem(wrapper).attributes('aria-label')).toContain('侧栏')
+    expect(wrapper.find('.sidebar').classes()).not.toContain('drawer')
   })
 
-  /** 底部收成 B2（48px）之后就别再往里塞文字了 —— 一塞回去就要多占一行高。 */
-  it('底部是 5 个纯图标，没有文字把行撑高', async () => {
+  it('抽屉展开时选完工具自动收起（与 Android 端一致）', async () => {
+    const { wrapper, store } = mountSidebar()
+    await flushPromises()
+    store.sidebarMode = 'full'
+    await flushPromises()
+
+    await wrapper.findAll('.footer .item')[0].trigger('click')
+    await flushPromises()
+    expect(store.activeTool).toBe('settings')
+    expect(store.sidebarMode).toBe('mini')
+  })
+
+  /** 底部收成图标行之后就别再往里塞文字了 —— 一塞回去就要多占一行高。 */
+  it('Windows 底部是 5 个纯图标，没有文字把行撑高', async () => {
     const { wrapper } = mountSidebar()
     await flushPromises()
     const items = wrapper.findAll('.footer .item')

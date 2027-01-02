@@ -105,7 +105,6 @@ describe('Android 隐藏桌面专属入口', () => {
 
     // 触摸屏没有 hover：悬停才出现的按钮常显，拖边 / 把手加宽
     expect(src('components/harness/ConnectorNav.vue')).toContain('html.is-android .entry .acts')
-    expect(src('components/sidebar/SidebarHandle.vue')).toContain('html.is-android .handle')
     expect(src('components/schematic/SchematicBoardRight.css')).toContain('html.is-android .panel-resize')
     expect(src('components/harness/HarnessBoardWorkbench.css')).toContain('html.is-android .hb-inspector-resize')
     // 走向并入节点模块后不再用底部分隔条；窄屏 / 平板改成覆盖式右侧抽屉。

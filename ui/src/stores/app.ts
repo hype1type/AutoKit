@@ -29,7 +29,7 @@ import { capabilitiesOf, isAndroidClient, toolAllowed, waitForBackendReady } fro
 import { findTool, setPageTools } from '../views/registry'
 import { askLeave } from '../ui/leaveGuard'
 import { migratePaneFolded, normalizeToolId } from '../ui/legacyToolIds'
-import { nextSidebarMode, restoreSidebarMode, type SidebarMode } from '../ui/sidebarLayout'
+import { nextSidebarMode, type SidebarMode } from '../ui/sidebarLayout'
 import { normalizeColorScheme, type ColorSchemeId } from '../ui/colorSchemes'
 import { loadDomainColors } from '../ui/domainColors'
 import {
@@ -110,12 +110,12 @@ export const useAppStore = defineStore('app', {
      */
     fontSettings: defaultFontSettings() as FontSettings,
     /**
-     * 侧栏宽度档位（`full` / `mini` / `hidden`）。
+     * 侧栏两态（`full` 覆盖式抽屉 / `mini` 图标窄轨），与 Android 端共用。
      *
-     * 三档而不是「折叠 bool」：电气那几页（回路图 / 线束表 / 接插件库表）最吃横向
-     * 空间，`mini` 仍占 56px。全隐藏是给它们用的，但恢复得靠左边缘把手或 Ctrl+\。
+     * 默认窄轨；抽屉是临时浮层，启动时不恢复展开态，免得一开机就盖住主内容。
+     * 点抽屉外或选完工具自动收起。
      */
-    sidebarMode: 'full' as SidebarMode,
+    sidebarMode: 'mini' as SidebarMode,
     /**
      * 右侧「数据工具台」是否展开（默认展开，收起后留 46px 竖条）。
      *
@@ -246,8 +246,7 @@ export const useAppStore = defineStore('app', {
         void uiExtraGet<boolean>('searchRegex')
           .then((on) => setRegexSearch(on === true))
           .catch(() => undefined)
-        // 侧栏档位也在这里读：`hidden` 会在 `restoreSidebarMode` 里降级成 `mini`，
-        // 而且**不写回** —— 磁盘上留的是用户真正的选择，下次启动照旧降级一次。
+        // 目录栏的折叠状态（与全局侧栏抽屉无关）
         void uiExtraGet<Record<string, boolean>>('paneFolded')
           .then((map) => {
             // 只收布尔值：手工改坏的配置不该把某个目录卡成「永久收起」
@@ -263,13 +262,6 @@ export const useAppStore = defineStore('app', {
               ? { harness: true, 'harness.connector': true }
               : {}
             this.paneFolded = { ...migratePaneFolded(stored), ...androidDefault }
-          })
-          .catch(() => undefined)
-        void uiExtraGet<string>('sidebarMode')
-          .then((mode) => {
-            // Android 平板默认只留图标窄轨：展开态是覆盖式抽屉，不能一启动就把
-            // 主内容压成一条缝。桌面端仍按用户上次选择恢复。
-            this.sidebarMode = isAndroidClient() ? 'mini' : restoreSidebarMode(mode)
           })
           .catch(() => undefined)
         const caps = this.capabilities
@@ -550,21 +542,16 @@ export const useAppStore = defineStore('app', {
       void saveUi({ themeDark: this.dark }).catch((err) => this.fail(err, '保存主题失败'))
     },
     /**
-     * 侧栏循环一档：展开 → 图标 → 隐藏 → 展开（按钮与 Ctrl+\ 共用）。
+     * 侧栏切换：覆盖式抽屉 ↔ 图标窄轨（按钮与 Ctrl+\ 共用）。
      *
-     * 全隐藏时侧栏整栏不占位（`v-show`），恢复靠左边缘那条把手。
+     * 与 Android 端一致：窄轨常驻，抽屉浮在内容上方，不推动主内容。
      */
     toggleSidebar() {
-      void this.setSidebarMode(nextSidebarMode(this.sidebarMode))
+      this.setSidebarMode(nextSidebarMode(this.sidebarMode))
     },
-    /** 落盘到 `ui_extra`（前端界面状态，不走 `saveUi`：core 的 `UiState` 没有这一项）。 */
-    async setSidebarMode(mode: SidebarMode) {
+    /** 抽屉是临时浮层，只留内存态，不写盘；每次启动都从图标窄轨开始。 */
+    setSidebarMode(mode: SidebarMode) {
       this.sidebarMode = mode
-      try {
-        await uiExtraSet('sidebarMode', mode)
-      } catch {
-        /* 存盘失败不该让侧栏卡在切换中途 —— 本次照常生效，下次启动回默认 */
-      }
     },
     /**
      * 某个工具页的目录栏收 / 展（Ctrl+B，各页自己注册）。

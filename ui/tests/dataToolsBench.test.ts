@@ -76,6 +76,9 @@ describe('右侧数据工具台（方案 B）', () => {
   it('主侧栏不再出现数据模板 / 新建工具页 / 自建工具页', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)
+    // 默认是图标窄轨；展开抽屉后才显示组标题，这里先展开再核对分组
+    const store = useAppStore()
+    store.sidebarMode = 'full'
     const wrapper = mount(Sidebar, { global: { plugins: [pinia, ElementPlus] } })
     await flushPromises()
     const text = wrapper.text()

@@ -13,6 +13,29 @@ panic = "abort"
 # （只加行号，不加变量信息，体积涨得很少）
 debug = "line-tables-only"
 
+# Debug 构建里 PDF 光栅化 / PNG 编码默认完全不优化，矢量 A0 图重绘会慢到不可用；
+# 只给渲染链的依赖开优化，自己写的代码仍保持方便断点调试。
+[profile.dev.package.hayro]
+opt-level = 3
+[profile.dev.package.hayro-interpret]
+opt-level = 3
+[profile.dev.package.hayro-syntax]
+opt-level = 3
+[profile.dev.package.vello_cpu]
+opt-level = 3
+[profile.dev.package.vello_common]
+opt-level = 3
+[profile.dev.package.kurbo]
+opt-level = 3
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.flate2]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+
 [workspace.package]
 version = "1.30.53"
 edition = "2021"

@@ -3,7 +3,7 @@
  * 应用外壳：标题栏 + 侧栏 + 当前工具页 + 状态栏。
  *
  * 这里挂**外壳级快捷键**（旧版 state/keys.rs 的第一层）：
- *   Ctrl+T 置顶 · Ctrl+, 设置 · F1 帮助 · Ctrl+Shift+F 跨库搜索 · Ctrl+\ 侧栏三档。
+ *   Ctrl+T 置顶 · Ctrl+, 设置 · F1 帮助 · Ctrl+Shift+F 跨库搜索 · Ctrl+\ 侧栏抽屉。
  * 各工具自己的快捷键在各自视图里用 `useHotkeys` 注册。
  */
 import { computed, onMounted, ref } from 'vue'
@@ -15,7 +15,6 @@ import JobBar from './components/JobBar.vue'
 import ProjectPicker from './components/ProjectPicker.vue'
 import ProjectWelcome from './components/ProjectWelcome.vue'
 import Sidebar from './components/Sidebar.vue'
-import SidebarHandle from './components/sidebar/SidebarHandle.vue'
 import TitleBar from './components/TitleBar.vue'
 import { useAppStore } from './stores/app'
 import { reloadConnectorCodes } from './composables/useConnectorCodes'
@@ -73,8 +72,8 @@ const viewKey = computed(() =>
  */
 const viewHostStyle = computed(() => ({ zoom: app.contentZoom }))
 
-/** 侧栏全隐藏了：左边缘留一条把手，状态栏也给一句话，否则就是「侧栏不见了」。 */
-const sidebarHidden = computed(() => app.sidebarMode === 'hidden')
+/** 侧栏抽屉展开中（双端一致：覆盖式浮层，点外面或选完工具收起）。 */
+const sidebarDrawerOpen = computed(() => app.sidebarMode === 'full' && !app.boardFullscreen)
 /** Android 平板：没有 Ctrl 组合键和 F1，状态栏提示改成触屏能看懂的写法。 */
 const android = isAndroidClient()
 
@@ -127,20 +126,19 @@ onMounted(() => void app.boot())
     :class="{
       'is-readonly': app.readOnly,
       'is-board-full': app.boardFullscreen,
-      'sidebar-drawer-open': android && app.sidebarMode === 'full' && !app.boardFullscreen
+      'sidebar-drawer-open': sidebarDrawerOpen
     }"
   >
     <template v-if="app.booted">
       <!-- 用 v-show 不用 v-if：侧栏的分组布局是组件内状态（从 ui_extra 读回来），
            卸载一次就要重读一次，收起来再展开会先闪一下默认布局 -->
-      <Sidebar v-show="!sidebarHidden && !app.boardFullscreen" />
+      <Sidebar v-show="!app.boardFullscreen" />
       <div
-        v-if="android && app.sidebarMode === 'full' && !app.boardFullscreen"
+        v-if="sidebarDrawerOpen"
         class="sidebar-backdrop"
         aria-hidden="true"
         @click="app.setSidebarMode('mini')"
       />
-      <SidebarHandle v-if="sidebarHidden && !app.boardFullscreen" />
 
       <div class="main-col">
         <TitleBar v-if="!android && !app.boardFullscreen" />
@@ -174,7 +172,6 @@ onMounted(() => void app.boot())
           <ProjectPicker v-if="android" variant="status" />
           <span class="text" :title="app.status">{{ app.status }}</span>
           <span class="fill" />
-          <span v-if="sidebarHidden" class="tip">{{ android ? '侧栏已隐藏 · 点左侧「侧栏」把手展开' : '侧栏已隐藏 · Ctrl+\\ 展开' }}</span>
           <button v-if="android" type="button" class="tip tip-btn" @click="showHelp = true">帮助</button>
           <span v-else class="tip">F1 快捷键</span>
           <span v-if="app.info" class="tip mono" :title="app.info.dataDir">
@@ -204,6 +201,12 @@ onMounted(() => void app.boot())
   /* Win10 没有系统级窗口圆角：主窗口设为透明窗口，由外壳自己裁出圆角 */
   border-radius: var(--radius-window);
   overflow: hidden;
+}
+
+/* 抽屉打开时侧栏脱离文档流（fixed），用左内边距补回窄轨 + 间距：
+   主内容位置和宽度都不变，不会在开关抽屉时闪动。 */
+.shell.sidebar-drawer-open {
+  padding-left: calc(var(--shell-pad) + var(--sidebar-w-mini) + var(--shell-gap));
 }
 
 /* 画板全屏：外壳去掉边距与卡片边框，只留当前画板铺满整屏 */

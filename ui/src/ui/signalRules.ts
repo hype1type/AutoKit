@@ -698,6 +698,94 @@ export function matchSignal(
 }
 
 /**
+ * 端子匹配策略：
+ * - `exact-then-prefix`：先全匹配；认不出时再按「代号前缀 + 纯数字流水号」认。
+ * - `exact-only`：只认完整代号，不做前缀兜底。
+ */
+export type SignalMatchMode = 'exact-then-prefix' | 'exact-only'
+
+/** 端子代号匹配结果（比 [`SignalMatch`] 多带全匹配 / 前缀匹配的信息）。 */
+export interface SignalLooseMatch extends SignalMatch {
+  mode: 'full' | 'prefix'
+  /** 命中的前缀（全匹配时就是完整代号）。 */
+  prefix: string
+  /** 前缀后面的流水号；全匹配为空串。 */
+  serial: string
+}
+
+/**
+ * 端子代号匹配：**全匹配优先，前缀 + 流水号兜底**。
+ *
+ * 图纸上的端子号常带流水号（图里写 `12345`，代号册里只有 `12`）：
+ * 1. 先走 [`matchSignal`] 做归一后的全匹配（正名优先、别名其次）；
+ * 2. 没全匹配时，拿代号 / 别名的归一值去比，要求：
+ *    - 归一后的代号至少 2 个字符（避免 `L` / `R` 这种单字母把 `L123` 抢走）；
+ *    - 图纸文本必须以该代号开头；
+ *    - 余下部分必须**全是数字**（流水号）；
+ *    - 多个命中取最长前缀（`12` 比 `1` 更具体），同长时正名优先于别名。
+ *
+ * 前缀只在比对时用，不改写图纸原文。返回的 `prefix` / `serial` 留给界面显示
+ * 「按前几位匹配」的依据。
+ */
+export function matchSignalLoose(
+  signal: string,
+  rules: SignalRule[] = BUILTIN_RULES,
+  mode: SignalMatchMode = 'exact-then-prefix'
+): SignalLooseMatch | null {
+  const exact = matchSignal(signal, rules)
+  if (exact) {
+    return { ...exact, mode: 'full', prefix: exact.hit, serial: '' }
+  }
+  if (mode === 'exact-only') return null
+  const key = normSignal(signal)
+  if (!key) return null
+
+  let best: (SignalLooseMatch & { keyLen: number; ruleIdx: number; rank: number }) | null = null
+  for (let ruleIdx = 0; ruleIdx < rules.length; ruleIdx += 1) {
+    const rule = rules[ruleIdx]
+    const candidates: { text: string; how: 'code' | 'alias'; rank: number }[] = [
+      { text: rule.code, how: 'code', rank: 0 },
+      ...rule.aliases.map((alias) => ({ text: alias, how: 'alias' as const, rank: 1 }))
+    ]
+    for (const cand of candidates) {
+      const ck = normSignal(cand.text)
+      if (ck.length < 2 || ck.length >= key.length) continue
+      if (!key.startsWith(ck)) continue
+      const serial = key.slice(ck.length)
+      if (!/^\d+$/.test(serial)) continue
+      const hit: SignalLooseMatch = {
+        rule,
+        how: cand.how,
+        hit: cand.text,
+        mode: 'prefix',
+        prefix: cand.text,
+        serial
+      }
+      if (best === null) {
+        best = { ...hit, keyLen: ck.length, ruleIdx, rank: cand.rank }
+        continue
+      }
+      const better =
+        ck.length > best.keyLen ||
+        (ck.length === best.keyLen && cand.rank < best.rank) ||
+        (ck.length === best.keyLen && cand.rank === best.rank && ruleIdx < best.ruleIdx)
+      if (better) {
+        best = { ...hit, keyLen: ck.length, ruleIdx, rank: cand.rank }
+      }
+    }
+  }
+  if (!best) return null
+  return {
+    rule: best.rule,
+    how: best.how,
+    hit: best.hit,
+    mode: 'prefix',
+    prefix: best.prefix,
+    serial: best.serial
+  }
+}
+
+/**
  * 把规则套到一个孔上：**只填空位**，返回实际写了哪几列（给界面提示用）。
  *
  * 描述单独一条规矩：空着、或上一版就是规则填的（`描述来源 = 规则`）才刷新；

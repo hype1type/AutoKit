@@ -51,6 +51,7 @@ import SchematicEditorWorkbench from '../components/schematic-editor/SchematicEd
 import SchematicCanvas from '../components/schematic/SchematicCanvas.vue'
 import SchematicInspector from '../components/schematic/SchematicInspector.vue'
 import SchematicSearch from '../components/schematic/SchematicSearch.vue'
+import PdfReaderWorkbench from '../components/pdf-reader/PdfReaderWorkbench.vue'
 import { useMcpRefresh } from '../composables/useMcpRefresh'
 import { useAppStore } from '../stores/app'
 import { toastError, toastOk } from '../ui/feedback'
@@ -73,7 +74,7 @@ import type { ToolbarAction } from '../ui/toolbarActions'
 
 type ViewMode = 'device' | 'functional' | 'sheet' | 'lanes' | 'draw'
 type InitialViewMode = ViewMode | 'wire' | 'blocks'
-type Section = 'schematic' | 'wire' | 'harness' | 'export'
+type Section = 'schematic' | 'wire' | 'harness' | 'export' | 'reader'
 
 const props = withDefaults(
   defineProps<{
@@ -96,6 +97,7 @@ const sections: { id: Section; label: string; title: string }[] = [
   { id: 'schematic', label: '原理图', title: '原理图：器件原理图 / 功能接口级 / 整束 A3 图纸 / 泳道' },
   { id: 'wire', label: '接线图', title: '接线图：按单只接插件查看孔位 / 线号 / 去向' },
   { id: 'harness', label: '线束图', title: '线束图：总图 / 分支 / 功能、走线追踪与结构编辑' },
+  { id: 'reader', label: '读图', title: '读图：导入矢量 PDF，读取 SHX 批注并按分类定位高亮' },
   { id: 'export', label: '出图', title: '出图：图纸文档预览、勾选块、导出单文件 HTML' }
 ]
 /** 安卓 WebView 的 iframe 预览（srcdoc）渲染不出左侧图纸，内嵌文档的孔位表 / 物料清单页签也点不动：
@@ -246,6 +248,9 @@ const wireProjection = computed(() => {
   })
 })
 const scopeNote = computed(() => {
+  if (section.value === 'reader') {
+    return '读图：只读解析矢量 PDF 的 SHX 批注，自动裁掉空白；左侧按规则链分类（先命中先归类），右侧展示端子代号解析与位置'
+  }
   if (section.value === 'wire') {
     return VIEW_SCOPE_NOTES.wire
   }
@@ -261,6 +266,9 @@ const scopeNote = computed(() => {
   return VIEW_SCOPE_NOTES[section.value]
 })
 const hintText = computed(() => {
+  if (section.value === 'reader') {
+    return '只读读图 · 导入矢量 PDF，按 SHX 批注定位；点击左侧条目跳转并高亮，同名多处可切换'
+  }
   if (section.value === 'harness') {
     return '线束图 · 拖动节点只改版面（连线实时重算）；加节点 / 插入分支点 / 改上级 / 改段长改走向树，保存后生效'
   }
@@ -287,6 +295,7 @@ function freshFilters(): SchematicFilters {
 
 /** 安卓平板顶栏「更多」：把返回、独立窗口、刷新等低频动作收进底部面板。 */
 const androidMoreActions = computed<ToolbarAction[]>(() => {
+  if (section.value === 'reader') return []
   const list: ToolbarAction[] = [
     {
       key: 'refresh',
@@ -657,6 +666,7 @@ function back(): void {
 }
 
 async function reloadCurrent(): Promise<void> {
+  if (section.value === 'reader') return
   if (section.value === 'harness') {
     if (harnessId.value) harnessBoardKey.value += 1
     return
@@ -929,6 +939,7 @@ watch(
         ← 返回 {{ history[history.length - 1]?.code }}
       </el-button>
       <el-select
+        v-if="section !== 'reader'"
         v-model="harnessId"
         size="small"
         class="pick"
@@ -949,14 +960,14 @@ watch(
         @click="openInWindow"
       >独立窗口</el-button>
       <el-button
-        v-if="!android"
+        v-if="!android && section !== 'reader'"
         size="small"
         :icon="Refresh"
         :loading="loading"
         @click="refresh"
       >刷新</el-button>
       <button
-        v-if="android"
+        v-if="android && section !== 'reader'"
         type="button"
         class="android-more-btn"
         :class="{ on: androidMoreOpen }"
@@ -990,9 +1001,13 @@ watch(
 
     <p v-show="!app.boardFullscreen" class="scope-note" role="note">{{ scopeNote }}</p>
 
-    <p v-if="!harnesses.length && !busy && !boardBusy && !(section === 'schematic' && mode === 'draw')" class="empty">
+    <p v-if="!harnesses.length && !busy && !boardBusy && !(section === 'schematic' && mode === 'draw') && section !== 'reader'" class="empty">
       还没有线束。先去「线束清单」建一条，再把导线录进去。
     </p>
+
+    <template v-else-if="section === 'reader'">
+      <PdfReaderWorkbench />
+    </template>
 
     <template v-else-if="section === 'wire'">
       <div

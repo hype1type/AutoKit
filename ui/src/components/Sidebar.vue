@@ -5,8 +5,8 @@
  * 数据模板、自建工具页和分组管理已经整体搬到右侧停靠的「数据工具台」
  * （`components/DataToolsBench.vue`），这里不再混入任何数据工具逻辑。
  *
- * 底部五项仍是纯图标（设置 / 回收站 / 主题 / 置顶 / 收起侧栏），三档宽度
- * （展开 → 图标 → 隐藏）的行为不变。
+ * 双端统一成「图标窄轨 + 覆盖式抽屉」两态：窄轨常驻文档流，点底部切换、点工具、
+ * 点抽屉外或 Ctrl+\ 在两者间切换。底部五项仍是纯图标（设置 / 回收站 / 主题 / 置顶 / 收起侧栏）。
  */
 import { computed, reactive } from 'vue'
 import { Grid, Moon, Sunny, Top } from '@element-plus/icons-vue'
@@ -43,39 +43,31 @@ const groups = computed(() =>
 )
 
 /**
- * 侧栏宽度按钮的说明文字。
+ * 侧栏切换按钮的说明文字。
  *
- * 三档是**循环**的（展开 → 图标 → 隐藏 → 展开），所以文案要说清「下一档是什么」，
- * 只说「折叠」会让人以为点一下到底、结果先到图标栏再点到全隐藏。
+ * 两态来回切（覆盖式抽屉 ↔ 图标窄轨），文案直接说「下一档是什么」；
+ * Windows 带快捷键提示，Android 没有 Ctrl 组合键。
  */
 const sidebarHint = computed(() => {
-  if (android) {
-    return app.sidebarMode === 'full' ? '关闭侧栏抽屉' : '展开侧栏抽屉'
-  }
-  if (app.sidebarMode === 'full') return '收起一档：图标栏（Ctrl+\）'
-  return '展开侧栏（Ctrl+\）· 再收一档就全隐藏'
+  const shortcut = android ? '' : '（Ctrl+\\）'
+  return app.sidebarMode === 'full' ? `关闭侧栏抽屉${shortcut}` : `展开侧栏抽屉${shortcut}`
 })
 
-/** Android：展开态是覆盖在内容上的抽屉，点完工具就收起，不继续挤占主区。 */
-const drawerOpen = computed(() => android && app.sidebarMode === 'full')
+/** 双端一致：展开态是覆盖在内容上的抽屉，点完工具就收起，不继续挤占主区。 */
+const drawerOpen = computed(() => app.sidebarMode === 'full')
 
 function openTool(tool: ToolDef) {
   void app.setTool(tool.id)
-  if (drawerOpen.value) void app.setSidebarMode('mini')
+  if (drawerOpen.value) app.setSidebarMode('mini')
 }
 
 function pickBottom(id: string) {
   void app.setTool(id)
-  if (drawerOpen.value) void app.setSidebarMode('mini')
+  if (drawerOpen.value) app.setSidebarMode('mini')
 }
 
-/** 桌面保留「展开 → 图标 → 隐藏」三档；Android 只在抽屉和图标窄轨之间切换。 */
 function toggleSidebar() {
-  if (!android) {
-    void app.toggleSidebar()
-    return
-  }
-  void app.setSidebarMode(drawerOpen.value ? 'mini' : 'full')
+  app.setSidebarMode(drawerOpen.value ? 'mini' : 'full')
 }
 </script>
 
@@ -183,7 +175,7 @@ function toggleSidebar() {
         :show-after="300"
         :disabled="android"
       >
-        <div class="item ui-nav-item" :aria-label="`收起侧栏：${sidebarHint}`" @click.stop="toggleSidebar()">
+        <div class="item ui-nav-item" :aria-label="sidebarHint" @click.stop="toggleSidebar()">
           <el-icon class="icon"><Grid /></el-icon>
           <span v-if="android && drawerOpen" class="foot-label">收起</span>
         </div>
@@ -193,40 +185,93 @@ function toggleSidebar() {
 </template>
 
 <style scoped>
+/* 双端共用同一套侧栏结构：图标窄轨（文档流）+ 覆盖式抽屉（fixed 浮层）。
+   --and-* 在 Windows 下映射到全局语义令牌，Android 在下方覆盖成暖白玻璃色值。 */
 .sidebar {
+  --and-ink: var(--color-sidebar-active-fg);
+  --and-muted: var(--color-sidebar-muted);
+  --and-faint: var(--color-sidebar-count);
+  --and-line: var(--color-sidebar-sep);
+  --and-line-strong: var(--color-sidebar-scroll);
+  --and-panel: color-mix(in srgb, var(--color-sidebar-bg) 94%, transparent);
+  --and-panel-edge: var(--color-sidebar-sep);
+  --and-rail: color-mix(in srgb, var(--color-sidebar-bg) 90%, transparent);
+  --and-surface-2: var(--color-sidebar-group);
+  --and-icon-bg: var(--color-sidebar-group);
+  --and-icon-ink: var(--color-sidebar-icon);
+  /* 强调色跟随全局配色方案（SettingsView 的 data-scheme），中性表面跟随主题令牌 */
+  --and-accent: var(--color-accent);
+  --and-accent-ink: var(--color-accent-soft-fg);
+  --and-accent-soft: color-mix(in srgb, var(--color-accent) 10.5%, transparent);
+  --and-accent-soft-strong: color-mix(in srgb, var(--color-accent) 15%, transparent);
+  --and-accent-line: color-mix(in srgb, var(--color-accent) 24%, transparent);
+  --and-drawer-shadow: 0 22px 56px rgba(20, 26, 36, 0.18), 0 2px 8px rgba(20, 26, 36, 0.08);
+  --and-rail-shadow: var(--shadow-sidebar);
+
   display: flex;
   flex-direction: column;
-  width: var(--sidebar-w);
+  width: var(--sidebar-w-mini);
   flex: none;
   min-height: 0;
   overflow: hidden;
-  background: var(--color-sidebar-bg);
-  border: 1px solid var(--color-sidebar-sep);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-sidebar);
-  color: var(--color-sidebar-fg);
-  transition: width var(--transition-base);
+  color: var(--and-ink);
+  background: var(--and-rail);
+  border: 1px solid var(--and-panel-edge);
+  border-radius: var(--radius-float);
+  box-shadow: var(--and-rail-shadow);
+  backdrop-filter: blur(22px) saturate(1.14);
+  -webkit-backdrop-filter: blur(22px) saturate(1.14);
 }
 
 .sidebar.mini {
   width: var(--sidebar-w-mini);
 }
 
-/* 品牌收进侧栏顶部（方案 B）：左 logo、双行品牌名、右侧版本胶囊 */
+/* 抽屉：双端一致的 286px 覆盖浮层，不参与主内容排版 */
+.sidebar.drawer {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  bottom: 8px;
+  z-index: 1400;
+  width: min(78vw, 286px);
+  height: auto;
+  margin: 0;
+  border: 1px solid var(--and-panel-edge);
+  border-radius: var(--radius-float);
+  background: var(--and-panel);
+  box-shadow: var(--and-drawer-shadow);
+  backdrop-filter: blur(26px) saturate(1.16);
+  -webkit-backdrop-filter: blur(26px) saturate(1.16);
+  animation: sidebar-drawer-in 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes sidebar-drawer-in {
+  from {
+    opacity: 0.65;
+    transform: translateX(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 品牌收进侧栏顶部：左 logo、双行品牌名、右侧版本胶囊 */
 .side-brand {
   flex: none;
-  height: 56px;
-  padding: 0 12px 0 14px;
+  height: 49px;
+  padding: 0 13px;
   display: flex;
   align-items: center;
   gap: 9px;
   overflow: hidden;
-  border-bottom: 1px solid var(--color-sidebar-sep);
+  border-bottom: 1px solid var(--and-line);
 }
 
 .brand-logo {
-  width: 28px;
-  height: 28px;
+  width: 29px;
+  height: 29px;
   flex: none;
   display: block;
   border-radius: var(--radius-control);
@@ -240,17 +285,18 @@ function toggleSidebar() {
 }
 
 .brand-name {
-  font-size: var(--font-size-md);
+  font-size: 14px;
   font-weight: var(--font-weight-bold);
   line-height: 1.15;
-  letter-spacing: 0.1px;
-  color: var(--color-sidebar-active-fg);
+  letter-spacing: 0.15px;
+  color: var(--and-ink);
 }
 
 .brand-sub {
-  font-size: var(--font-size-2xs);
+  font-size: 10px;
   line-height: 1.2;
-  color: var(--color-sidebar-muted);
+  letter-spacing: 0.25px;
+  color: var(--and-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -259,34 +305,25 @@ function toggleSidebar() {
 .brand-ver {
   margin-left: auto;
   flex: none;
-  padding: 1px 5px;
-  border-radius: var(--radius-control);
-  background: var(--color-sidebar-active-bg);
-  color: var(--color-sidebar-mark);
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  background: var(--and-surface-2);
+  color: var(--and-muted);
   font-size: var(--font-size-2xs);
   font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
 }
 
-.mini .side-brand {
-  justify-content: center;
-  padding: 0;
-}
-
 .nav {
   flex: 1;
-  padding: 8px 9px 4px;
+  padding: 6px 8px 4px;
   min-height: 0;
+  overscroll-behavior: contain;
 }
 
-.mini .nav {
-  padding: 8px 5px 4px;
-}
-
-/* 滚动条：WebView 默认 10px 槽 + 6px 视觉，在 190 宽的侧栏里比内容还显眼。
-   这里收到槽 6 / 条 4，颜色只比底深一档，鼠标进列表才加深。
-   注意**不能**再写 `scrollbar-width: thin`：标准属性一旦出现，Chrome 会忽略
-   下面这套 `::-webkit-scrollbar`，样式全失效（本地验证过的坑）。 */
 .nav::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -300,17 +337,78 @@ function toggleSidebar() {
   border: 1px solid transparent;
   border-radius: var(--radius-control);
   background-clip: content-box;
-  background-color: var(--color-sidebar-scroll);
+  background-color: var(--and-line-strong);
 }
 
 .nav:hover::-webkit-scrollbar-thumb {
-  background-color: var(--color-sidebar-scroll-hover);
+  background-color: var(--and-muted);
 }
 
-.mini .item {
+/* 底部工具入口：抽屉里是带分隔线的浅色按钮，窄轨里收成纯图标竖排 */
+.footer {
+  display: flex;
+  flex: none;
+  height: 47px;
+  gap: 3px;
+  margin: 0;
+  padding: 5px 7px 6px;
+  border-top: 1px solid var(--and-line);
+}
+
+.footer .item {
+  flex: 1;
   justify-content: center;
+  gap: 5px;
+  height: 36px;
+  min-height: 36px;
   padding: 0;
-  gap: 0;
+  border-radius: var(--radius-panel);
+  background: transparent;
+  color: var(--and-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.footer .item:hover {
+  background: var(--and-surface-2);
+  color: var(--and-ink);
+}
+
+.footer .item .icon {
+  color: var(--and-icon-ink);
+}
+
+.footer .item:hover .icon {
+  color: var(--and-ink);
+}
+
+.footer .item.on {
+  background: var(--and-accent-soft);
+  color: var(--and-accent-ink);
+}
+
+.footer .item.on .icon {
+  color: var(--and-accent);
+}
+
+.footer .item:last-child {
+  background: var(--and-surface-2);
+  color: var(--and-ink);
+}
+
+.footer .item:last-child:hover {
+  background: var(--and-accent-soft);
+  color: var(--and-accent);
+}
+
+.footer .item:last-child:hover .icon {
+  color: var(--and-accent);
+}
+
+.foot-label {
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
 }
 
 .icon {
@@ -319,12 +417,8 @@ function toggleSidebar() {
   font-size: 16px;
   display: flex;
   justify-content: center;
-  color: var(--color-sidebar-icon);
+  color: var(--and-icon-ink);
   transition: color var(--transition-fast);
-}
-
-.item:hover .icon {
-  color: var(--color-sidebar-fg);
 }
 
 .label {
@@ -333,51 +427,72 @@ function toggleSidebar() {
   text-overflow: ellipsis;
 }
 
-/* 底部工具入口：留白 + 细线，五个纯图标一排，开启态与页面选中同一套灰蓝填充 */
-.footer {
-  display: flex;
-  gap: 2px;
-  margin: 0 9px 9px;
-  padding: 6px 2px 0;
-  border-top: 1px solid var(--color-sidebar-sep);
-}
-
-.footer .item {
-  flex: 1;
-  justify-content: center;
-  gap: 0;
-  height: 32px;
+/* 图标窄轨：只留 logo、分组细分隔线与一枚图标站，滚动条不占宽度 */
+.mini .side-brand {
+  height: 40px;
   padding: 0;
-  border-radius: var(--radius-control);
+  justify-content: center;
+  border-bottom: 0;
 }
 
-.footer .item.on {
-  background: var(--color-sidebar-active-bg);
-  color: var(--color-sidebar-active-fg);
-  box-shadow: none;
+.mini .brand-logo {
+  width: 25px;
+  height: 25px;
 }
 
-.footer .item.on .icon {
-  color: var(--color-sidebar-mark);
+.mini .nav {
+  padding: 3px 5px 2px;
+  scrollbar-width: none;
+}
+
+.mini .nav::-webkit-scrollbar {
+  display: none;
+}
+
+.mini .item {
+  justify-content: center;
+  padding: 0;
+  gap: 0;
 }
 
 .mini .footer {
   flex-direction: column;
-  gap: 2px;
-  margin: 0 5px 6px;
-  padding: var(--space-2) 0 0;
+  gap: 1px;
+  height: auto;
+  margin: 0 5px 4px;
+  padding: 3px 0 0;
+  border-top: 1px solid var(--and-line);
 }
 
 .mini .footer .item {
   flex: none;
-  width: 32px;
+  width: 40px;
+  height: 34px;
+  min-height: 34px;
   margin: 0 auto;
+  border-radius: var(--radius-panel);
+  background: transparent;
+  color: var(--and-icon-ink);
 }
 
-/* 图标档只有 56 宽：滚动条一出来就吃掉 6px，把图标挤偏。这里彻底不画条
-   （`scrollbar-width: none` 是标准属性，会盖掉上面的 `::-webkit-scrollbar`）。 */
-.mini .nav {
-  scrollbar-width: none;
+.mini .footer .item:hover {
+  background: var(--and-surface-2);
+  color: var(--and-ink);
+}
+
+.mini .footer .item.on {
+  background: var(--and-accent-soft);
+  color: var(--and-accent);
+}
+
+.mini .footer .item:last-child {
+  background: transparent;
+  color: var(--and-icon-ink);
+}
+
+.mini .footer .item:last-child:hover {
+  background: var(--and-accent-soft);
+  color: var(--and-accent);
 }
 
 /* 底部工具提示只做说明，不接收鼠标事件，避免挡住按钮点击 */
@@ -406,16 +521,8 @@ html.is-android .sidebar {
   --and-accent-line: color-mix(in srgb, var(--color-accent) 24%, transparent);
   --and-drawer-shadow: 0 22px 56px rgba(46, 32, 17, 0.19), 0 2px 8px rgba(46, 32, 17, 0.09);
   --and-rail-shadow: 0 8px 26px rgba(45, 32, 17, 0.1), 0 1px 2px rgba(45, 32, 17, 0.07);
-  color: var(--and-ink);
-  background: var(--and-rail);
-  border: 1px solid var(--and-panel-edge);
-  border-radius: var(--radius-float);
-  box-shadow: var(--and-rail-shadow);
-  backdrop-filter: blur(22px) saturate(1.14);
-  -webkit-backdrop-filter: blur(22px) saturate(1.14);
-  /* 抽屉是 fixed 浮层、窄轨是 52px 常驻轨：两端宽度切换不能走桌面那套 width 过渡，
-     否则抽屉收起回到文档流时宽度从 286→52 动画会带动主内容左缘闪动一下 */
-  transition: none;
+  height: calc(100% - 14px);
+  margin: 7px 0 7px 7px;
 }
 
 html.is-android[data-theme='dark'] .sidebar {
@@ -438,208 +545,17 @@ html.is-android[data-theme='dark'] .sidebar {
   --and-rail-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
-html.is-android .sidebar.mini {
-  width: 52px;
-  height: calc(100% - 14px);
-  margin: 7px 0 7px 7px;
-  border-radius: var(--radius-float);
-}
-
 html.is-android .sidebar.drawer {
-  position: fixed;
-  top: 8px;
-  left: 8px;
-  bottom: 8px;
-  z-index: 1400;
-  width: min(78vw, 286px);
   height: auto;
   margin: 0;
-  border: 1px solid var(--and-panel-edge);
-  border-radius: var(--radius-float);
   background: var(--and-panel);
-  box-shadow: var(--and-drawer-shadow);
-  backdrop-filter: blur(26px) saturate(1.16);
-  -webkit-backdrop-filter: blur(26px) saturate(1.16);
-  animation: and-drawer-in 0.28s cubic-bezier(0.32, 0.72, 0, 1);
-}
-
-@keyframes and-drawer-in {
-  from {
-    opacity: 0.65;
-    transform: translateX(-16px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-html.is-android .side-brand {
-  height: 49px;
-  padding: 0 13px;
-  gap: 9px;
-  border-bottom: 1px solid var(--and-line);
-}
-
-html.is-android .brand-logo {
-  width: 29px;
-  height: 29px;
-  border-radius: var(--radius-control);
-}
-
-html.is-android .brand-name {
-  font-size: 14px;
-  letter-spacing: 0.15px;
-  color: var(--and-ink);
-}
-
-html.is-android .brand-sub {
-  font-size: 10px;
-  letter-spacing: 0.25px;
-  color: var(--and-muted);
-}
-
-html.is-android .brand-ver {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: var(--radius-pill);
-  background: var(--and-surface-2);
-  color: var(--and-muted);
-  font-size: 10px;
-  font-weight: var(--font-weight-semibold);
-}
-
-html.is-android .mini .side-brand {
-  height: 40px;
-  padding: 0;
-  justify-content: center;
-  border-bottom: 0;
-}
-
-html.is-android .mini .brand-logo {
-  width: 25px;
-  height: 25px;
-  border-radius: var(--radius-control);
 }
 
 html.is-android .nav {
-  padding: 6px 8px 4px;
-  overscroll-behavior: contain;
   scrollbar-width: none;
 }
 
 html.is-android .nav::-webkit-scrollbar {
   display: none;
-}
-
-html.is-android .mini .nav {
-  padding: 3px 5px 2px;
-}
-
-/* 抽屉底部：三颗带文字的轻量按钮（设置 / 主题 / 收起），窄轨里仍是纯图标 */
-html.is-android .footer {
-  flex: none;
-  height: 47px;
-  gap: 3px;
-  margin: 0;
-  padding: 5px 7px 6px;
-  border-top: 1px solid var(--and-line);
-}
-
-html.is-android .footer .item {
-  flex: 1;
-  height: 36px;
-  min-height: 36px;
-  gap: 5px;
-  padding: 0;
-  border-radius: var(--radius-panel);
-  background: transparent;
-  color: var(--and-muted);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-}
-
-html.is-android .footer .item:hover {
-  background: var(--and-surface-2);
-  color: var(--and-ink);
-}
-
-html.is-android .footer .item .icon {
-  color: var(--and-icon-ink);
-}
-
-html.is-android .footer .item:hover .icon {
-  color: var(--and-ink);
-}
-
-html.is-android .footer .item.on {
-  background: var(--and-accent-soft);
-  color: var(--and-accent-ink);
-}
-
-html.is-android .footer .item.on .icon {
-  color: var(--and-accent);
-}
-
-html.is-android .footer .item:last-child {
-  background: var(--and-surface-2);
-  color: var(--and-ink);
-}
-
-html.is-android .footer .item:last-child:hover {
-  background: var(--and-accent-soft);
-  color: var(--and-accent);
-}
-
-html.is-android .footer .item:last-child:hover .icon {
-  color: var(--and-accent);
-}
-
-html.is-android .foot-label {
-  white-space: nowrap;
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-}
-
-html.is-android .mini .footer {
-  flex-direction: column;
-  gap: 1px;
-  height: auto;
-  margin: 0 5px 4px;
-  padding: 3px 0 0;
-  border-top: 1px solid var(--and-line);
-}
-
-html.is-android .mini .footer .item {
-  flex: none;
-  width: 40px;
-  height: 34px;
-  min-height: 34px;
-  margin: 0 auto;
-  border-radius: var(--radius-panel);
-  background: transparent;
-  color: var(--and-icon-ink);
-}
-
-html.is-android .mini .footer .item:hover {
-  background: var(--and-surface-2);
-  color: var(--and-ink);
-}
-
-html.is-android .mini .footer .item.on {
-  background: var(--and-accent-soft);
-  color: var(--and-accent);
-}
-
-html.is-android .mini .footer .item:last-child {
-  background: transparent;
-  color: var(--and-icon-ink);
-}
-
-html.is-android .mini .footer .item:last-child:hover {
-  background: var(--and-accent-soft);
-  color: var(--and-accent);
 }
 </style>
