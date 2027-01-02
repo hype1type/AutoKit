@@ -16,7 +16,8 @@ import {
   pdfReaderOpen,
   pdfReaderPage,
   pdfReaderRender,
-  type PdfReaderPage
+  type PdfReaderPage,
+  type PdfReaderRect
 } from '../../api/pdf'
 import { useTerminalBooks } from '../../composables/useTerminalBooks'
 import {
@@ -125,9 +126,18 @@ const viewportEl = ref<HTMLElement | null>(null)
 const viewportW = ref(0)
 const viewportH = ref(0)
 let resizeObserver: ResizeObserver | null = null
+// 整页概览图（先出来，保证缩放/平移时永远有底图）
 const imageUrl = ref('')
 let imageUrlOwner = ''
 let renderSeq = 0
+let basePixelWidth = 0
+// 当前可见区域的高清重绘图（从矢量内容按屏幕像素密度重渲染，放大不糊）
+const detailImageUrl = ref('')
+const detailView = ref<PdfReaderRect | null>(null)
+let detailUrlOwner = ''
+let detailSeq = 0
+let detailTimer: ReturnType<typeof setTimeout> | null = null
+const DETAIL_MIN_ZOOM = 1.25
 let pageSeq = 0
 
 const zoom = ref(1)
@@ -155,6 +165,19 @@ const layerStyle = computed(() => {
   return { left: `${left}px`, top: `${top}px`, width: `${w}px`, height: `${h}px` }
 })
 
+const detailStyle = computed(() => {
+  const meta = page.value
+  const dv = detailView.value
+  if (!meta || !dv) return null
+  const scale = fitScale.value * zoom.value
+  return {
+    left: `${(dv.x - meta.view.x) * scale}px`,
+    top: `${(dv.y - meta.view.y) * scale}px`,
+    width: `${dv.w * scale}px`,
+    height: `${dv.h * scale}px`
+  }
+})
+
 const zoomLabel = computed(() => `${Math.round(zoom.value * 100)}%`)
 
 function revokeImageUrl(): void {
@@ -163,11 +186,32 @@ function revokeImageUrl(): void {
     imageUrlOwner = ''
   }
   imageUrl.value = ''
+  basePixelWidth = 0
 }
 
+function revokeDetailUrl(): void {
+  if (detailUrlOwner) {
+    URL.revokeObjectURL(detailUrlOwner)
+    detailUrlOwner = ''
+  }
+  detailImageUrl.value = ''
+  detailView.value = null
+}
+
+function cancelDetailWork(): void {
+  detailSeq += 1
+  if (detailTimer) {
+    clearTimeout(detailTimer)
+    detailTimer = null
+  }
+  revokeDetailUrl()
+}
+
+/** 整页概览：分辨率只求适应窗口时清楚，放大后的清晰度交给 detail 重绘。 */
 async function renderPageImage(): Promise<void> {
   const meta = page.value
-  if (!meta || !filePath.value) {
+  const path = filePath.value
+  if (!meta || !path) {
     revokeImageUrl()
     return
   }
@@ -176,23 +220,122 @@ async function renderPageImage(): Promise<void> {
     const dpr = window.devicePixelRatio || 1
     const longSide = Math.max(meta.view.w, meta.view.h)
     const desiredLong = Math.min(
-      3900,
-      Math.max(1600, Math.max(viewportW.value, viewportH.value, 900) * dpr * 1.5)
+      3200,
+      Math.max(1800, Math.max(viewportW.value, viewportH.value, 900) * dpr * 1.25)
     )
     const targetW = Math.max(120, Math.round((desiredLong * meta.view.w) / longSide))
-    const buf = await pdfReaderRender(filePath.value, meta.index, meta.view, targetW)
-    if (seq !== renderSeq) return
+    const buf = await pdfReaderRender(path, meta.index, meta.view, targetW)
+    if (seq !== renderSeq || page.value !== meta || filePath.value !== path) return
+    basePixelWidth = targetW
     const url = URL.createObjectURL(new Blob([buf], { type: 'image/png' }))
     const old = imageUrlOwner
     imageUrlOwner = url
     imageUrl.value = url
     if (old) URL.revokeObjectURL(old)
+    scheduleDetailRender(0)
   } catch (err) {
     if (seq === renderSeq) {
       ElMessage.error(String(err))
     }
   }
 }
+
+/** 当前可见区域（带一圈余量）换算成页面显示坐标。 */
+function computeDetailRect(): PdfReaderRect | null {
+  const meta = page.value
+  if (!meta || !meta.view.w || !meta.view.h) return null
+  if (zoom.value < DETAIL_MIN_ZOOM) return null
+  if (viewportW.value <= 1 || viewportH.value <= 1) return null
+  const scale = fitScale.value * zoom.value
+  if (!Number.isFinite(scale) || scale <= 0) return null
+  const dispW = meta.view.w * scale
+  const dispH = meta.view.h * scale
+  const left = viewportW.value / 2 - dispW / 2 + panX.value
+  const top = viewportH.value / 2 - dispH / 2 + panY.value
+  const sx0 = Math.max(0, left)
+  const sy0 = Math.max(0, top)
+  const sx1 = Math.min(viewportW.value, left + dispW)
+  const sy1 = Math.min(viewportH.value, top + dispH)
+  if (sx1 - sx0 < 2 || sy1 - sy0 < 2) return null
+  // 多取一圈，普通拖一下不用马上重渲染；拖出这一圈再由防抖重绘补上。
+  const pad = Math.min(180, Math.max(56, Math.max(sx1 - sx0, sy1 - sy0) * 0.16))
+  const ex0 = Math.max(left, sx0 - pad)
+  const ey0 = Math.max(top, sy0 - pad)
+  const ex1 = Math.min(left + dispW, sx1 + pad)
+  const ey1 = Math.min(top + dispH, sy1 + pad)
+  const maxX = meta.view.x + meta.view.w
+  const maxY = meta.view.y + meta.view.h
+  const x0 = Math.min(maxX, Math.max(meta.view.x, meta.view.x + (ex0 - left) / scale))
+  const y0 = Math.min(maxY, Math.max(meta.view.y, meta.view.y + (ey0 - top) / scale))
+  const x1 = Math.min(maxX, Math.max(meta.view.x, meta.view.x + (ex1 - left) / scale))
+  const y1 = Math.min(maxY, Math.max(meta.view.y, meta.view.y + (ey1 - top) / scale))
+  if (x1 - x0 < 1 || y1 - y0 < 1) return null
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+}
+
+async function renderDetailImage(): Promise<void> {
+  const meta = page.value
+  const path = filePath.value
+  if (!meta || !path) {
+    cancelDetailWork()
+    return
+  }
+  const rect = computeDetailRect()
+  if (!rect) {
+    // 缩回适应窗口：高清层撤掉，保留整页概览即可
+    detailSeq += 1
+    revokeDetailUrl()
+    return
+  }
+  const seq = ++detailSeq
+  try {
+    const dpr = window.devicePixelRatio || 1
+    const scale = fitScale.value * zoom.value
+    const screenW = rect.w * scale
+    const targetW = Math.max(256, Math.min(4200, Math.round(screenW * dpr * 1.12)))
+    // 如果渲染出来并不比整页底图在这块区域更密，就不必多发一次渲染。
+    const basePixelsInRect = basePixelWidth * (rect.w / meta.view.w)
+    if (targetW <= basePixelsInRect * 1.12) {
+      if (detailView.value) {
+        detailSeq += 1
+        revokeDetailUrl()
+      }
+      return
+    }
+    const buf = await pdfReaderRender(path, meta.index, rect, targetW)
+    if (
+      seq !== detailSeq ||
+      page.value !== meta ||
+      filePath.value !== path ||
+      zoom.value < DETAIL_MIN_ZOOM
+    ) {
+      return
+    }
+    const url = URL.createObjectURL(new Blob([buf], { type: 'image/png' }))
+    const old = detailUrlOwner
+    detailUrlOwner = url
+    detailImageUrl.value = url
+    detailView.value = rect
+    if (old) URL.revokeObjectURL(old)
+  } catch {
+    // 高清层失败不打断读图：整页底图还在，界面不弹错误打断操作
+  }
+}
+
+function scheduleDetailRender(delay = 160): void {
+  if (detailTimer) clearTimeout(detailTimer)
+  detailTimer = setTimeout(() => {
+    detailTimer = null
+    void renderDetailImage()
+  }, delay)
+}
+
+watch(
+  () => [zoom.value, panX.value, panY.value, viewportW.value, viewportH.value] as const,
+  () => {
+    if (page.value) scheduleDetailRender()
+  }
+)
 
 function resetView(): void {
   zoom.value = 1
@@ -240,41 +383,126 @@ function zoomBy(factor: number): void {
   zoomAround(factor, viewportW.value / 2, viewportH.value / 2)
 }
 
-// 拖动平移（单指 / 鼠标左键）
+// 拖动平移（单指 / 鼠标左键）与双指捏合缩放
 const dragging = ref(false)
 let dragStartX = 0
 let dragStartY = 0
 let dragPanX = 0
 let dragPanY = 0
 let activePointerId: number | null = null
+const activePointers = new Map<number, { x: number; y: number }>()
+let pinching = false
+let pinchStartDist = 1
+let pinchStartZoom = 1
+let pinchStartOx = 0
+let pinchStartOy = 0
+
+function beginPinch(): void {
+  const meta = page.value
+  if (!meta) return
+  const pts = [...activePointers.values()]
+  if (pts.length < 2) return
+  const [a, b] = pts
+  const scale = fitScale.value * zoom.value
+  if (!Number.isFinite(scale) || scale <= 0) return
+  const rect = viewportEl.value?.getBoundingClientRect()
+  const midX = (a.x + b.x) / 2 - (rect?.left ?? 0)
+  const midY = (a.y + b.y) / 2 - (rect?.top ?? 0)
+  const dispW = meta.view.w * scale
+  const dispH = meta.view.h * scale
+  const left = viewportW.value / 2 - dispW / 2 + panX.value
+  const top = viewportH.value / 2 - dispH / 2 + panY.value
+  pinchStartDist = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))
+  pinchStartZoom = zoom.value
+  pinchStartOx = (midX - left) / scale
+  pinchStartOy = (midY - top) / scale
+  pinching = true
+  dragging.value = false
+  activePointerId = null
+}
+
+function updatePinch(): void {
+  const meta = page.value
+  if (!meta || !pinching) return
+  const pts = [...activePointers.values()]
+  if (pts.length < 2) return
+  const [a, b] = pts
+  const rect = viewportEl.value?.getBoundingClientRect()
+  const midX = (a.x + b.x) / 2 - (rect?.left ?? 0)
+  const midY = (a.y + b.y) / 2 - (rect?.top ?? 0)
+  const dist = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))
+  const nextZoom = clampZoom(pinchStartZoom * (dist / pinchStartDist))
+  const scale = fitScale.value * nextZoom
+  const dispW = meta.view.w * scale
+  const dispH = meta.view.h * scale
+  const left = midX - pinchStartOx * scale
+  const top = midY - pinchStartOy * scale
+  panX.value = left - (viewportW.value / 2 - dispW / 2)
+  panY.value = top - (viewportH.value / 2 - dispH / 2)
+  zoom.value = nextZoom
+}
 
 function onPointerDown(event: PointerEvent): void {
   if (event.pointerType === 'mouse' && event.button !== 0) return
   if (!page.value) return
+  activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+  try {
+    viewportEl.value?.setPointerCapture(event.pointerId)
+  } catch {
+    /* 某些环境不支持捕获，不影响后续事件 */
+  }
+  if (activePointers.size >= 2) {
+    beginPinch()
+    return
+  }
   dragging.value = true
   activePointerId = event.pointerId
   dragStartX = event.clientX
   dragStartY = event.clientY
   dragPanX = panX.value
   dragPanY = panY.value
-  viewportEl.value?.setPointerCapture(event.pointerId)
 }
 
 function onPointerMove(event: PointerEvent): void {
+  if (!activePointers.has(event.pointerId)) return
+  activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+  if (pinching && activePointers.size >= 2) {
+    updatePinch()
+    return
+  }
   if (!dragging.value || event.pointerId !== activePointerId) return
   panX.value = dragPanX + (event.clientX - dragStartX)
   panY.value = dragPanY + (event.clientY - dragStartY)
 }
 
 function onPointerUp(event: PointerEvent): void {
-  if (event.pointerId !== activePointerId) return
-  dragging.value = false
-  activePointerId = null
+  activePointers.delete(event.pointerId)
   try {
     viewportEl.value?.releasePointerCapture(event.pointerId)
   } catch {
     /* 指针可能已释放 */
   }
+  if (activePointers.size < 2) pinching = false
+  if (activePointers.size === 1 && page.value) {
+    // 松开一根手指后，剩下那根接着拖，不跳回原位
+    const [id, pos] = [...activePointers.entries()][0]
+    dragging.value = true
+    activePointerId = id
+    dragStartX = pos.x
+    dragStartY = pos.y
+    dragPanX = panX.value
+    dragPanY = panY.value
+    return
+  }
+  if (activePointers.size === 0) {
+    dragging.value = false
+    activePointerId = null
+  }
+}
+
+// 双指缩放时浏览器/系统不再用右键菜单或手势滚动干扰
+function onContextMenu(event: MouseEvent): void {
+  if (page.value) event.preventDefault()
 }
 
 function focusOccurrence(occurrence: ReaderOccurrence | null, zoomIn = true): void {
@@ -300,6 +528,7 @@ function resetPageState(): void {
   filterQuery.value = ''
   collapsedIds.value = []
   resetView()
+  cancelDetailWork()
 }
 
 async function loadPage(index: number): Promise<void> {
@@ -312,6 +541,7 @@ async function loadPage(index: number): Promise<void> {
     if (seq !== pageSeq) return
     page.value = meta
     pageIndex.value = index
+    revokeImageUrl()
     resetPageState()
     await nextTick()
     await renderPageImage()
@@ -479,6 +709,7 @@ onBeforeUnmount(() => {
   resizeObserver = null
   renderSeq += 1
   pageSeq += 1
+  cancelDetailWork()
   revokeImageUrl()
 })
 </script>
@@ -603,6 +834,7 @@ onBeforeUnmount(() => {
           class="rd-viewport"
           :class="{ dragging }"
           @wheel.prevent="onWheel"
+          @contextmenu="onContextMenu"
           @pointerdown="onPointerDown"
           @pointermove="onPointerMove"
           @pointerup="onPointerUp"
@@ -614,6 +846,14 @@ onBeforeUnmount(() => {
               class="rd-page-img"
               :src="imageUrl"
               alt="PDF 图纸页面"
+              draggable="false"
+            />
+            <img
+              v-if="detailImageUrl && detailStyle"
+              class="rd-page-detail"
+              :style="detailStyle"
+              :src="detailImageUrl"
+              alt=""
               draggable="false"
             />
             <div
@@ -1158,6 +1398,16 @@ onBeforeUnmount(() => {
   pointer-events: none;
   user-select: none;
   -webkit-user-drag: none;
+}
+/* 当前可见区按矢量内容重渲染的高清层：绝对定位盖在概览图对应子区域上 */
+.rd-page-detail {
+  position: absolute;
+  max-width: none;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  image-rendering: auto;
 }
 .rd-box {
   position: absolute;
