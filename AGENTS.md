@@ -910,7 +910,8 @@ cd ui; node ./node_modules/vite/bin/vite.js build
    外层抽屉 / 页签根节点也要 `display: flex; flex-direction: column; min-height: 0; overflow: hidden`；
    抽屉里的子组件不能依赖父页面的 scoped `.pane` 才变成列布局。
    `tests/androidUiGuard.test.ts` 会检查线束导航、页签和各列表滚动容器。
-4. **真机清单**：动了 Android 下拉 / 浮层 / 滚动或打 APK / Release 前，必须按
+4. **画布抽屉与叠层**：画布页（如 PDF 读图）的遮罩层级必须高于画布内部小地图 / 缩放条 / 提示条，抽屉本身再高于遮罩，顶栏留在最上层；安卓与窄屏默认收起侧栏并改成带遮罩的单侧抽屉，画布上的小地图要支持按住拖动。安卓触控按钮不低于 `--control-h-lg`（34px），关闭类图标按钮 36px；表格 / 列表仍按第 3 条高度链检查。
+5. **真机清单**：动了 Android 下拉 / 浮层 / 滚动或打 APK / Release 前，必须按
    `docs/android-ui-checklist.md` 在竖屏、横屏、小高度窗口各过一遍；自动守卫全绿也不能省这一步。
    记录设备型号、Android / WebView 版本、APK commit 和失败截图。
 

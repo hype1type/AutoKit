@@ -337,6 +337,82 @@ describe('Android UI 守卫：数据表横向滚动与文本裁切', () => {
   })
 })
 
+describe('Android UI 守卫：PDF 读图工作台紧凑布局', () => {
+  it('安卓与窄屏默认收起两侧栏，侧栏改成遮罩抽屉并带关闭入口', () => {
+    const workbench = source('components/pdf-reader/PdfReaderWorkbench.vue')
+    expect(workbench).toContain('const compactLayout = ref(isAndroidClient() || matchesCompactQuery())')
+    expect(workbench).toContain('const leftOpen = ref(!compactLayout.value)')
+    expect(workbench).toContain('const rightOpen = ref(!compactLayout.value)')
+    expect(workbench).toContain('class="rd-mask"')
+    expect(workbench).toContain(':compact="compactLayout"')
+
+    const left = styleBlocks(source('components/pdf-reader/PdfReaderCategoryPanel.vue'))
+    const leftDrawer = cssRule(left, '.rd-left.is-drawer')
+    expect(leftDrawer).toMatch(/position\s*:\s*absolute/)
+    expect(leftDrawer).toMatch(/width\s*:\s*min\(56vw,\s*236px\)/)
+    expect(left).toMatch(/\.rd-panel-close\s*\{/)
+    expect(source('components/pdf-reader/PdfReaderCategoryPanel.vue')).toContain("@click=\"emit('close')\"")
+
+    const right = styleBlocks(source('components/pdf-reader/PdfReaderDetailPanel.vue'))
+    const rightDrawer = cssRule(right, '.rd-right.is-drawer')
+    expect(rightDrawer).toMatch(/position\s*:\s*absolute/)
+    expect(rightDrawer).toMatch(/width\s*:\s*min\(54vw,\s*248px\)/)
+    expect(right).toMatch(/\.rd-panel-close\s*\{/)
+    expect(source('components/pdf-reader/PdfReaderDetailPanel.vue')).toContain("@click=\"emit('close')\"")
+  })
+
+  it('小地图支持按住拖动并在安卓上缩小，不遮挡画布', () => {
+    const stage = source('components/pdf-reader/PdfReaderCanvasStage.vue')
+    expect(stage).toContain('@pointerdown.stop="onMinimapDown"')
+    expect(stage).toContain('@pointermove.stop="stopPointer"')
+    expect(stage).toContain('@pointerup.stop="stopPointer"')
+    const style = styleBlocks(stage)
+    expect(cssRule(style, '.rd-minimap')).toMatch(/touch-action\s*:\s*none/)
+    expect(cssRule(style, '.rd-minimap')).toMatch(/cursor\s*:\s*grab/)
+    expect(style).toMatch(
+      /:global\(html\.is-android \.reader-workbench \.rd-minimap\)\s*\{[\s\S]*?width:\s*clamp\(70px,\s*9\.5vw,\s*98px\)/
+    )
+    expect(style).toMatch(
+      /:global\(html\.is-android \.reader-workbench \.rd-zoom button\)\s*\{[^}]*height:\s*34px/
+    )
+    const minimap = source('composables/usePdfReaderMinimap.ts')
+    expect(minimap).toContain("window.addEventListener('pointermove', onWindowMove, true)")
+    expect(minimap).toContain("window.addEventListener('pointerup', onWindowEnd, true)")
+  })
+
+  it('紧凑抽屉的遮罩压住画布浮层，抽屉与顶栏依次在上，安卓触控按钮放大', () => {
+    const workbench = source('components/pdf-reader/PdfReaderWorkbench.vue')
+    const workbenchStyle = styleBlocks(workbench)
+    const stageStyle = styleBlocks(source('components/pdf-reader/PdfReaderCanvasStage.vue'))
+    const leftStyle = styleBlocks(source('components/pdf-reader/PdfReaderCategoryPanel.vue'))
+    const rightStyle = styleBlocks(source('components/pdf-reader/PdfReaderDetailPanel.vue'))
+    const topStyle = styleBlocks(source('components/pdf-reader/PdfReaderTopBar.vue'))
+    const zOf = (style: string, selector: string): number =>
+      Number(cssRule(style, selector).match(/z-index\s*:\s*(\d+)/)?.[1] ?? 0)
+
+    const maskZ = zOf(workbenchStyle, '.rd-mask')
+    const minimapZ = zOf(stageStyle, '.rd-minimap')
+    const zoomZ = zOf(stageStyle, '.rd-zoom')
+    const leftZ = zOf(leftStyle, '.rd-left.is-drawer')
+    const rightZ = zOf(rightStyle, '.rd-right.is-drawer')
+    const topZ = zOf(topStyle, '.rd-bar')
+    expect(maskZ).toBeGreaterThan(Math.max(minimapZ, zoomZ))
+    expect(leftZ).toBeGreaterThan(maskZ)
+    expect(rightZ).toBeGreaterThan(maskZ)
+    expect(topZ).toBeGreaterThan(Math.max(leftZ, rightZ))
+
+    expect(leftStyle).toMatch(
+      /:global\(html\.is-android \.reader-workbench \.rd-panel-close\)\s*\{[^}]*width:\s*36px[^}]*height:\s*36px/
+    )
+    expect(rightStyle).toMatch(
+      /:global\(html\.is-android \.reader-workbench \.rd-panel-close\)\s*\{[^}]*width:\s*36px[^}]*height:\s*36px/
+    )
+    expect(topStyle).toMatch(
+      /:global\(html\.is-android \.reader-workbench \.rd-bar \.rd-btn\)\s*\{[^}]*height:\s*34px/
+    )
+  })
+})
+
 describe('Android UI 实机清单', () => {
   it('仓库里保留下拉 / 浮层 / 滚动的真机验收清单', () => {
     const checklist = readFileSync(resolve(uiRoot, '../docs/android-ui-checklist.md'), 'utf8')

@@ -1,5 +1,5 @@
 /**
- * 读图视口：缩放 / 平移 / 小地图点击 / 双击放大与尺寸监听。
+ * 读图视口：缩放 / 平移 / 小地图拖动 / 双击放大与尺寸监听。
  * 只持视图状态，不碰底图与高清层；视图变化后通过回调通知上层安排高清重绘。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
@@ -12,6 +12,7 @@ import {
   layerStyleFor,
   minimapViewportBox
 } from '../ui/pdfReaderDisplay'
+import { usePdfReaderMinimap } from './usePdfReaderMinimap'
 import { usePdfReaderPointer } from './usePdfReaderPointer'
 
 export interface PdfReaderViewportHooks {
@@ -106,21 +107,17 @@ export function usePdfReaderViewport(
     zoomAround(factor, viewportW.value / 2, viewportH.value / 2)
   }
 
-  function onMinimapClick(event: MouseEvent): void {
-    const meta = page.value
-    if (!meta) return
-    hooks.cancelPendingFocus()
-    const el = event.currentTarget as HTMLElement | null
-    const rect = el?.getBoundingClientRect()
-    if (!rect || rect.width <= 0 || rect.height <= 0) return
-    const fx = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
-    const fy = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height))
-    const scale = fitScale.value * zoom.value
-    const dispW = meta.view.w * scale
-    const dispH = meta.view.h * scale
-    panX.value = dispW * (0.5 - fx)
-    panY.value = dispH * (0.5 - fy)
-  }
+  const minimap = usePdfReaderMinimap({
+    page,
+    viewportW,
+    viewportH,
+    getFitScale: () => fitScale.value,
+    zoom,
+    panX,
+    panY,
+    cancelPendingFocus: hooks.cancelPendingFocus,
+    scheduleDetail: hooks.scheduleDetail
+  })
 
   function onViewportDblClick(event: MouseEvent): void {
     const meta = page.value
@@ -147,10 +144,10 @@ export function usePdfReaderViewport(
     scheduleDetail: hooks.scheduleDetail
   })
 
-  // 视图变化后延迟补一张高清图；正在拖动 / 捏合中不排渲染，松手后再补
+  // 视图变化后延迟补一张高清图；正在拖动 / 捏合 / 拖小地图中不排渲染，松手后再补
   watch([zoom, panX, panY, viewportW, viewportH], () => {
     if (!page.value) return
-    if (pointer.interacting()) return
+    if (pointer.interacting() || minimap.interacting()) return
     hooks.scheduleDetail()
   })
 
@@ -212,13 +209,14 @@ export function usePdfReaderViewport(
     layerStyle,
     zoomLabel,
     minimapViewport,
+    minimapDragging: minimap.minimapDragging,
     setViewportEl,
     resetView,
     clampZoom,
     zoomAround,
     onWheel,
     zoomBy,
-    onMinimapClick,
+    onMinimapPointerDown: minimap.onMinimapPointerDown,
     onViewportDblClick,
     onPointerDown: pointer.onPointerDown,
     onPointerMove: pointer.onPointerMove,

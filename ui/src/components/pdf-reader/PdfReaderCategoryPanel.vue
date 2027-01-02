@@ -14,10 +14,12 @@ const props = defineProps<{
   buckets: ReaderCategoryBucket[]
   noTextNotice: string
   selectedKey: string
+  compact?: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'select', group: ReaderGroup): void
+  (e: 'close'): void
 }>()
 
 const GROUP_RENDER_STEP = 200
@@ -66,7 +68,13 @@ defineExpose({ reset })
 </script>
 
 <template>
-  <aside class="rd-left">
+  <aside class="rd-left" :class="{ 'is-drawer': compact }">
+    <header v-if="compact" class="rd-drawer-head">
+      <b>分类</b>
+      <button type="button" class="rd-panel-close" title="收起分类" aria-label="收起分类" @click="emit('close')">
+        ×
+      </button>
+    </header>
     <div class="rd-search">
       <input
         v-model="filterQuery"
@@ -166,13 +174,55 @@ defineExpose({ reset })
 
 <style scoped>
 .rd-left {
-  width: 272px;
+  width: 236px;
   flex: none;
   display: flex;
   flex-direction: column;
   border-right: 1px solid var(--rd-line);
   background: var(--rd-panel);
   min-height: 0;
+}
+.rd-left.is-drawer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  /* 在遮罩(z5)之上，顶栏(z7)之下。 */
+  z-index: 6;
+  width: min(56vw, 236px);
+  box-shadow: 0 8px 26px rgba(20, 30, 50, 0.18);
+}
+.rd-drawer-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 38px;
+  padding: 4px 6px 4px 12px;
+  border-bottom: 1px solid var(--rd-line-soft);
+  background: var(--rd-panel);
+  box-sizing: border-box;
+}
+.rd-drawer-head b {
+  font-size: 13px;
+  color: var(--rd-text);
+}
+.rd-panel-close {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--rd-muted);
+  font-size: 19px;
+  line-height: 1;
+  cursor: pointer;
+}
+.rd-panel-close:hover {
+  background: var(--rd-hover);
+  color: var(--rd-text);
 }
 .rd-search {
   position: relative;
@@ -416,14 +466,40 @@ defineExpose({ reset })
   background: var(--rd-warn-soft);
   color: var(--rd-warn);
 }
-@media (max-width: 900px) {
-  .rd-left {
+:global(html.is-android .reader-workbench .rd-drawer-head) {
+  min-height: 44px;
+  padding: 4px 8px 4px 14px;
+}
+:global(html.is-android .reader-workbench .rd-panel-close) {
+  width: 36px;
+  height: 36px;
+  font-size: 22px;
+}
+:global(html.is-android .reader-workbench .rd-search input) {
+  height: 34px;
+  font-size: 13px;
+}
+:global(html.is-android .reader-workbench .clear-btn) {
+  top: 12px;
+  width: 26px;
+  height: 26px;
+}
+:global(html.is-android .reader-workbench .rd-chip) {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+:global(html.is-android .reader-workbench .rd-group) {
+  min-height: 38px;
+}
+@media (max-width: 1080px) {
+  .rd-left:not(.is-drawer) {
     position: absolute;
     top: 0;
     bottom: 0;
     left: 0;
     z-index: 4;
-    width: min(76vw, 280px);
+    width: min(56vw, 236px);
     box-shadow: 0 8px 26px rgba(20, 30, 50, 0.18);
   }
 }

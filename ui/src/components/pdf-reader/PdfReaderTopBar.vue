@@ -145,7 +145,8 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDo
 <style scoped>
 .rd-bar {
   position: relative;
-  z-index: 6;
+  /* 高于紧凑抽屉(z6)与遮罩(z5)，历史浮层在自身层叠上下文内再抬到 z20。 */
+  z-index: 7;
   flex: none;
   display: flex;
   align-items: center;
@@ -345,6 +346,23 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDo
 .rd-fill {
   flex: 1;
   min-width: 4px;
+}
+:global(html.is-android .reader-workbench .rd-bar .rd-btn) {
+  height: 34px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+:global(html.is-android .reader-workbench .rd-bar .rd-btn.slim) {
+  width: 34px;
+  padding: 0;
+}
+:global(html.is-android .reader-workbench .rd-history-main) {
+  min-height: 44px;
+}
+:global(html.is-android .reader-workbench .rd-history-del) {
+  width: 32px;
+  height: 32px;
+  font-size: 16px;
 }
 @media (max-width: 900px) {
   .rd-file {

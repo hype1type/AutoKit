@@ -14,19 +14,31 @@ defineProps<{
   selectedOccurrences: ReaderOccurrence[]
   occIndex: number
   activeOccurrence: ReaderOccurrence | null
+  compact?: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'step-occurrence', delta: number): void
   (e: 'jump-occurrence', index: number): void
+  (e: 'close'): void
 }>()
 </script>
 
 <template>
-  <aside class="rd-right">
+  <aside class="rd-right" :class="{ 'is-drawer': compact }">
     <div class="rd-right-head">
       <strong>信息展示</strong>
       <span v-if="page" class="rd-right-sub">第 {{ page.index + 1 }} 页 · 只读</span>
+      <button
+        v-if="compact"
+        type="button"
+        class="rd-panel-close"
+        title="收起信息"
+        aria-label="收起信息"
+        @click="emit('close')"
+      >
+        ×
+      </button>
     </div>
 
     <div v-if="!page" class="rd-side-empty">选择左侧条目后在这里查看详情</div>
@@ -136,13 +148,23 @@ const emit = defineEmits<{
 
 <style scoped>
 .rd-right {
-  width: 310px;
+  width: 276px;
   flex: none;
   display: flex;
   flex-direction: column;
   border-left: 1px solid var(--rd-line);
   background: var(--rd-panel);
   min-height: 0;
+}
+.rd-right.is-drawer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  /* 在遮罩(z5)之上，顶栏(z7)之下。 */
+  z-index: 6;
+  width: min(54vw, 248px);
+  box-shadow: 0 8px 26px rgba(20, 30, 50, 0.18);
 }
 .rd-side-empty {
   flex: 1;
@@ -158,10 +180,29 @@ const emit = defineEmits<{
 .rd-right-head {
   flex: none;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
-  padding: 10px 12px 8px;
+  padding: 6px 8px 6px 12px;
+  min-height: 38px;
   border-bottom: 1px solid var(--rd-line-soft);
+  box-sizing: border-box;
+}
+.rd-panel-close {
+  flex: none;
+  margin-left: auto;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--rd-muted);
+  font-size: 19px;
+  line-height: 1;
+  cursor: pointer;
+}
+.rd-panel-close:hover {
+  background: var(--rd-hover);
+  color: var(--rd-text);
 }
 .rd-right-head strong {
   font-size: 13px;
@@ -355,14 +396,32 @@ const emit = defineEmits<{
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
 }
-@media (max-width: 900px) {
-  .rd-right {
+:global(html.is-android .reader-workbench .rd-right-head) {
+  min-height: 44px;
+  padding: 4px 8px 4px 14px;
+}
+:global(html.is-android .reader-workbench .rd-panel-close) {
+  width: 36px;
+  height: 36px;
+  font-size: 22px;
+}
+:global(html.is-android .reader-workbench .occ-btn) {
+  height: 34px;
+  font-size: 12px;
+}
+:global(html.is-android .reader-workbench .occ-item) {
+  min-height: 36px;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+@media (max-width: 1080px) {
+  .rd-right:not(.is-drawer) {
     position: absolute;
     top: 0;
     bottom: 0;
     right: 0;
     z-index: 4;
-    width: min(80vw, 300px);
+    width: min(54vw, 248px);
     box-shadow: 0 8px 26px rgba(20, 30, 50, 0.18);
   }
 }

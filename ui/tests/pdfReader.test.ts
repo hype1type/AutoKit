@@ -17,7 +17,9 @@ import type { SignalRule } from '../src/ui/signalRules'
 import {
   computeDetailRectFor,
   detailCoversViewport,
+  minimapGrabOffset,
   minimapMarkersFor,
+  minimapPanForPoint,
   normalizeRecentPdfs,
   recentPdfName,
   rememberRecentPdf,
@@ -272,6 +274,28 @@ describe('读图小地图：选中文本的全部位置用圆点标出', () => {
     const marks = minimapMarkersFor(meta, [occurrence(1, 10)], null)
     expect(marks).toHaveLength(1)
     expect(marks[0].active).toBe(false)
+  })
+
+  it('拖动小地图按指针位置换算平移量', () => {
+    const next = minimapPanForPoint(meta, 4, 2, 400, 300, 0.25, 0.75)
+    expect(next).toEqual({ panX: 200, panY: -200 })
+  })
+
+  it('从当前视野框内按下时保留抓取偏移，不跳到手指中心', () => {
+    const offset = minimapGrabOffset(meta, 4, 2, 400, 300, 0, 0, 0.62, 0.5)
+    expect(offset.dx).toBeCloseTo(0.12)
+    expect(offset.dy).toBeCloseTo(0)
+    const next = minimapPanForPoint(meta, 4, 2, 400, 300, 0.72, 0.5, offset.dx, offset.dy)
+    expect(next?.panX).toBeCloseTo(-80)
+    expect(next?.panY).toBeCloseTo(0)
+  })
+
+  it('从视野框外按下时直接以指针位置居中', () => {
+    const offset = minimapGrabOffset(meta, 4, 2, 400, 300, 0, 0, 0.95, 0.95)
+    expect(offset).toEqual({ dx: 0, dy: 0 })
+    const next = minimapPanForPoint(meta, 4, 2, 400, 300, 0.95, 0.95, offset.dx, offset.dy)
+    expect(next?.panX).toBeCloseTo(-360)
+    expect(next?.panY).toBeCloseTo(-360)
   })
 })
 
