@@ -57,6 +57,20 @@ pub async fn write_text_file<R: Runtime>(app: AppHandle<R>, path: String, text: 
     Ok(())
 }
 
+/// Android：把系统文件选择器返回的 `content://` URI 复制到应用私有目录并返回真实路径。
+#[tauri::command]
+pub async fn stage_content_uri<R: Runtime>(app: AppHandle<R>, uri: String) -> CmdResult<String> {
+    #[cfg(target_os = "android")]
+    {
+        crate::mobile::stage_content_uri(&app, &uri).await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (&app, &uri);
+        Ok(uri)
+    }
+}
+
 /// 阶段 0 的验收标准：前端 `invoke("ping")` 必须拿到 `"pong"`。
 #[tauri::command]
 pub fn ping() -> String {

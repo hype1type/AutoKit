@@ -133,6 +133,33 @@ pub async fn pick_directory<R: tauri::Runtime>(
     Ok(res.path)
 }
 
+/// 把系统选择器返回的 `content://` 文件复制到应用私有目录，返回可交给 `std::fs` 的真实路径。
+#[cfg(target_os = "android")]
+pub async fn stage_content_uri<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    uri: &str,
+) -> Result<String, String> {
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Serialize)]
+    struct Request<'a> {
+        uri: &'a str,
+    }
+    #[derive(Deserialize)]
+    struct Response {
+        #[serde(default)]
+        path: Option<String>,
+    }
+    let res: Response = bridge(app)?
+        .0
+        .run_mobile_plugin_async("stageContentUri", Request { uri })
+        .await
+        .map_err(|e| e.to_string())?;
+    res.path
+        .filter(|path| !path.trim().is_empty())
+        .ok_or_else(|| "没有拿到导入后的文件路径".to_string())
+}
+
 /// 把字节写到 Android SAF 返回的 `content://` 文档 URI。
 ///
 /// Kotlin 侧从临时文件流式复制到 `ContentResolver` 输出流，避免把大段 base64

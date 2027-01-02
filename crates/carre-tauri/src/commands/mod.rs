@@ -62,6 +62,7 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         system::android_all_files_granted,
         system::android_request_all_files,
         system::android_pick_data_root,
+        system::stage_content_uri,
         system::open_data_dir,
         catalog::list_catalog,
         catalog::search_catalog,
