@@ -223,7 +223,7 @@ async function deleteFor(row: CheckOverview) {
 }
 
 async function doDeleteCheck(row: CheckRow) {
-  const ok = await confirmAction(`删掉校核文件 ${row.file}？（不可恢复）`, {
+  const ok = await confirmAction(`删掉校核文件 ${row.file}？（会挪进回收站，可在回收站「校核文件」还原）`, {
     title: '删除校核文件',
     confirmText: '删除'
   })
@@ -232,7 +232,7 @@ async function doDeleteCheck(row: CheckRow) {
     await checkDelete(row.file)
     await loadChecks()
     await loadOverview()
-    toastOk('已删除')
+    toastOk('已挪进回收站，可在回收站还原')
   } catch (err) {
     toastError(err, '删除失败')
   }

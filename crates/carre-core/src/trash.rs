@@ -70,6 +70,26 @@ pub fn list(dir: &Path) -> Vec<FileItem> {
     out
 }
 
+/// 取出文件名主干末尾完整时间戳 `YYYYMMDD-HHMMSS.mmm`（没有就返回 `None`）。
+///
+/// 工具页和锁定模板一起删时共用同一个时间戳，还原 / 彻底删除靠它配对。
+pub fn trailing_stamp(stem: &str) -> Option<String> {
+    let (head, time) = stem.rsplit_once('-')?;
+    let (_, day) = head.rsplit_once('-')?;
+    if day.len() != 8 || !day.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let (hms, ms) = time.split_once('.')?;
+    if hms.len() != 6
+        || ms.len() != 3
+        || !hms.bytes().all(|b| b.is_ascii_digit())
+        || !ms.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    Some(format!("{day}-{time}"))
+}
+
 /// `名称-20261031-132033.123` → (`名称`, `2026-10-31 13:20`)
 ///
 /// 认不出来就把整串当名字、时间留空 —— 手工丢进 `.trash/` 的文件也照样能列出来。

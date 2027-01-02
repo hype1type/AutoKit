@@ -69,6 +69,15 @@ fn default_version() -> u32 {
     BOOK_VERSION
 }
 
+fn display_name(book: &CodeBook) -> String {
+    let name = book.name.trim();
+    if name.is_empty() {
+        book.id.clone()
+    } else {
+        name.to_string()
+    }
+}
+
 /// 一册的摘要（设置页 / 下拉只要这些）。
 #[derive(Debug, Clone, Serialize)]
 pub struct BookSummary {
@@ -240,6 +249,40 @@ impl Store {
         let target = dir.join(format!("{id}-{stamp}.json"));
         std::fs::rename(&path, &target).map_err(|e| format!("线束代号表挪进回收目录失败：{e}"))?;
         Ok(target)
+    }
+
+    /// 列出回收目录里的代号册，note 填「名称 · 条数」。
+    pub fn trash_list(&self) -> Vec<crate::trash::FileItem> {
+        let mut items = crate::trash::list(&self.trash_dir());
+        for item in &mut items {
+            item.note = match load_file(&item.path) {
+                Ok(book) => format!("{} · {} 条", display_name(&book), book.entries.len()),
+                Err(_) => "读不出来".to_string(),
+            };
+        }
+        items
+    }
+
+    /// 从回收目录还原一册：按原 id 写回，同 id 已存在时拒绝并保留快照。
+    pub fn restore_trash(&self, item: &crate::trash::FileItem) -> Result<String, String> {
+        let book = load_file(&item.path).map_err(|e| format!("代号册快照读不出来：{e}"))?;
+        let id = sanitize_id(&book.id);
+        if id.is_empty() {
+            return Err("这份代号册快照没有 id，恢复不了".to_string());
+        }
+        if self.book_exists(&id) {
+            return Err(format!(
+                "代号册「{}」已经存在（{id}），没有覆盖；快照仍留在回收站",
+                display_name(&book)
+            ));
+        }
+        self.save(&book)?;
+        let detail = format!("{}（{} 条）", display_name(&book), book.entries.len());
+        if let Err(err) = crate::trash::purge(item) {
+            // 书已经写回去了，只是快照没删掉 —— 不能报「还原失败」。
+            return Ok(format!("{detail}（但回收快照没删掉：{err}）"));
+        }
+        Ok(detail)
     }
 
     /// 导入一份 JSON 文本。id 撞了自动加序号，不覆盖。

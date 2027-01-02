@@ -116,6 +116,107 @@ pub fn save_devices(project: &str, devices: &mut [Device]) -> Result<(), String>
     db::save_devices(project, devices)
 }
 
+/// 删一个器件，删前先把这条器件快照进记录回收站（可还原 / 彻底删）。
+pub fn remove_device_to_trash(project: &str, id: &str) -> Result<bool, String> {
+    let project = project.trim();
+    let id = id.trim();
+    // 先确认项目还在：旧实现靠 `save_devices` 里的 `require_project` 报错，
+    // 现在没找到器件会提前返回 `Ok(false)`，不先校验就会把「项目不存在」吞掉。
+    require_project(project)?;
+    let mut all = load_devices(project);
+    let Some(device) = all.iter().find(|item| item.id == id).cloned() else {
+        return Ok(false);
+    };
+    let name = if device.tag.trim().is_empty() {
+        device.id.clone()
+    } else {
+        device.tag.trim().to_string()
+    };
+    let shown = if device.name.trim().is_empty() {
+        "未命名器件"
+    } else {
+        device.name.trim()
+    };
+    let note = format!("项目 {project} · {shown}");
+    let payload = serde_json::json!({
+        "project": project,
+        "device": device,
+    });
+    let snapshot =
+        crate::record_trash::push("device", &device.id, &name, &note, payload)?;
+    all.retain(|item| item.id != id);
+    if let Err(err) = save_devices(project, &mut all) {
+        let _ = crate::record_trash::discard(&snapshot);
+        return Err(err);
+    }
+    Ok(true)
+}
+
+/// 把一条回收站里的器件快照还原回项目（同 id / 同位号 / 电源绑定冲突都拒绝，不覆盖）。
+///
+/// 校验口径与界面保存（`commands/harness.rs::save_device`）一致：功能定义先归一化再查问题，
+/// 再查位号重复与配电盒 / 保险丝 / 搭铁绑定。还原**不自动改号**，快照里是什么就是什么；
+/// 占用时由调用方保留回收快照。
+pub fn restore_device_from_trash(project: &str, mut device: Device) -> Result<String, String> {
+    let project = project.trim();
+    require_project(project)?;
+    let mut functional = device.functional.clone();
+    functional.normalize();
+    device.functional = functional;
+    let problems = device.functional.problems();
+    if !problems.is_empty() {
+        return Err(join_problems(&problems));
+    }
+    let all = load_devices(project);
+    if all.iter().any(|item| item.id == device.id) {
+        return Err(format!(
+            "项目 {project} 里已经有器件「{}」，没有覆盖；快照仍留在回收站",
+            device.id
+        ));
+    }
+    if !device.tag.trim().is_empty() {
+        if let Some(other) = all.iter().find(|item| item.tag == device.tag) {
+            return Err(format!(
+                "项目 {project} 里已经有位号「{}」的器件了（{}），没有覆盖；快照仍留在回收站",
+                device.tag,
+                if other.name.trim().is_empty() {
+                    other.id.as_str()
+                } else {
+                    other.name.as_str()
+                }
+            ));
+        }
+    }
+    let mut candidate = all.clone();
+    candidate.push(device.clone());
+    let power = load_power(project);
+    let mut binding = box_binding_problems(&candidate, &power.boxes);
+    binding.extend(fuse_binding_problems(&candidate, &power.fuses));
+    binding.extend(ground_binding_problems(&candidate, &power.grounds));
+    if !binding.is_empty() {
+        return Err(join_problems(&binding));
+    }
+    save_devices(project, &mut candidate)?;
+    Ok(if device.tag.trim().is_empty() {
+        device.id
+    } else {
+        device.tag
+    })
+}
+
+fn join_problems(problems: &[String]) -> String {
+    let mut message = problems
+        .iter()
+        .take(6)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("\n");
+    if problems.len() > 6 {
+        message.push_str(&format!("\n…还有 {} 条", problems.len() - 6));
+    }
+    message
+}
+
 /// 写本项目逻辑导线，器件原样保留。
 pub fn save_logical_wires(project: &str, wires: &mut [LogicalWire]) -> Result<(), String> {
     require_project(project)?;

@@ -5,8 +5,8 @@
  * 只负责把各类回收站按用途分组画出来并转发选中事件；数量由父组件按当前数据算好传进来，
  * 这里不读盘、不复制任何状态。
  */
-import type { Component } from 'vue'
-import { Box, Document, Files, Folder, InfoFilled, List, Picture, Refresh, Timer } from '@element-plus/icons-vue'
+import { computed, type Component } from 'vue'
+import { Box, Collection, Document, DocumentChecked, Files, Folder, InfoFilled, List, Notebook, Picture, Refresh, Timer } from '@element-plus/icons-vue'
 
 import type { TrashTab } from '../../composables/useTrashActions'
 
@@ -16,11 +16,13 @@ interface RailItem {
   count: number
 }
 
-defineProps<{
+const props = defineProps<{
   groups: { title: string; items: RailItem[] }[]
   active: TrashTab
   total: number
 }>()
+
+const kindCount = computed(() => props.groups.reduce((sum, group) => sum + group.items.length, 0))
 
 const emit = defineEmits<{ (e: 'select', id: TrashTab): void }>()
 
@@ -34,7 +36,10 @@ const ICONS: Record<TrashTab, Component> = {
   entries: List,
   history: Timer,
   sync: Refresh,
-  leftovers: Files
+  leftovers: Files,
+  codebooks: Notebook,
+  checks: DocumentChecked,
+  records: Collection
 }
 </script>
 
@@ -42,12 +47,12 @@ const ICONS: Record<TrashTab, Component> = {
   <aside class="cat-rail" aria-label="回收站分类">
     <div class="rail-head">
       <div class="rail-title">回收站</div>
-      <div class="rail-sub">十类本地回收站，按来源分类查看与清理</div>
+      <div class="rail-sub">{{ kindCount }} 类本地回收站，按来源分类查看与清理</div>
     </div>
 
     <div class="rail-total">
       <div class="big">{{ total }}<small>项</small></div>
-      <div class="size">共 10 类</div>
+      <div class="size">共 {{ kindCount }} 类</div>
     </div>
 
     <div v-for="group in groups" :key="group.title" class="rail-group">

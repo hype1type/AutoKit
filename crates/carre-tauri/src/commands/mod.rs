@@ -14,6 +14,7 @@ pub mod clipboard;
 pub mod connector;
 pub mod connector_code;
 pub mod connector_library;
+pub mod data_trash;
 pub mod harness;
 pub mod harness3d;
 pub mod harness_code;
@@ -256,6 +257,18 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         checks_match::check_set_match_param,
         checks::check_overview,
         checks::check_read,
+        data_trash::codebook_trash_list,
+        data_trash::codebook_trash_restore,
+        data_trash::codebook_trash_purge,
+        data_trash::codebook_trash_empty,
+        data_trash::check_trash_list,
+        data_trash::check_trash_restore,
+        data_trash::check_trash_purge,
+        data_trash::check_trash_empty,
+        data_trash::record_trash_list,
+        data_trash::record_trash_restore,
+        data_trash::record_trash_purge,
+        data_trash::record_trash_empty,
         ui_extra::ui_extra_get,
         ui_extra::ui_extra_set,
         ui_extra::script_dir_get,
@@ -294,6 +307,7 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         page_io::resolve_media,
         page_io::entry_trash,
         page_io::restore_entry,
+        page_io::purge_entry,
         page_io::purge_entry_trash,
         page_io::page_titles,
         page_io::export_png_file,

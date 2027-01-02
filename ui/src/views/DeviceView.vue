@@ -275,7 +275,9 @@ async function remove(): Promise<void> {
   const id = activeId.value
   const impact = await harnessImpact('device', id).catch(() => null)
   const warned = needsImpactConfirm(impact)
-  const message = warned ? impactMessage(impact!, '删除器件') : `删除器件「${name}」？`
+  const message = warned
+    ? `${impactMessage(impact!, '删除器件')}\n\n删掉的器件会进回收站「资料库」（可还原）。`
+    : `删除器件「${name}」？\n删掉的器件会进回收站「资料库」（可还原）。`
   if (
     !(await confirmAction(message, {
       danger: true,
@@ -291,7 +293,7 @@ async function remove(): Promise<void> {
     const at = list.findIndex((item) => item.id === id)
     const nextId = list[at + 1]?.id ?? list[at - 1]?.id ?? ''
     await removeDevice(id)
-    toastOk('已删除器件')
+    toastOk('已删除器件，可在回收站「资料库」还原')
     await fetchAndSelect(nextId)
   } catch (err) {
     toastError(err, '删除器件')

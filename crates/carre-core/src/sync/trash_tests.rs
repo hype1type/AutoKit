@@ -117,6 +117,8 @@ fn lists_legacy_leftovers_apart_from_sync_and_schematic_trash() {
     fs::write(trash.join("sync-overwrite-20261227-203000/old.txt"), b"o").unwrap();
     fs::create_dir_all(trash.join("schematic")).unwrap();
     fs::write(trash.join("schematic/a.json"), b"{}").unwrap();
+    fs::create_dir_all(trash.join("records")).unwrap();
+    fs::write(trash.join("records/symbol-20261227-203000-000.json"), b"{}").unwrap();
     fs::write(trash.join("loose.txt"), b"xyz").unwrap();
     fs::write(trash.join("sync-note.txt"), b"n").unwrap();
     fs::create_dir_all(trash.join("empty-dir")).unwrap();
@@ -154,6 +156,10 @@ fn lists_legacy_leftovers_apart_from_sync_and_schematic_trash() {
     assert_eq!(empty.bytes, 0);
 
     assert!(purge_leftover_in(&data, "schematic").is_err());
+    assert!(
+        purge_leftover_in(&data, "records").is_err(),
+        "记录型回收站在「资料库」栏，不属于历史遗留，不能从这里被删"
+    );
     assert!(purge_leftover_in(&data, "sync-overwrite-20261227-203000").is_err());
     assert!(purge_leftover_in(&data, "../outside").is_err());
 
@@ -165,6 +171,9 @@ fn lists_legacy_leftovers_apart_from_sync_and_schematic_trash() {
         .join("sync-overwrite-20261227-203000/old.txt")
         .is_file());
     assert!(trash.join("schematic/a.json").is_file());
+    assert!(trash
+        .join("records/symbol-20261227-203000-000.json")
+        .is_file());
     assert_eq!(list_in(&data).len(), 1, "同步快照仍由同步栏管理");
     let _ = fs::remove_dir_all(&data);
 }

@@ -61,7 +61,7 @@ pub fn checks_dir() -> PathBuf {
     carre_core::paths::checks_dir()
 }
 
-fn safe_name(text: &str) -> String {
+pub(crate) fn safe_name(text: &str) -> String {
     text.chars()
         .map(|ch| {
             if ch.is_alphanumeric() || ch == '-' || ch == '_' {

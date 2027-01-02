@@ -239,12 +239,11 @@ pub fn save(state: &AppState, row: PartRow) -> CmdResult<PartRow> {
 
 /// 删一条。返回「原来有没有」。
 ///
-/// 删的是库条目，不是用户文件 —— 不涉及 AGENTS §0 的回收站红线。
+/// 删前先写一份记录快照进回收站（`data/.trash/records/`），可在回收站「资料库」栏还原。
 pub fn remove(state: &AppState, code: &str) -> CmdResult<bool> {
     let mut library = (*state.connector_library()).clone();
-    let existed = library.remove(code);
+    let existed = library.remove_to_trash(code)?;
     if existed {
-        library.save()?;
         state.reload_connector_library();
     }
     Ok(existed)

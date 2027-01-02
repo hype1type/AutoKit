@@ -44,10 +44,15 @@ pub fn purge_all() -> Result<(usize, u64), String> {
 /// 删模板：挪进 `templates/.trash/` 而不是直接删 —— 模板被删了，引用它的页面
 /// 只是「模板不存在」，文件还在，改回来就能接着用。
 pub fn delete_template(name: &str) -> Result<PathBuf, String> {
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S%.3f").to_string();
+    delete_template_with_stamp(name, &stamp)
+}
+
+/// 按指定时间戳删模板：工具页删页时页面与锁定模板共用同一个 stamp，回收站才能配对。
+pub(crate) fn delete_template_with_stamp(name: &str, stamp: &str) -> Result<PathBuf, String> {
     let path = template_path(name)?;
     let dir = trash_dir();
     std::fs::create_dir_all(&dir).map_err(|e| format!("回收目录建不出来：{e}"))?;
-    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S%.3f").to_string();
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("模板");
     let target = dir.join(format!("{stem}-{stamp}.json"));
     std::fs::rename(&path, &target).map_err(|e| format!("模板挪进回收目录失败：{e}"))?;

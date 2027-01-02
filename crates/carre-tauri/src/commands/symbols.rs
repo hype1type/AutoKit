@@ -20,5 +20,5 @@ pub fn symbols_save(symbol: SymbolRecord) -> CmdResult<SymbolRecord> {
 
 #[tauri::command]
 pub fn symbols_delete(id: String) -> CmdResult<bool> {
-    SymbolLibrary::delete_symbol(&id)
+    SymbolLibrary::delete_symbol_to_trash(&id)
 }

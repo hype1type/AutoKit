@@ -700,13 +700,10 @@ pub fn device_doc(project: &str) -> CmdResult<DeviceDoc> {
     })
 }
 
-/// 删一个器件。已经指向它的接插件**不会**被跟着改（引用留下，界面上标出来）。
+/// 删一个器件。删前先写记录快照进回收站，可在回收站「资料库」栏还原。
+/// 已经指向它的接插件**不会**被跟着改（引用留下，界面上标出来）。
 pub fn remove_device(project: &str, id: &str) -> CmdResult<bool> {
-    let mut all = harness::load_devices(project.trim());
-    let before = all.len();
-    all.retain(|item| item.id != id.trim());
-    harness::save_devices(project.trim(), &mut all).map_err(invalid_owned)?;
-    Ok(all.len() != before)
+    harness::remove_device_to_trash(project.trim(), id.trim()).map_err(invalid_owned)
 }
 
 // ─────────────────────── 线组（双绞 / 屏蔽） ───────────────────────

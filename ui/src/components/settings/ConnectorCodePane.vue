@@ -224,7 +224,7 @@ async function removeBook(book: api.ConnectorCodeBookSummary) {
     return
   }
   const ok = await confirmAction(
-    `删掉接插件代号表「${book.name}」？会把 ${book.count} 条挪进回收目录。`,
+    `删掉接插件代号表「${book.name}」？会把 ${book.count} 条挪进回收目录，可在回收站「代号册」还原。`,
     {
       title: '删掉这一册',
       danger: true,
@@ -240,7 +240,7 @@ async function removeBook(book: api.ConnectorCodeBookSummary) {
       dirty.value = false
     }
     await reload()
-    toastOk(`已挪进回收目录：${landed}`)
+    toastOk(`已挪进回收站「代号册」：${landed}`)
   } catch (err) {
     toastError(err, '删除失败')
   } finally {

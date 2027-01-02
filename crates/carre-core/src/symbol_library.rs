@@ -431,6 +431,56 @@ impl SymbolLibrary {
         }
         Ok(removed)
     }
+
+    /// 带锁地从记录回收站还原一条自定义符号（同 id 已存在时拒绝，不覆盖）。
+    ///
+    /// 查重与写回必须在同一把锁里：分开做的话，检查完到写回之间新存的同 id 符号会被静默覆盖。
+    pub fn restore_symbol_from_trash(record: SymbolRecord) -> Result<SymbolRecord, String> {
+        let _guard = lock();
+        let id = record.id.trim();
+        if id.is_empty() {
+            return Err("符号快照没有编号，还原不了".to_string());
+        }
+        let mut library = Self::load_default();
+        if library.get(id).is_some() {
+            return Err(format!(
+                "符号库里已经有「{id}」，没有覆盖；快照仍留在回收站"
+            ));
+        }
+        let saved = library.upsert(record)?;
+        library.save()?;
+        Ok(saved)
+    }
+
+    /// 带锁地删除一条自定义符号，删前先把这条快照进记录回收站（界面删除用）。
+    ///
+    /// 快照写不出来就不删；保存失败时把刚写的快照撤掉。
+    pub fn delete_symbol_to_trash(id: &str) -> Result<bool, String> {
+        let _guard = lock();
+        let mut library = Self::load_default();
+        let Some(record) = library.get(id.trim()).cloned() else {
+            return Ok(false);
+        };
+        let category = record.category.trim();
+        let note = if category.is_empty() {
+            format!("自定义符号 · {}", record.id)
+        } else {
+            format!("{category} · {}", record.id)
+        };
+        let payload =
+            serde_json::to_value(&record).map_err(|e| format!("符号快照序列化失败：{e}"))?;
+        let snapshot =
+            crate::record_trash::push("symbol", &record.id, &record.name, &note, payload)?;
+        if !library.remove(&record.id) {
+            let _ = crate::record_trash::discard(&snapshot);
+            return Ok(false);
+        }
+        if let Err(err) = library.save() {
+            let _ = crate::record_trash::discard(&snapshot);
+            return Err(err);
+        }
+        Ok(true)
+    }
 }
 
 #[cfg(test)]

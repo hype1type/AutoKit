@@ -239,7 +239,7 @@ fn safe_entry_name(name: &str) -> Result<(), String> {
 }
 
 fn is_managed_elsewhere(name: &str, is_dir: bool) -> bool {
-    is_dir && (name == "schematic" || valid_name(name))
+    is_dir && (name == "schematic" || name == "records" || valid_name(name))
 }
 
 fn leftover_path(data_dir: &Path, name: &str) -> Result<PathBuf, String> {
