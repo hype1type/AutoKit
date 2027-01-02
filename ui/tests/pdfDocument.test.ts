@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   pdfRender: vi.fn(),
   pdfPageIndex: vi.fn(),
   pdfSetOffset: vi.fn(),
+  stageContentUri: vi.fn(),
   toastError: vi.fn(),
   toastOk: vi.fn()
 }))
@@ -20,6 +21,10 @@ vi.mock('../src/api/pdf', () => ({
 
 vi.mock('../src/api/ipc', () => ({
   errorText: (err: unknown) => String(err)
+}))
+
+vi.mock('../src/api/system', () => ({
+  stageContentUri: mocks.stageContentUri
 }))
 
 vi.mock('../src/ui/feedback', () => ({
@@ -84,6 +89,22 @@ describe('打开 PDF', () => {
     expect(doc.index.value).toBe(9)
     expect(doc.path.value).toBe('D:\\a.pdf')
     expect(doc.pages.value).toBe(100)
+  })
+
+  it('Android content:// 先转存成应用私有路径，再交给 PDF 后端', async () => {
+    const staged = '/data/user/0/com.carre.toolbox/files/imported-files/abcdef/手册.pdf'
+    mocks.stageContentUri.mockResolvedValue(staged)
+    mocks.pdfOpen.mockResolvedValue({ path: staged, pages: 12, offset: 0, lastPage: 0 })
+    const { doc } = await useDoc()
+
+    await doc.loadPdf('content://com.android.providers.downloads.documents/document/42')
+
+    expect(mocks.stageContentUri).toHaveBeenCalledWith(
+      'content://com.android.providers.downloads.documents/document/42'
+    )
+    expect(mocks.pdfOpen).toHaveBeenCalledWith(staged)
+    expect(doc.path.value).toBe(staged)
+    expect(doc.pages.value).toBe(12)
   })
 
   it('没有页次时用上次翻到的那一页', async () => {

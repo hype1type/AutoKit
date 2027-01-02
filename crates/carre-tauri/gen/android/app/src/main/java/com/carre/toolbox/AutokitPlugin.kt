@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.activity.result.ActivityResult
 import androidx.core.content.ContextCompat
@@ -22,6 +23,7 @@ import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 
 /**
  * 汽车工具箱（AutoKit）Android 薄桥：
@@ -215,6 +217,104 @@ class AutokitPlugin(private val activity: Activity) : Plugin(activity) {
     } catch (ex: Exception) {
       invoke.reject(ex.message ?: "写入导出位置失败")
     }
+  }
+
+  /**
+   * 把系统文件选择器返回的 content:// URI 复制到应用私有目录，返回真实文件路径。
+   *
+   * Android 的 ACTION_GET_CONTENT 只给 content URI，std::fs 与 PDF 渲染库都打不开它；
+   * Rust 侧无法直接读 ContentResolver，所以在这里落一份稳定副本。按 URI 短哈希分目录、
+   * 保留原文件名：同一份文件重复打开会覆盖同一路径（历史记录和页码偏移可复用），
+   * 界面和历史里显示的也仍是原始文件名。
+   */
+  @Command
+  fun stageContentUri(invoke: Invoke) {
+    try {
+      val uriText = invoke.getArgs().optString("uri", "")
+      if (uriText.isEmpty()) {
+        invoke.reject("缺少文件 URI")
+        return
+      }
+      val uri = Uri.parse(uriText)
+      val displayName = queryDisplayName(uri) ?: uri.lastPathSegment ?: "document.pdf"
+      val root = File(activity.filesDir, "imported-files")
+      val hash = shortHash(uriText)
+      val dir = File(root, hash)
+      if (!dir.exists() && !dir.mkdirs()) {
+        invoke.reject("建不了导入缓存目录")
+        return
+      }
+      val target = File(dir, safeFileName(displayName))
+      // 先写同目录临时文件再改名：复制中途失败或空文件不会把上一次成功导入的副本毁掉。
+      val temp = File.createTempFile("staging-", ".tmp", dir)
+      try {
+        val input = activity.contentResolver.openInputStream(uri)
+        if (input == null) {
+          invoke.reject("打不开所选文件")
+          return
+        }
+        input.use { source ->
+          temp.outputStream().use { sink -> source.copyTo(sink) }
+        }
+        if (temp.length() == 0L) {
+          invoke.reject("所选文件是空文件")
+          return
+        }
+        if (!temp.renameTo(target)) {
+          // 个别文件系统不允许 rename 覆盖已存在文件，退一步删除旧副本再改名。
+          if (target.exists() && !target.delete()) {
+            invoke.reject("更新导入缓存失败")
+            return
+          }
+          if (!temp.renameTo(target)) {
+            invoke.reject("保存导入缓存失败")
+            return
+          }
+        }
+      } finally {
+        if (temp.exists()) temp.delete()
+      }
+      invoke.resolve(JSObject().put("path", target.absolutePath))
+    } catch (ex: Exception) {
+      invoke.reject(ex.message ?: "导入所选文件失败")
+    }
+  }
+
+  private fun queryDisplayName(uri: Uri): String? {
+    return try {
+      activity.contentResolver.query(
+        uri,
+        arrayOf(OpenableColumns.DISPLAY_NAME),
+        null,
+        null,
+        null
+      )?.use { cursor ->
+        if (cursor.moveToFirst()) cursor.getString(0) else null
+      }
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  private fun shortHash(text: String): String {
+    // 目录按完整 SHA-256 区分：只用 4 字节时，两个同名但来源不同的 PDF 可能撞进
+    // 同一个文件，导致历史记录打开成另一份文件。
+    val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+    return digest.joinToString("") { byte -> "%02x".format(byte) }
+  }
+
+  private fun safeFileName(displayName: String): String {
+    val cleaned = displayName
+      .replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]"), "_")
+      .trim()
+      .trimEnd('.')
+      .ifEmpty { "document.pdf" }
+    val dot = cleaned.lastIndexOf('.')
+    val rawBase = if (dot > 0) cleaned.substring(0, dot) else cleaned
+    val rawExt = if (dot > 0) cleaned.substring(dot) else ""
+    val base = if (rawBase.length > 80) rawBase.substring(0, 80) else rawBase
+    val ext = if (rawExt.length > 12) "" else rawExt
+    return "${base.ifEmpty { "document" }}$ext"
   }
 
   private fun cancelled(): JSObject {

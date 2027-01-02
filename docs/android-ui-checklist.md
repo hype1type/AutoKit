@@ -1,7 +1,8 @@
-# Android UI 实机验收清单（下拉 / 浮层 / 滚动）
+# Android 双端验收清单（UI / 文件访问 / 双端）
 
-> 适用：任何涉及 Android 端 UI 的改动，以及每次打 APK / 发 Release 之前。
+> 适用：任何涉及 Android 端的改动，以及每次打 APK / 发 Release 之前。
 > 单元测试（jsdom）看不到真实 WebView 的系统弹层、层叠顺序和布局裁切，这份清单是最后一道人工门。
+> 规则来源见 `AGENTS.md` §5.8：**凡涉及安卓双端（Windows + Android）的改动，两端都要检查**。
 
 ## 0. 自动守卫
 
@@ -9,7 +10,23 @@
 
 ```powershell
 node ./node_modules/vitest/vitest.mjs run tests/appSelect.test.ts tests/androidUiGuard.test.ts
+node ./node_modules/vue-tsc/bin/vue-tsc.js --noEmit
+node ./node_modules/vite/bin/vite.js build
 ```
+
+修改了 Android 桥接 / Kotlin / Rust `cfg(target_os = "android")` 时，还要过：
+
+```powershell
+# 桌面端回归
+cargo check -p carre-tauri
+cargo test -p carre-tauri --lib
+
+# Android Kotlin 编译（ANDROID_HOME / NDK_HOME 指向本机 SDK）
+cd crates/carre-tauri/gen/android
+.\gradlew.bat :app:compileUniversalDebugKotlin --offline
+```
+
+需要完整 Android Rust 构建时用 `./scripts/android.ps1`（默认 arm64 Debug APK）。
 
 守卫内容：
 
@@ -65,7 +82,36 @@ node ./node_modules/vitest/vitest.mjs run tests/appSelect.test.ts tests/androidU
 - [ ] 原理图绘制模式：非全屏下最上面一排工具栏按钮（选择 / 连线 / 撤销 / 保存 / 回写等）完整露出、不被一级顶栏或二级视图胶囊遮住且可点；全屏模式下同样可点
 - [ ] 软键盘弹出、旋转屏幕后，当前页仍可滚动、下拉仍可点开
 
-## 4. 验收记录
+## 4. 双端功能与文件访问（凡涉及安卓都要检查）
+
+### 4.1 双端一致性
+
+- [ ] **Windows 端回归**：同一入口在 Windows 上仍能正常打开 / 保存 / 查看，布局和交互不回归
+- [ ] **Android 端回归**：同一入口在 Android 真机 / WebView 上完成完整流程，不只停留在编译通过
+- [ ] 两端共用的文件格式、历史记录、缓存路径、配置项行为一致
+
+### 4.2 文件选择与 SAF / `content://`
+
+- [ ] 系统文件选择器返回的 `content://` URI 不直接传给 `std::fs` / PDF 渲染库 / 外部命令
+- [ ] 已通过 `ContentResolver` 转存到应用私有目录，并拿到真实文件路径再交给后端
+- [ ] 重复打开同一文件：路径稳定，历史记录不重复堆积，页码偏移 / 最近记录仍能复用
+- [ ] 从历史记录重新打开旧文件成功（含旧版本留下的 `content://` 记录）
+- [ ] 取消选择、空文件、权限拒绝、文件被移除时都有可读错误提示，不闪退、不卡死
+
+### 4.3 安卓悬浮层与页面顶部按钮
+
+- [ ] 一级悬浮顶栏（`top: 8px` / 高 46）不遮挡页面自己的顶部按钮
+- [ ] 二级视图胶囊（`top: 64px`）不遮挡页面内容区或右上角工具按钮
+- [ ] 非全屏下内容已让出悬浮层高度；全屏模式无多余留白且按钮仍可点
+- [ ] 读图 / 图纸 / 线束图 / 功能图等页面：左上角「打开 / 导入」、右上角「分类 / 信息 / 规则 / 更多」全部可见可点
+- [ ] 竖屏、横屏、分屏 / 小高度窗口各检查一次
+
+### 4.4 交付记录
+
+- [ ] 交付说明写清 Windows / Android 各自验证了什么、跑了哪些命令和结果
+- [ ] 未做真机检查时明确写「未做真机验证」，不得写成「安卓已通过」
+
+## 5. 验收记录
 
 每次真机验收把以下信息写进 PR / 提交说明或测试记录：
 
@@ -75,6 +121,6 @@ node ./node_modules/vitest/vitest.mjs run tests/appSelect.test.ts tests/androidU
 - 通过项：下拉 / 浮层 / 滚动（逐项勾）
 - 失败项与截图（如有）：
 
-## 5. 失败处理
+## 6. 失败处理
 
 以上任一项失败，不提交、不打包 Release；先修代码，再补能复现该问题的自动守卫（能写单测的写单测），最后重新按本清单过一遍。

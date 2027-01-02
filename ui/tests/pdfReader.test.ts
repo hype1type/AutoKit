@@ -25,6 +25,7 @@ import {
   rememberRecentPdf,
   removeRecentPdf
 } from '../src/ui/pdfReaderDisplay'
+import { resolvePdfSource } from '../src/ui/pdfSource'
 
 function text(id: number, content: string, x = id * 10): PdfReaderText {
   return {
@@ -318,6 +319,33 @@ describe('读图历史：最近打开记录归一与排序', () => {
     expect(removeRecentPdf(['a.pdf', 'b.pdf'], 'a.pdf')).toEqual(['b.pdf'])
     expect(recentPdfName('E:\\Software\\pdf\\drawing.pdf')).toBe('drawing.pdf')
     expect(recentPdfName('/storage/emulated/0/drawing.pdf')).toBe('drawing.pdf')
+  })
+})
+
+describe('安卓 content:// PDF 路径转存', () => {
+  it('content:// 先交给 stageContentUri 转成真实路径再返回', async () => {
+    const stage = async (uri: string) => `/data/user/0/app/files/imported-files/${uri.length}/手册.pdf`
+    const uri = 'content://com.android.providers.downloads.documents/document/1'
+    await expect(resolvePdfSource(uri, stage)).resolves.toBe(
+      `/data/user/0/app/files/imported-files/${uri.length}/手册.pdf`
+    )
+  })
+
+  it('桌面真实路径 / 已转存的历史路径原样返回，不触发转存', async () => {
+    const stage = async () => {
+      throw new Error('不该调用转存')
+    }
+    await expect(resolvePdfSource('D:\\手册\\图纸.pdf', stage)).resolves.toBe('D:\\手册\\图纸.pdf')
+    await expect(
+      resolvePdfSource('/data/user/0/app/files/imported-files/abc/a.pdf', stage)
+    ).resolves.toBe('/data/user/0/app/files/imported-files/abc/a.pdf')
+  })
+
+  it('转存失败时把错误抛给调用方，不拿 content:// 去开后端', async () => {
+    const stage = async () => {
+      throw new Error('打不开所选文件')
+    }
+    await expect(resolvePdfSource('content://x', stage)).rejects.toThrow('打不开所选文件')
   })
 })
 

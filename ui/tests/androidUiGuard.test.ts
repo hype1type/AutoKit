@@ -275,6 +275,16 @@ describe('Android UI 守卫：线束清单滚动高度链', () => {
     expect(rule).toMatch(/box-sizing\s*:\s*border-box/)
   })
 
+  it('读图工作台在安卓非全屏时让出图纸页悬浮顶栏，避免左右按钮被遮挡', () => {
+    const wb = styleBlocks(source('components/pdf-reader/PdfReaderWorkbench.vue'))
+    const rule =
+      wb.match(
+        /:global\(html\.is-android\s+\.view\.drawing-view:not\(\.is-fullscreen\)\s+\.reader-workbench\)\s*\{([^}]*)\}/
+      )?.[1] ?? ''
+    expect(rule).toMatch(/padding-top\s*:\s*62px/)
+    expect(cssRule(wb, '.reader-workbench')).toMatch(/box-sizing\s*:\s*border-box/)
+  })
+
   it('scoped 样式里的 :global(...) 必须包住整条选择器，不能泄漏到 html 根元素', () => {
     const bad = readEntries(['.vue'])
       .map(({ rel, text }) => {
