@@ -352,6 +352,8 @@ pub struct BoxFeed {
     pub upstream: String,
     /// 结构化上游端口引用（`器件id:端口id`）；填了优先于 `upstream`。
     pub upstream_port: String,
+    /// 这一路馈电 / 母线的额定电流（mA）；`None` = 未填，不判过载。
+    pub rating_ma: Option<u32>,
 }
 
 impl BoxFeed {
@@ -431,6 +433,7 @@ impl DistributionBox {
                 code: legacy.to_string(),
                 upstream: legacy.to_string(),
                 upstream_port: String::new(),
+                rating_ma: None,
             }]
         }
     }

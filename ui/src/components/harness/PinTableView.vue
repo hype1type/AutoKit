@@ -7,11 +7,12 @@ import AppSelect from '../common/AppSelect.vue'
  * 孔号 / 状态 / 端子代号 / 功能描述 / 线色 / 线径 / 端子系列 / 线号 / 去向。
  * 数据全从孔位表 + 导线表现算（`ui/harnessBoard/pinTable.ts`），这里只画。
  */
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 
 import type { ConnectorRow, PinRow, PinSetRow, SpliceRow, WireRow } from '../../api/harness'
 import type { PartRow } from '../../api/connectorLibrary'
 import { paletteFor } from '../../ui/harnessBoard/boardPalette'
+import CalcPinBadge from '../power/CalcPinBadge.vue'
 import { pinViewRows, type PinViewRow } from '../../ui/harnessBoard/pinTable'
 import { WIRE_COLOR_CODES, wireColorLabel } from '../../ui/harnessWire'
 
@@ -24,6 +25,8 @@ const props = defineProps<{
   pinSets: PinSetRow[]
   /** 护套在接插件库里的那一条：性别 / 孔数从这里来。 */
   housing?: PartRow | null
+  /** 从规则中心 / 电源核算跳过来时要高亮的孔号。 */
+  highlightPin?: string
 }>()
 
 const emit = defineEmits<{
@@ -91,6 +94,20 @@ function colorTitle(row: PinViewRow): string {
   if (!row.color) return ''
   return row.color2 ? `${wireColorLabel(row.color)} / ${wireColorLabel(row.color2)}` : wireColorLabel(row.color)
 }
+
+const scrollHost = ref<HTMLElement | null>(null)
+watch(
+  [() => props.highlightPin, shownRows],
+  async () => {
+    const pin = String(props.highlightPin ?? '').trim()
+    if (!pin) return
+    await nextTick()
+    const row = Array.from(scrollHost.value?.querySelectorAll<HTMLElement>('tbody tr[data-pin]') ?? [])
+      .find((el) => el.dataset.pin === pin)
+    row?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  },
+  { immediate: true }
+)
 </script>
 
 <template>
@@ -130,7 +147,7 @@ function colorTitle(row: PinViewRow): string {
       </div>
     </div>
 
-    <div class="ptv-scroll">
+    <div ref="scrollHost" class="ptv-scroll">
       <table class="ptv-table">
         <thead>
           <tr>
@@ -146,12 +163,20 @@ function colorTitle(row: PinViewRow): string {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="row in shownRows" :key="row.no" :class="toneOf(row.state)">
+          <tr
+            v-for="row in shownRows"
+            :key="row.no"
+            :data-pin="row.no"
+            :class="[toneOf(row.state), { hl: highlightPin && String(row.no) === String(highlightPin) }]"
+          >
             <td class="c-no mono">{{ row.no }}</td>
             <td class="c-state">
               <span class="st" :class="toneOf(row.state)"><i />{{ row.state || '—' }}</span>
             </td>
-            <td class="b">{{ row.signal || '—' }}</td>
+            <td class="b">
+              {{ row.signal || '—' }}
+              <CalcPinBadge :connector-id="connector.id" :pin="String(row.no)" />
+            </td>
             <td class="desc" :title="row.desc">{{ row.desc || '—' }}</td>
             <td class="c-color" :title="colorTitle(row)">
               <template v-if="colorMode === 'chip'">
@@ -198,6 +223,12 @@ function colorTitle(row: PinViewRow): string {
   display: flex;
   flex-direction: column;
   background: var(--panel, #fff);
+}
+
+.ptv-table tbody tr.hl {
+  outline: 2px solid var(--color-accent, #2563eb);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--color-accent, #2563eb) 12%, var(--panel, #fff));
 }
 
 .ptv-head {

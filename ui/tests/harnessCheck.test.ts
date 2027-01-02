@@ -769,19 +769,15 @@ describe('扇出汇总与保险丝匹配', () => {
     expect(hit!.title).toContain('7.7 A')
   })
 
-  it('保险丝 15 A 对下游合计 13 A 余量不够（需 16.3 A）：报 fuse-match', () => {
-    const hit = checkHarness(
-      star({
-        trunk: 250,
-        branch: 250,
-        loads: [7000, 6000],
-        rootFuse: 'f-0001',
-        fuseRatings: [15000]
-      })
-    ).find((issue) => issue.rule === 'fuse-match')
-    expect(hit).toBeDefined()
-    expect(hit!.title).toContain('余量不够')
-    expect(hit!.title).toContain('16.3 A')
+  it('保险丝 15 A 对下游合计 13 A 余量不够：单束不再重复报 fuse-match（由 core power_calc 统一核算）', () => {
+    const input = star({
+      trunk: 250,
+      branch: 250,
+      loads: [7000, 6000],
+      rootFuse: 'f-0001',
+      fuseRatings: [15000]
+    })
+    expect(rules(input)).not.toContain('fuse-match')
   })
 
   it('保险丝 10 A、最细导线 1.0 mm²（11.2 A）、负载 5 A：不报 fuse-match', () => {

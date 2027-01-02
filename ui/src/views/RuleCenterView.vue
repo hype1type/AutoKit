@@ -16,6 +16,7 @@ import {
   harnessWires,
   listHarness,
   loadHarness,
+  powerCalc,
   type HarnessRow,
   type NumberingPreviewRow
 } from '../api/harness'
@@ -24,11 +25,20 @@ import { useAppStore } from '../stores/app'
 import { checkHarness } from '../ui/harnessCheck'
 import {
   buildErcEntries,
+  buildPowerErcEntries,
   filterErcEntries,
   summarizeErc,
   type ErcEntry
 } from '../ui/ruleCenter'
 import { toastError } from '../ui/feedback'
+
+/** 这些规则已由 core `power_calc` 统一算，单束结果里跳过，避免同一问题报两遍。 */
+const CORE_POWER_OWNED = new Set([
+  'pin-terminal-amp',
+  'pin-wire-amp',
+  'gnd-crowded',
+  'gnd-unset'
+])
 
 const app = useAppStore()
 
@@ -87,12 +97,46 @@ function familyText(entry: ErcEntry): string {
 }
 
 function locatorText(entry: ErcEntry): string {
+  if (entry.power) return '打开电源分配'
   if (entry.issue.rule.startsWith('branch-')) return '定位到走向'
   if (entry.issue.rule.startsWith('wire-')) return '定位到导线'
   return '打开线束'
 }
 
 function openEntry(entry: ErcEntry): void {
+  if (entry.power) {
+    const issue = entry.power
+    // 有保险丝 / 接地点对象时直接落到编辑页对应行；否则回核算页。
+    if (issue.fuseId) {
+      void app.requestNav({ tool: 'power', powerTab: 'fuse', fuseId: issue.fuseId })
+      return
+    }
+    if (issue.groundId) {
+      void app.requestNav({ tool: 'power', powerTab: 'ground', groundId: issue.groundId })
+      return
+    }
+    if (issue.wireId && issue.harnessId) {
+      void app.requestNav({
+        tool: 'wires',
+        harnessId: issue.harnessId,
+        tab: 'wires',
+        wireId: issue.wireId
+      })
+      return
+    }
+    if (issue.harnessId) {
+      void app.requestNav({
+        tool: 'harness',
+        harnessId: issue.harnessId,
+        connector: issue.connectorId,
+        pinNo: issue.pin,
+        calcIssueKey: issue.key
+      })
+      return
+    }
+    void app.requestNav({ tool: 'power', powerTab: 'calc', calcIssueKey: issue.key })
+    return
+  }
   if (entry.issue.rule.startsWith('branch-')) {
     void app.requestNav({ tool: 'nodes', harnessId: entry.harnessId, tab: 'route' })
     return
@@ -128,21 +172,23 @@ async function loadErc(): Promise<void> {
   ercNotice.value = ''
   const rows = await listHarness()
   harnessOptions.value = rows
-  if (!rows.length) {
-    entries.value = []
-    scannedHarnesses.value = 0
-    return
-  }
   const notices: string[] = []
-  const [terminals, power] = await Promise.all([
+  const [terminals, power, calc] = await Promise.all([
     listConnectorParts('', '端子').catch(() => null),
-    harnessPower().catch(() => null)
+    harnessPower().catch(() => null),
+    powerCalc().catch(() => null)
   ])
   if (!terminals) {
     notices.push('端子库没读到：端子压接 / 额定电流相关规则这次没有检查')
   }
   if (!power) {
     notices.push('电源分配数据没读到：保险丝与搭铁点容量相关规则这次没有检查')
+  }
+  if (!calc) {
+    notices.push('电源核算没读到：过载 / 余量 / 馈电总通道相关规则这次没有检查')
+  }
+  if (calc?.unreadable.length) {
+    notices.push(`电源核算少读了线束：${calc.unreadable.join('；')}`)
   }
   ercNotice.value = notices.join('；')
   const grounds = power?.grounds.map((item) => ({ ...item.ground })) ?? []
@@ -172,7 +218,7 @@ async function loadErc(): Promise<void> {
           terminals: terminals ?? [],
           grounds,
           fuses
-        })
+        }).filter((issue) => !CORE_POWER_OWNED.has(issue.rule))
         return {
           id: doc.id,
           code: doc.code.trim() || row.code,
@@ -190,7 +236,13 @@ async function loadErc(): Promise<void> {
     if (item) scanned.push(item)
   }
   scannedHarnesses.value = scanned.length
-  entries.value = buildErcEntries(scanned)
+  const harnessEntries = buildErcEntries(scanned)
+  const powerEntries = calc ? buildPowerErcEntries(calc, rows) : []
+  entries.value = [...harnessEntries, ...powerEntries].sort((a, b) => {
+    if (a.issue.level !== b.issue.level) return a.issue.level === 'error' ? -1 : 1
+    if (a.harnessCode !== b.harnessCode) return a.harnessCode.localeCompare(b.harnessCode)
+    return a.ruleId.localeCompare(b.ruleId)
+  })
   if (failures.length) ercError.value = `有 ${failures.length} 条线束没读全：${failures.join('；')}`
 }
 

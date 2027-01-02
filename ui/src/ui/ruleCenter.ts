@@ -3,6 +3,7 @@
  */
 import type { CheckIssue } from './harnessCheck'
 import { ruleMetaOf } from './harnessRules'
+import type { CalcIssueRow, PowerCalcDoc } from '../api/harness'
 
 export interface ErcEntry {
   key: string
@@ -15,6 +16,8 @@ export interface ErcEntry {
   fix: string
   /** 对象定位：接插件 / 孔位 / 分支段；没有具体对象时显示「整条线束」。 */
   objects: string[]
+  /** 来自 core 电源核算的问题，定位走电源分配页。 */
+  power?: CalcIssueRow
 }
 
 export interface ErcFilter {
@@ -81,7 +84,58 @@ export function buildErcEntries(
       })
     })
   }
-  return entries.sort((a, b) => {
+  return sortErcEntries(entries)
+}
+
+/** core 电源核算问题 → ERC 条目：与单束检查共用同一张列表和筛选。 */
+export function buildPowerErcEntries(
+  doc: PowerCalcDoc,
+  harnesses: { id: string; code: string; name: string }[] = []
+): ErcEntry[] {
+  const harnessMap = new Map(harnesses.map((row) => [row.id, row]))
+  const fuseCode = new Map(doc.fuses.map((item) => [item.fuse.id, item.fuse.code.trim() || item.fuse.id]))
+  const groundCode = new Map(doc.grounds.map((item) => [item.ground.id, item.ground.code.trim() || item.ground.id]))
+  const boxCode = new Map(doc.boxes.map((box) => [box.boxId, box.code || box.name || box.boxId]))
+  const entries: ErcEntry[] = []
+  for (const issue of doc.issues) {
+    const meta = ruleMetaOf(issue.rule as CheckIssue['rule'])
+    const harness = issue.harnessId ? harnessMap.get(issue.harnessId) : undefined
+    const objects: string[] = []
+    if (issue.fuseId) objects.push(`保险丝 ${fuseCode.get(issue.fuseId) ?? issue.fuseId}`)
+    if (issue.boxId) objects.push(`配电盒 ${boxCode.get(issue.boxId) ?? issue.boxId}`)
+    if (issue.feedCode) objects.push(`馈电 ${issue.feedCode}`)
+    if (issue.groundId) objects.push(`接地点 ${groundCode.get(issue.groundId) ?? issue.groundId}`)
+    if (issue.connectorId) objects.push(`接插件 ${issue.connectorId}`)
+    if (issue.pin) objects.push(`孔位 ${issue.pin}`)
+    if (issue.wireId) objects.push(`导线 ${issue.wireId}`)
+    const check: CheckIssue = {
+      rule: issue.rule as CheckIssue['rule'],
+      family: 'electrical',
+      level: issue.severity === 'error' ? 'error' : 'warn',
+      title: issue.title,
+      detail: issue.detail,
+      connectors: issue.connectorId ? [issue.connectorId] : [],
+      pins: issue.pin ? [issue.pin] : [],
+      wires: issue.wireId ? [issue.wireId] : []
+    }
+    entries.push({
+      key: `power:${issue.key}`,
+      harnessId: issue.harnessId || '',
+      harnessCode: harness ? harness.code || harness.id : '电源分配',
+      harnessName: harness ? harness.name || harness.code : '核算',
+      issue: check,
+      ruleId: meta.id,
+      ruleLabel: meta.label,
+      fix: meta.fix,
+      objects: objects.length ? objects : ['电源分配'],
+      power: issue
+    })
+  }
+  return sortErcEntries(entries)
+}
+
+export function sortErcEntries(entries: ErcEntry[]): ErcEntry[] {
+  return [...entries].sort((a, b) => {
     if (a.issue.level !== b.issue.level) return a.issue.level === 'error' ? -1 : 1
     if (a.harnessCode !== b.harnessCode) return a.harnessCode.localeCompare(b.harnessCode)
     return a.ruleId.localeCompare(b.ruleId)

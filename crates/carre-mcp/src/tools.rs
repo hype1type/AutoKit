@@ -164,6 +164,11 @@ fn power_feed_schema() -> Value {
                 "code": s("馈电代号（盒内唯一，如 BAT / IG / ACC）"),
                 "upstream": s("上游来源：BAT / IG / ACC、上游保险丝 id 或上游配电盒 id"),
                 "upstreamPort": s("结构化上游端口引用：器件id:端口id；填了优先于 upstream"),
+                "ratingMa": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "可选：这一路馈电 / 母线的额定电流（mA，如 15A = 15000）；不填不判总通道过载",
+                },
             },
         },
     })
@@ -477,6 +482,13 @@ pub fn all_tools() -> Vec<ToolDef> {
             label: "电源概览",
             group: "electrical",
             description: "读取项目电源与接地原始清单（保险丝、配电盒/馈电、接地点以及电源引用问题列表）；需要每条保险丝下挂了哪些孔、负载与上游链路用 get_power_allocation，需要每个搭铁点压了哪些孔用 get_ground_allocation。",
+            schema: obj(&["projectId"], json!({ "projectId": project_id() })),
+        },
+        ToolDef {
+            name: "get_power_calc",
+            label: "电源分配核算",
+            group: "electrical",
+            description: "读取项目电源分配核算结果（与电源分配页「核算结果」同一套 core 规则）：按负载率 70% 算每条保险丝本路/含下游累计负载、必要额定、推荐标准保险丝档位、额定利用率与状态；按配电盒馈电汇总并判总通道过载；按搭铁点判容量拥挤；返回端子/导线载流、缺电流、缺额定、未分配电源/接地等问题清单（带稳定 key 与对象引用）。",
             schema: obj(&["projectId"], json!({ "projectId": project_id() })),
         },
         ToolDef {
@@ -1389,18 +1401,18 @@ mod tests {
     fn write_tools_hidden_until_writes_enabled() {
         let windows = PlatformCapabilities::for_platform(PlatformKind::Windows);
         let off = visible_tools(&windows, false);
-        assert_eq!(off.len(), 34);
+        assert_eq!(off.len(), 35);
         assert!(tool_allowed(&windows, false, "lookup_dj_connector_part"));
         assert!(tool_allowed(&windows, false, "lookup_amp_connector_part"));
         assert!(!tool_allowed(&windows, false, "apply_change_plan"));
         let on = visible_tools(&windows, true);
-        assert_eq!(on.len(), 68);
+        assert_eq!(on.len(), 69);
         assert!(tool_allowed(&windows, true, "apply_change_plan"));
         assert!(tool_allowed(&windows, true, "plan_update_tree_segment"));
-        assert_eq!(all_tools().len(), 68);
+        assert_eq!(all_tools().len(), 69);
         let android = PlatformCapabilities::for_platform(PlatformKind::Android);
-        assert_eq!(visible_tools(&android, false).len(), 28);
-        assert_eq!(visible_tools(&android, true).len(), 62);
+        assert_eq!(visible_tools(&android, false).len(), 29);
+        assert_eq!(visible_tools(&android, true).len(), 63);
         assert!(tool_allowed(&android, false, "lookup_dj_connector_part"));
         assert!(tool_allowed(&android, false, "lookup_amp_connector_part"));
         for name in [

@@ -295,16 +295,19 @@ fn multi_feed_box_resolves_fuses_without_merging_bats() {
                 code: "BAT".into(),
                 upstream: "BAT".into(),
                 upstream_port: String::new(),
+            rating_ma: None,
             },
             BoxFeed {
                 code: "IG".into(),
                 upstream: "IG".into(),
                 upstream_port: String::new(),
+            rating_ma: None,
             },
             BoxFeed {
                 code: "ACC".into(),
                 upstream: "ACC".into(),
                 upstream_port: String::new(),
+            rating_ma: None,
             },
         ],
         ..Default::default()
@@ -385,16 +388,19 @@ fn feed_duplicate_or_empty_code_is_a_blocking_problem() {
                 code: "IG".into(),
                 upstream: "IG".into(),
                 upstream_port: String::new(),
+            rating_ma: None,
             },
             BoxFeed {
                 code: "ig".into(),
                 upstream: "ACC".into(),
                 upstream_port: String::new(),
+            rating_ma: None,
             },
             BoxFeed {
                 code: "".into(),
                 upstream: "BAT".into(),
                 upstream_port: String::new(),
+            rating_ma: None,
             },
         ],
         ..Default::default()
@@ -449,11 +455,13 @@ fn build_power_with_boxes_exposes_resolved_feed_and_notes() {
                 code: "BAT".into(),
                 upstream: "BAT".into(),
                 upstream_port: String::new(),
+            rating_ma: None,
             },
             BoxFeed {
                 code: "IG".into(),
                 upstream: "IG".into(),
                 upstream_port: String::new(),
+            rating_ma: None,
             },
         ],
         ..Default::default()
@@ -492,6 +500,7 @@ fn cross_box_feed_from_another_box_fuse_is_allowed() {
                 code: "BAT".into(),
                 upstream: "BAT".into(),
                 upstream_port: String::new(),
+            rating_ma: None,
             }],
             ..Default::default()
         },
@@ -503,11 +512,13 @@ fn cross_box_feed_from_another_box_fuse_is_allowed() {
                     code: "BAT".into(),
                     upstream: "f-0001".into(),
                     upstream_port: String::new(),
+                rating_ma: None,
                 },
                 BoxFeed {
                     code: "IG".into(),
                     upstream: "f-0003".into(),
                     upstream_port: String::new(),
+                rating_ma: None,
                 },
             ],
             ..Default::default()
@@ -558,6 +569,7 @@ fn cross_box_feed_cycle_is_blocked() {
                 code: "BAT".into(),
                 upstream: "f-0002".into(),
                 upstream_port: String::new(),
+            rating_ma: None,
             }],
             ..Default::default()
         },
@@ -568,6 +580,7 @@ fn cross_box_feed_cycle_is_blocked() {
                 code: "BAT".into(),
                 upstream: "box-0001".into(),
                 upstream_port: String::new(),
+            rating_ma: None,
             }],
             ..Default::default()
         },
@@ -979,6 +992,7 @@ fn upstream_port_refs_validation() {
             code: "BAT".into(),
             upstream: "BAT".into(),
             upstream_port: "d-404:B+".into(),
+        rating_ma: None,
         }],
         ..Default::default()
     }];

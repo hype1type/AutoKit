@@ -244,7 +244,7 @@ const overviewWarning = computed<{ tone: 'warn' | 'danger'; text: string } | nul
     <DeviceElectricalCard
       :info="saved?.electrical ?? null"
       :location="draft.location"
-      :ready="!isNew && !!saved"
+      :ready="!isNew && !!saved" :functional="draft.functional"
     />
 
     <section class="section-card">

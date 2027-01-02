@@ -98,14 +98,31 @@ pub(crate) fn load_power_conn(conn: &Connection, project: &str) -> Result<PowerS
     Ok(power)
 }
 
-fn load_box_feeds(
+pub(crate) fn load_power_profile_conn(conn: &Connection, project: &str) -> Result<u32, String> {
+    let key = format!("power_load_factor:{}", project.trim());
+    let Some(raw) = crate::db::meta_get(conn, &key)? else {
+        return Ok(crate::harness::DEFAULT_LOAD_FACTOR_PCT);
+    };
+    Ok(raw
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|pct| {
+            (crate::harness::PowerCalcProfile::MIN_LOAD_FACTOR_PCT
+                ..=crate::harness::PowerCalcProfile::MAX_LOAD_FACTOR_PCT)
+                .contains(pct)
+        })
+        .unwrap_or(crate::harness::DEFAULT_LOAD_FACTOR_PCT))
+}
+
+pub(crate) fn load_box_feeds(
     conn: &Connection,
     project: &str,
     box_id: &str,
 ) -> Result<Vec<BoxFeed>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT code, upstream, upstream_port FROM box_feed
+            "SELECT code, upstream, upstream_port, rating_ma FROM box_feed
              WHERE project_id = ?1 AND box_id = ?2 ORDER BY ord",
         )
         .map_err(|e| crate::db::db_err("读取配电盒馈电失败", e))?;
@@ -115,6 +132,7 @@ fn load_box_feeds(
                 code: row.get(0)?,
                 upstream: row.get(1)?,
                 upstream_port: row.get(2)?,
+                rating_ma: row.get(3)?,
             })
         })
         .map_err(|e| crate::db::db_err("读取配电盒馈电失败", e))?;
@@ -156,15 +174,16 @@ pub(crate) fn insert_power_conn(
         .map_err(|e| crate::db::db_err("写入配电盒失败", e))?;
         for (feed_ord, feed) in bx.feeds.iter().enumerate() {
             conn.execute(
-                "INSERT INTO box_feed(project_id, box_id, ord, code, upstream, upstream_port)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO box_feed(project_id, box_id, ord, code, upstream, upstream_port, rating_ma)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 params![
                     project,
                     bx.id,
                     feed_ord as i64,
                     feed.code,
                     feed.upstream,
-                    feed.upstream_port
+                    feed.upstream_port,
+                    feed.rating_ma
                 ],
             )
             .map_err(|e| crate::db::db_err("写入配电盒馈电失败", e))?;

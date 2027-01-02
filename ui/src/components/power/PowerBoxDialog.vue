@@ -73,11 +73,30 @@ function commitFeeds(index: number, next: BoxFeedRow[]): void {
   const clean = next.map((feed) => ({
     code: (feed.code ?? '').trim(),
     upstream: (feed.upstream ?? '').trim(),
-    upstreamPort: (feed.upstreamPort ?? '').trim()
+    upstreamPort: (feed.upstreamPort ?? '').trim(),
+    ratingMa: feed.ratingMa ?? null
   }))
   const first = clean.find((feed) => feed.code || feed.upstream || feed.upstreamPort)
   const supply = first ? first.upstream || first.code : ''
   emit('patch', index, { feeds: clean, supply })
+}
+
+/** 馈电额定（A）输入转 mA；空 = 未填。 */
+function patchFeedRating(box: BoxRow, index: number, feedIndex: number, raw: string): void {
+  const text = String(raw ?? '').trim()
+  if (!text) {
+    patchFeed(box, index, feedIndex, { ratingMa: null })
+    return
+  }
+  const value = Number(text)
+  if (!Number.isFinite(value) || value < 0) return
+  patchFeed(box, index, feedIndex, { ratingMa: Math.round(value * 1000) })
+}
+
+function feedRatingText(feed: BoxFeedRow): string {
+  const ma = feed.ratingMa
+  if (ma === null || ma === undefined) return ''
+  return ma % 1000 === 0 ? String(ma / 1000) : String((ma / 1000).toFixed(1))
 }
 
 const deviceList = (): DeviceRow[] => props.devices ?? []
@@ -120,7 +139,7 @@ function addFeed(box: BoxRow, index: number): void {
     while (taken.has(`feed-${number}`)) number += 1
     code = `FEED-${number}`
   }
-  feeds.push({ code, upstream: code, upstreamPort: '' })
+  feeds.push({ code, upstream: code, upstreamPort: '', ratingMa: null })
   commitFeeds(index, feeds)
 }
 </script>
@@ -212,6 +231,15 @@ function addFeed(box: BoxRow, index: number): void {
                 :value="item.value"
               />
             </el-select>
+            <el-input
+              :model-value="feedRatingText(feed)"
+              size="small"
+              type="number"
+              min="0"
+              placeholder="额定 A（可选）"
+              title="这一路馈电 / 母线的额定电流；填了才判总通道过载"
+              @update:model-value="(value: string) => patchFeedRating(box, index, feedIndex, value)"
+            />
             <el-select
               :model-value="feed.upstreamPort ?? ''"
               size="small"

@@ -88,6 +88,16 @@ const MUST_BE_ASYNC: &[(&str, &str, &str)] = &[
         "递归遍历程序目录 / 当前目录找 python.exe 与 .py 脚本文件夹",
     ),
     (
+        "commands/harness/power_calc.rs",
+        "harness_power_calc",
+        "跨全部线束孔位 + 接插件库做电源分配核算，必须离开主线程",
+    ),
+    (
+        "commands/harness/power_calc.rs",
+        "harness_power_calc_preview",
+        "同上，给电源页草稿做实时预览",
+    ),
+    (
         "commands/sync.rs",
         "sync_scan_qr",
         "等待安卓端实时扫码页返回识别结果（跨端异步调用）",

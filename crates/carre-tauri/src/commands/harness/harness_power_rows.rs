@@ -82,6 +82,8 @@ pub struct BoxFeedRow {
     pub upstream: String,
     /// 结构化上游端口引用（`器件id:端口id`）；填了优先于 `upstream`。
     pub upstream_port: String,
+    /// 这一路馈电的额定电流（mA）；`None` = 未填，不判过载。
+    pub rating_ma: Option<u32>,
 }
 
 impl BoxFeedRow {
@@ -90,6 +92,7 @@ impl BoxFeedRow {
             code: feed.code.clone(),
             upstream: feed.upstream.clone(),
             upstream_port: feed.upstream_port.clone(),
+            rating_ma: feed.rating_ma,
         }
     }
 
@@ -98,6 +101,7 @@ impl BoxFeedRow {
             code: self.code,
             upstream: self.upstream,
             upstream_port: self.upstream_port,
+            rating_ma: self.rating_ma,
         };
         feed.normalize();
         feed

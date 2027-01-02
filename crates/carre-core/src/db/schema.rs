@@ -6,7 +6,7 @@
 use rusqlite::Connection;
 
 /// 当前程序能读写的最新 schema 版本。
-pub const SCHEMA_VERSION: i32 = 3;
+pub const SCHEMA_VERSION: i32 = 4;
 
 /// 建表 SQL。只在新库（`user_version = 0`）执行一次。
 const DDL: &str = r#"
@@ -151,6 +151,7 @@ CREATE TABLE box_feed (
     code TEXT NOT NULL DEFAULT '',
     upstream TEXT NOT NULL DEFAULT '',
     upstream_port TEXT NOT NULL DEFAULT '',
+    rating_ma INTEGER,
     PRIMARY KEY (project_id, box_id, ord),
     FOREIGN KEY (project_id, box_id) REFERENCES distribution_box(project_id, id) ON DELETE CASCADE
 );
@@ -456,6 +457,9 @@ pub fn ensure_schema(conn: &mut Connection) -> Result<(), String> {
         if version < 3 {
             migrate_v3(conn).map_err(|e| format!("升级数据库 v3 失败：{e}"))?;
         }
+        if version < 4 {
+            migrate_v4(conn).map_err(|e| format!("升级数据库 v4 失败：{e}"))?;
+        }
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)
             .map_err(|e| format!("更新数据库版本失败：{e}"))?;
     }
@@ -476,6 +480,30 @@ fn migrate_v3(conn: &Connection) -> Result<(), String> {
         .map_err(|e| format!("迁移旧元信息失败：{e}"))?;
     }
     Ok(())
+}
+
+/// v4：配电盒馈电增加可选额定电流（mA），用于总通道过载核算。
+fn migrate_v4(conn: &Connection) -> Result<(), String> {
+    if table_exists(conn, "box_feed")? && !column_exists(conn, "box_feed", "rating_ma")? {
+        conn.execute_batch("ALTER TABLE box_feed ADD COLUMN rating_ma INTEGER;")
+            .map_err(|e| format!("为 box_feed 增加 rating_ma 失败：{e}"))?;
+    }
+    Ok(())
+}
+
+fn column_exists(conn: &Connection, table: &str, column: &str) -> Result<bool, String> {
+    let mut stmt = conn
+        .prepare(&format!("PRAGMA table_info({table})"))
+        .map_err(|e| format!("读取表结构失败：{e}"))?;
+    let rows = stmt
+        .query_map([], |row| row.get::<_, String>(1))
+        .map_err(|e| format!("读取表结构失败：{e}"))?;
+    for name in rows {
+        if name.map_err(|e| format!("读取表结构失败：{e}"))? == column {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn table_exists(conn: &Connection, name: &str) -> Result<bool, String> {

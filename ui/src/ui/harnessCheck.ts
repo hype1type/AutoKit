@@ -71,6 +71,14 @@ export type CheckRule =
   | 'pin-wire-amp'
   | 'pin-fanout-amp'
   | 'fuse-match'
+  // 以下由 core `power_calc` 统一产出（规则中心直接收，不再在单束里重算）
+  | 'fuse-load-missing'
+  | 'fuse-overload'
+  | 'fuse-rating-missing'
+  | 'fuse-upstream-missing'
+  | 'fuse-margin-low'
+  | 'feed-overload'
+  | 'power-unassigned'
 
 /** 这条是「设计错了」还是「工艺上有风险」。界面按它分组，开关也按它。 */
 export type CheckFamily = 'electrical' | 'manufacturing'
@@ -1196,18 +1204,15 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
   }
 
   /*
-   * ── 保险丝匹配：额定值要落在「负载」和「它保护的最细导线」之间 ──────────
+   * ── 保险丝匹配：额定值不能大于「它保护的最细导线」的载流量 ──────────────
    *
-   * 两头各一条：太大 → 线烧了保险还没断；太小（对满载余量不足 1.25 倍）→ 满载就熔。
-   * 都按挂在这条保险丝上的电源孔所在的连通体来算：
+   * 保险丝太大 → 线烧了保险还没断。按挂在这条保险丝上的电源孔（或保险丝端子）
+   * 所在连通体的全部导线来算：剪断任意一根都该由这条保险丝来护。
+   * 负载余量 / 累计过载已统一由 core `power_calc`（fuse-overload / fuse-margin-low）
+   * 按项目级负载率核算，这里不再重复报。
    *
-   * - 保护范围 = 那个孔的连通体里的全部导线（剪断任意一根都该由这条保险丝来护）；
-   * - 负载合计 = 同一连通体里除这个孔以外各孔声明的额定电流之和（就是上面的扇出汇总）；
-   * - 额定电流没填、或者一根线都没有 → 不判（数据不全）。
-   *
-   * 1.25 倍写死，不做界面可填：和降额系数一样，留个空格没人知道该填几倍。
+   * 额定电流没填、或者一根线都没有 → 不判（数据不全）。
    */
-  const FUSE_MARGIN = 1.25
   for (const fuse of input.fuses ?? []) {
     const rating = fuse.ratingMa ?? null
     if (rating === null || rating <= 0) continue
@@ -1277,25 +1282,8 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
           pins: [pinName]
         })
       }
-
-      const totalMa = (pinsByRoot.get(root) ?? [])
-        .filter((key) => key !== feedKey)
-        .reduce((sum, key) => sum + (rowAt(key)?.currentMa ?? 0), 0)
-      if (totalMa > 0 && rating < totalMa * FUSE_MARGIN) {
-        const needA = ((totalMa * FUSE_MARGIN) / 1000).toFixed(1)
-        add({
-          rule: 'fuse-match',
-          family: 'manufacturing',
-          level: 'warn',
-          title: `保险丝 ${name} 的 ${(rating / 1000).toFixed(1)} A 对下游合计 ${(totalMa / 1000).toFixed(1)} A 余量不够（至少 ${needA} A）`,
-          detail:
-            `这条保险丝下游各孔声明的负载合计 ${(totalMa / 1000).toFixed(1)} A，` +
-            `按 1.25 倍余量要 ${needA} A 才不熔断；现在 ${(rating / 1000).toFixed(1)} A 满载就贴着它。` +
-            '换大一档的保险丝（同时确认它保护的导线扛得住），或者把一部分负载分到另一条保险丝上。',
-          connectors: external || connector === undefined || connector === '' ? [] : [connector],
-          pins: [pinName]
-        })
-      }
+      // 负载余量 / 累计过载统一由 core `power_calc`（fuse-overload / fuse-margin-low）按
+      // 项目级负载率核算，这里不再用旧的 1.25 倍直接成员口径重复报一遍。
     }
   }
 

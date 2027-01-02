@@ -137,8 +137,43 @@ export const CHECK_RULE_META: Record<CheckRule, CheckRuleMeta> = {
   },
   'fuse-match': {
     id: 'ERC-FUSE-02',
-    label: '保险丝与导线不匹配',
-    fix: '调整保险丝额定电流，使其不超过导线载流量并覆盖负载电流'
+    label: '保险丝大于导线载流',
+    fix: '换小一档保险丝或加粗它保护的导线；负载余量 / 累计过载看电源分配核算的 PWR 规则'
+  },
+  'fuse-load-missing': {
+    id: 'ERC-PWR-01',
+    label: '负载电流缺失',
+    fix: '在孔位表给这个保险丝下的电源孔补负载电流（mA）'
+  },
+  'fuse-overload': {
+    id: 'ERC-PWR-02',
+    label: '保险丝过载',
+    fix: '按累计负载与余量换大一档保险丝，或把一部分负载分到其他保险丝'
+  },
+  'fuse-rating-missing': {
+    id: 'ERC-PWR-03',
+    label: '保险丝缺额定电流',
+    fix: '在电源分配页给这条保险丝补额定电流'
+  },
+  'fuse-upstream-missing': {
+    id: 'ERC-PWR-04',
+    label: '保险丝上游未接',
+    fix: '在电源分配页给这条保险丝填上游（BAT / IG / ACC 或上游保险丝编号）'
+  },
+  'fuse-margin-low': {
+    id: 'ERC-PWR-05',
+    label: '保险丝余量不足',
+    fix: '按负载率口径换大一档保险丝，或降低这条支路的负载'
+  },
+  'feed-overload': {
+    id: 'ERC-PWR-06',
+    label: '馈电总通道过载',
+    fix: '把负载分摊到其他馈电，或核对并提高配电盒馈电额定电流'
+  },
+  'power-unassigned': {
+    id: 'ERC-PWR-07',
+    label: '电源孔未指定保险丝',
+    fix: '在孔位表给这个电源孔指定保险丝，或确认它不需要经保险丝保护'
   }
 }
 

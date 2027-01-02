@@ -22,6 +22,7 @@ import {
   listDevices,
   saveHarnessPower,
   type BoxRow,
+  type CalcIssueRow,
   type DeviceRow,
   type FuseRow,
   type FuseUseRow,
@@ -31,11 +32,13 @@ import {
   type PowerDoc
 } from '../api/harness'
 import PowerBoxDialog from '../components/power/PowerBoxDialog.vue'
+import PowerCalcBoard from '../components/power/PowerCalcBoard.vue'
 import PowerInspector from '../components/power/PowerInspector.vue'
 import PowerList from '../components/power/PowerList.vue'
 import PowerNav from '../components/power/PowerNav.vue'
 import PowerSlotBoard from '../components/power/PowerSlotBoard.vue'
 import { mcpEventMatchesProject, useMcpRefresh } from '../composables/useMcpRefresh'
+import { usePowerCalc } from '../composables/usePowerCalc'
 import { useAppStore } from '../stores/app'
 import { askSaveChanges, confirmAction, toastError, toastOk } from '../ui/feedback'
 import { clearLeaveGuard, setLeaveGuard } from '../ui/leaveGuard'
@@ -81,6 +84,28 @@ const issuesExpanded = ref(false)
 const picked = ref<{ kind: PowerTab; id: string; index: number } | null>(null)
 /** 电源页器件下拉仍需要器件清单（配电盒 / 保险丝绑定用）。 */
 const wireDevices = ref<DeviceRow[]>([])
+
+/** 只读核算结果（core 生成；草稿编辑时走预览命令覆盖）。 */
+const {
+  calcDoc,
+  calcLoading,
+  calcSavingProfile,
+  calcError,
+  calcIssuesOk,
+  loadCalc,
+  runPreview,
+  saveCalcProfile,
+  cancelPreview
+} = usePowerCalc({
+  fuses,
+  grounds,
+  boxes,
+  dirty,
+  active: () => tab.value === 'calc'
+})
+const allChecksOk = computed(
+  () => Boolean(doc.value) && !localAlerts.value.length && calcIssuesOk.value && !calcError.value
+)
 
 const problems = computed(() => doc.value?.problems ?? [])
 const unreadable = computed(() => doc.value?.unreadable ?? [])
@@ -245,6 +270,7 @@ function mark(): void {
 }
 
 function apply(next: PowerDoc): void {
+  cancelPreview()
   const prev = picked.value
   doc.value = next
   fuses.value = next.fuses.map((item) => ({ ...item.fuse }))
@@ -291,6 +317,7 @@ async function load(): Promise<void> {
     const [next, devices] = await Promise.all([harnessPower(), loadDevices()])
     wireDevices.value = devices
     apply(next)
+    void loadCalc()
   } catch (err) {
     toastError(err, '读电源分配')
   } finally {
@@ -309,6 +336,7 @@ async function save(): Promise<boolean> {
   try {
     apply(await saveHarnessPower(fuses.value, grounds.value, boxes.value))
     toastOk('电源分配已保存')
+    void loadCalc()
     return true
   } catch (err) {
     toastError(err, '保存电源分配')
@@ -327,8 +355,10 @@ async function discard(): Promise<void> {
     confirmText: '放弃修改'
   })
   if (!ok) return
-  if (doc.value) apply(doc.value)
-  else await load()
+  if (doc.value) {
+    apply(doc.value)
+    void loadCalc()
+  } else await load()
   toastOk('已放弃未保存的改动')
 }
 
@@ -360,6 +390,13 @@ function selectTab(next: PowerTab): void {
   filter.value = 'all'
   // 槽位视图占满中右两栏，不进入列表/检查器；
   if (next === 'slots') return
+  // 核算页签独立占满中右两栏；进来时如果草稿有改动就先按草稿预览一次。
+  if (next === 'calc') {
+    cancelPreview()
+    if (dirty.value) void runPreview()
+    else if (!calcDoc.value || calcError.value) void loadCalc()
+    return
+  }
   if (picked.value?.kind === next) return
   const rows = next === 'fuse' ? fuses.value : grounds.value
   picked.value = rows[0] ? { kind: next, id: rows[0].id, index: 0 } : null
@@ -494,7 +531,7 @@ function addBox(): void {
     code: `IP-${boxes.value.length + 1}`,
     name: '',
     supply: 'BAT',
-    feeds: [{ code: 'BAT', upstream: 'BAT' }],
+    feeds: [{ code: 'BAT', upstream: 'BAT', ratingMa: null }],
     slotCount: 0,
     remark: ''
   })
@@ -588,6 +625,34 @@ function onDeleteGround(): void {
   if (selectedGround.value) void removeGround(selectedGround.value.index)
 }
 
+function pickCalcRow(kind: 'fuse' | 'ground', id: string): void {
+  const rows = kind === 'fuse' ? fuses.value : grounds.value
+  const index = rows.findIndex((row) => row.id === id)
+  if (index < 0) return
+  boxFilter.value = ''
+  filter.value = 'all'
+  query.value = ''
+  if (kind === 'fuse') pickFuse(index)
+  else pickGround(index)
+}
+
+function jumpCalcIssue(issue: CalcIssueRow): void {
+  if (issue.fuseId && fuses.value.some((row) => row.id === issue.fuseId)) return pickCalcRow('fuse', issue.fuseId)
+  if (issue.groundId && grounds.value.some((row) => row.id === issue.groundId)) return pickCalcRow('ground', issue.groundId)
+  if (!issue.harnessId) return
+  if (issue.wireId) {
+    void app.requestNav({ tool: 'wires', harnessId: issue.harnessId, tab: 'wires', wireId: issue.wireId })
+    return
+  }
+  void app.requestNav({
+    tool: 'harness',
+    harnessId: issue.harnessId,
+    connector: issue.connectorId,
+    pinNo: issue.pin,
+    calcIssueKey: issue.key
+  })
+}
+
 /** 点一个孔：跳到那条线束并选中它的接插件（不自己切视图，走导航意图）。 */
 function openMember(item: PinUseRow): void {
   void app.requestNav({
@@ -599,7 +664,11 @@ function openMember(item: PinUseRow): void {
 
 async function applyPowerNav(): Promise<void> {
   const intent = app.consumeNav('power')
-  const boxId = intent?.boxId
+  if (!intent) return
+  if (intent.fuseId && fuses.value.some((row) => row.id === intent.fuseId)) return pickCalcRow('fuse', intent.fuseId)
+  if (intent.groundId && grounds.value.some((row) => row.id === intent.groundId)) return pickCalcRow('ground', intent.groundId)
+  if (intent.powerTab === 'calc' || intent.calcIssueKey) return selectTab('calc')
+  const boxId = intent.boxId
   if (!boxId) return
   const index = boxes.value.findIndex((box) => box.id === boxId)
   if (index < 0) return
@@ -616,6 +685,11 @@ useMcpRefresh(async (event) => {
     wireDevices.value = await loadDevices()
     if (busy.value || dirty.value) return
     await load()
+    return
+  }
+  if (event.scope === 'harness' || event.scope === 'connector_library') {
+    // 孔位 / 导线 / 端子库变了，核算结果跟着变；电源草稿有未保存改动时不动它
+    if (!busy.value && !dirty.value) void loadCalc()
     return
   }
   if (event.scope !== 'power' || busy.value) return
@@ -643,7 +717,7 @@ onBeforeUnmount(() => {
     <div class="pw-top">
       <div class="pw-top-title">
         <b>电源分配 / 接地</b>
-        <span v-if="doc && !localAlerts.length" class="pw-ok-inline"><i />全部电源与接地检查通过</span>
+        <span v-if="allChecksOk" class="pw-ok-inline"><i />全部电源与接地检查通过</span>
         <span v-if="dirty" class="pw-dirty"><i />有未保存的改动</span>
       </div>
       <span class="fill" />
@@ -720,6 +794,7 @@ onBeforeUnmount(() => {
         :boxes="boxes"
         :fuse-count="fuses.length"
         :ground-count="grounds.length"
+        :issue-count="calcDoc?.issues.length ?? 0"
         :box-counts="boxCounts"
         :box-issues="boxIssues"
         @update:tab="selectTab"
@@ -738,8 +813,22 @@ onBeforeUnmount(() => {
         @manage="showBoxes = true"
       />
 
+      <PowerCalcBoard
+        v-if="tab === 'calc'"
+        class="pw-calc-board"
+        :doc="calcDoc"
+        :loading="calcLoading"
+        :saving-profile="calcSavingProfile"
+        :error="calcError"
+        :dirty="dirty"
+        @save-profile="saveCalcProfile"
+        @pick-fuse="(id: string) => pickCalcRow('fuse', id)"
+        @pick-ground="(id: string) => pickCalcRow('ground', id)"
+        @jump="jumpCalcIssue"
+      />
+
       <PowerList
-        v-if="tab !== 'slots'"
+        v-if="tab !== 'slots' && tab !== 'calc'"
         :tab="tab"
         :fuses="fuses"
         :grounds="grounds"
@@ -762,7 +851,7 @@ onBeforeUnmount(() => {
       />
 
       <PowerInspector
-        v-if="tab !== 'slots' && selectedFuseRow"
+        v-if="tab !== 'slots' && tab !== 'calc' && selectedFuseRow"
         kind="fuse"
         :fuse="selectedFuseRow"
         :use="selectedFuseUse"
@@ -776,7 +865,7 @@ onBeforeUnmount(() => {
         @jump="openMember"
       />
       <PowerInspector
-        v-else-if="tab !== 'slots' && selectedGroundRow"
+        v-else-if="tab !== 'slots' && tab !== 'calc' && selectedGroundRow"
         kind="ground"
         :ground="selectedGroundRow"
         :members="selectedMembers"
@@ -787,7 +876,7 @@ onBeforeUnmount(() => {
         @delete="onDeleteGround"
         @jump="openMember"
       />
-      <aside v-else-if="tab !== 'slots'" class="pw-insp-empty">在左边选一条保险丝或接地点，看负载、上游与挂着的孔。</aside>
+      <aside v-else-if="tab !== 'slots' && tab !== 'calc'" class="pw-insp-empty">在左边选一条保险丝或接地点，看负载、上游与挂着的孔。</aside>
     </div>
 
     <PowerBoxDialog

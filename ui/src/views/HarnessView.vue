@@ -98,7 +98,8 @@ const tab = ref('pins')
  * `PinTable` 编辑态；保存、取消或切换接插件后都回到只读态。
  */
 const pinEditing = ref(false)
-
+/** 从规则中心 / 电源核算跳过来时，要滚动并高亮的孔号。 */
+const focusPinNo = ref('')
 /**
  * 导线只读副本：给页头统计 / 完成度 / 孔位视图 / 配对用；编辑草稿在「导线」模块。
  * （保存单位是整张表，再持副本必然漏）。
@@ -948,6 +949,7 @@ async function applyNav(): Promise<boolean> {
   if (at >= 0) {
     activeIndex.value = at
     pinEditing.value = false
+    focusPinNo.value = String(intent.pinNo ?? '').trim()
     tab.value = tabs.value.some((item) => item.id === wants) ? wants : 'pins'
     await loadPins()
   }
@@ -1043,6 +1045,7 @@ watch(
                   :splices="wires.splices.value"
                   :pin-sets="draft.pins"
                   :housing="connectorHousing"
+                  :highlight-pin="focusPinNo"
                   @edit="startPinEdit"
                 />
                 <el-empty

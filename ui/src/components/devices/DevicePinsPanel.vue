@@ -32,7 +32,7 @@ import {
 import { wireColorHex } from '../../ui/domainColors'
 import type { SymbolDef } from '../../ui/symbolLibrary'
 import SymbolGlyph from '../symbols/SymbolGlyph.vue'
-
+import CalcPinBadge from '../power/CalcPinBadge.vue'
 const props = defineProps<{
   device: DeviceConnRow
   functional?: DeviceFunctional
@@ -555,7 +555,7 @@ function targetText(row: DevicePinRow): string {
               </td>
               <td>
                 <template v-if="row.primary">
-                  <span class="mono b-conn">{{ bindingLabel(row) }}</span>
+                  <span class="mono b-conn">{{ bindingLabel(row) }}</span><CalcPinBadge :connector-id="row.primary.connectorId" :pin="row.primary.pin" />
                 </template>
                 <template v-else-if="row.links.length">
                   <span

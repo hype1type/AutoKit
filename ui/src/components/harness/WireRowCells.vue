@@ -35,6 +35,7 @@ import {
 } from '../../ui/harnessWireLength'
 import Mm2Input from '../common/Mm2Input.vue'
 import DraftInput from '../common/DraftInput.vue'
+import WireFlagCell from './WireFlagCell.vue'
 
 const props = defineProps<{
   wire: WireRow
@@ -380,15 +381,12 @@ function adoptEstimate(): void {
         @update:model-value="emit('dirty')"
       />
     </td>
-    <td
-      class="c-flag"
-      :title="flagTitle || undefined"
-      :aria-label="flagTitle || undefined"
-    >
-      <span v-if="flagCount > 0" class="flag" :class="hasBad ? 'bad' : 'warn'">
-        !{{ flagCount > 1 ? flagCount : '' }}
-      </span>
-    </td>
+    <WireFlagCell
+      :wire-id="wire.id"
+      :count="flagCount"
+      :bad="hasBad"
+      :title="flagTitle"
+    />
     <td class="c-del">
       <span class="close" title="删掉这根" @click="emit('remove', index)">✕</span>
     </td>
@@ -421,35 +419,6 @@ td.cell-bad {
 
 td.cell-warn {
   background: color-mix(in srgb, var(--card-warn) 10%, transparent);
-}
-
-.c-flag {
-  width: 40px;
-  text-align: center;
-}
-
-.flag {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 3px;
-  border-radius: var(--radius-control);
-  font-size: 9.5px;
-  font-weight: var(--font-weight-bold);
-  font-style: normal;
-  line-height: 1;
-}
-
-.flag.bad {
-  background: var(--card-bg-error);
-  color: var(--danger);
-}
-
-.flag.warn {
-  background: var(--card-bg-warn);
-  color: var(--card-title-warn);
 }
 
 .c-end {
