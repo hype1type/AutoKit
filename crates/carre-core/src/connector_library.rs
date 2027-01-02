@@ -908,6 +908,38 @@ impl ConnectorLibrary {
         self.parts.remove(&norm_key(code)).is_some()
     }
 
+    /// 删一条并先把这一条快照进记录回收站（界面删除用；MCP 控制写入保留自身变更日志 / 撤销，不走这里）。
+    ///
+    /// 快照写不出来就不删 —— 宁可报错也不能让用户的数据无处可找回。
+    /// 保存失败时回滚内存并从回收目录撤掉刚写的快照（尚未对外暴露过）。
+    pub fn remove_to_trash(&mut self, code: &str) -> Result<bool, String> {
+        let key = norm_key(code);
+        let Some(part) = self.parts.get(&key).cloned() else {
+            return Ok(false);
+        };
+        let kind = part.kind().as_str();
+        let note = if part.name.trim().is_empty() {
+            kind.to_string()
+        } else {
+            format!("{kind} · {}", part.name.trim())
+        };
+        let payload = serde_json::to_value(&part).map_err(|e| format!("接插件物料序列化失败：{e}"))?;
+        let snapshot = crate::record_trash::push(
+            "connector_part",
+            &part.code,
+            &part.code,
+            &note,
+            payload,
+        )?;
+        self.parts.remove(&key);
+        if let Err(err) = self.save() {
+            self.parts.insert(key, part);
+            let _ = crate::record_trash::discard(&snapshot);
+            return Err(err);
+        }
+        Ok(true)
+    }
+
     /// 落盘。走 `catalog::write_atomic`：AGENTS §4.2 要求所有 JSON 落盘都走它，
     /// 直接 `fs::write` 会在断电/崩溃时留下半份文件。
     pub fn save(&self) -> Result<(), String> {

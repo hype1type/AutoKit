@@ -2,7 +2,7 @@
 /**
  * 回收站内容（方案 A：左侧分类 + 右侧主区）。
  *
- * 十类回收站按用途收进左栏，右侧一次只看一类：标题行带数量与搜索，
+ * 十三类回收站按用途收进左栏，右侧一次只看一类：标题行带数量与搜索，
  * 面板头说明这一栏是什么，表格下方保留原来的还原 / 彻底删除 / 清空动作。
  * 图片栏仍分成「挂图移除 / 孤儿图片」两段；条目栏只还原可还原，其余可彻底删除。
  *
@@ -15,9 +15,11 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { Close, Delete, Refresh, Search } from '@element-plus/icons-vue'
 
 import TrashCategoryRail from './TrashCategoryRail.vue'
+import TrashDataTable from './TrashDataTable.vue'
 import TrashImageSections from './TrashImageSections.vue'
 import TrashTableView from './TrashTableView.vue'
 import type { TrashActionRow } from './trashRows'
+import type { DataTrashKind } from '../../api/dataTrash'
 import { useTrashActions, type TrashTab } from '../../composables/useTrashActions'
 import { trashMatch } from '../../ui/trashSearch'
 
@@ -38,6 +40,9 @@ const {
   projectLabel,
   syncRows,
   leftoverRows,
+  codebookRows,
+  checkRows,
+  recordRows,
   TABS,
   currentCount,
   reload,
@@ -48,6 +53,9 @@ const {
   restoreSchematicRow,
   purgeSchematicRow,
   restoreEntryRow,
+  purgeEntryRow,
+  restoreDataRow,
+  purgeDataRow,
   restoreOrphanRow,
   purgeOrphanRow,
   restoreHistoryRow,
@@ -81,6 +89,18 @@ const TAB_META: Record<TrashTab, { desc: string; search: string }> = {
   leftovers: {
     desc: '留在 data/.trash 根部、不属于同步快照也不是原理图回收站的迁移或恢复遗留条目；不参与同步',
     search: '搜索条目名、类别、文件路径或时间'
+  },
+  codebooks: {
+    desc: '删除的端子 / 线束 / 接插件代号册快照，还原时按原编号写回',
+    search: '搜索代号册名称、类别或说明'
+  },
+  checks: {
+    desc: '删除的校核文件快照，还原后回到校核文件清单',
+    search: '搜索校核表名称、标准或说明'
+  },
+  records: {
+    desc: '从接插件库、器件清单或自定义符号库里删除的条目快照',
+    search: '搜索物料件号、器件位号、符号名或类别'
   }
 }
 
@@ -88,7 +108,8 @@ const RAIL_GROUPS: { title: string; ids: TrashTab[] }[] = [
   { title: '结构数据', ids: ['harnesses', 'projects'] },
   { title: '页面内容', ids: ['pages', 'schematics', 'templates', 'entries'] },
   { title: '媒体与记录', ids: ['images', 'history'] },
-  { title: '同步与备份', ids: ['sync', 'leftovers'] }
+  { title: '同步与备份', ids: ['sync', 'leftovers'] },
+  { title: '资料与库', ids: ['codebooks', 'checks', 'records'] }
 ]
 
 const query = ref('')
@@ -97,7 +118,15 @@ const hasQuery = computed(() => needle.value.length > 0)
 
 const currentLabel = computed(() => TABS.find((item) => item.id === tab.value)?.label ?? '')
 const currentMeta = computed(() => TAB_META[tab.value])
-const dataTab = computed(() => tab.value as Exclude<TrashTab, 'images'>)
+const dataKind = computed<DataTrashKind | null>(() => {
+  if (tab.value === 'codebooks' || tab.value === 'checks' || tab.value === 'records') {
+    return tab.value
+  }
+  return null
+})
+const dataTab = computed(
+  () => tab.value as Exclude<TrashTab, 'images' | 'codebooks' | 'checks' | 'records'>
+)
 const totalCount = computed(() => TABS.reduce((sum, item) => sum + item.count(), 0))
 
 const railGroups = computed(() =>
@@ -180,6 +209,26 @@ const filteredLeftovers = computed(() =>
     )
   )
 )
+const filteredCodebooks = computed(() =>
+  codebookRows.value.filter((row) =>
+    trashMatch(needle.value, row.kindLabel, row.name, row.note, row.sizeText, row.time)
+  )
+)
+const filteredChecks = computed(() =>
+  checkRows.value.filter((row) =>
+    trashMatch(needle.value, row.kindLabel, row.name, row.note, row.sizeText, row.time)
+  )
+)
+const filteredRecords = computed(() =>
+  recordRows.value.filter((row) =>
+    trashMatch(needle.value, row.kindLabel, row.name, row.note, row.sizeText, row.time)
+  )
+)
+const filteredData = computed(() => {
+  if (dataKind.value === 'codebooks') return filteredCodebooks.value
+  if (dataKind.value === 'checks') return filteredChecks.value
+  return filteredRecords.value
+})
 
 const visibleCount = computed(() => {
   switch (tab.value) {
@@ -201,6 +250,12 @@ const visibleCount = computed(() => {
       return filteredHistory.value.length
     case 'leftovers':
       return filteredLeftovers.value.length
+    case 'codebooks':
+      return filteredCodebooks.value.length
+    case 'checks':
+      return filteredChecks.value.length
+    case 'records':
+      return filteredRecords.value.length
     default:
       return filteredSync.value.length
   }
@@ -216,6 +271,9 @@ const summaryText = computed(() =>
 const actionHint = computed(() => {
   if (tab.value === 'leftovers') return '这些条目不提供还原，确认无用后可彻底删除。'
   if (tab.value === 'sync') return '还原只补回当前不存在的路径，同名文件跳过不覆盖。'
+  if (tab.value === 'codebooks' || tab.value === 'checks' || tab.value === 'records') {
+    return '还原不会覆盖现有数据；同编号或同名已存在时不会覆盖，快照会留在回收站里。'
+  }
   return '还原不会覆盖现有数据，原编号或名称被占用时自动换号。'
 })
 
@@ -258,6 +316,11 @@ function onRestore(target: TrashActionRow) {
     case 'leftovers':
       // 历史遗留条目只支持查看清单与彻底删除，不做自动还原。
       break
+    case 'codebooks':
+    case 'checks':
+    case 'records':
+      void restoreDataRow(target.kind, target.row)
+      break
   }
 }
 
@@ -285,7 +348,7 @@ function onPurge(target: TrashActionRow) {
       void purgeFile('templates', target.row)
       break
     case 'entries':
-      // 条目回收站没有「彻底删除」入口，正常不会走到这里。
+      void purgeEntryRow(target.row)
       break
     case 'history':
       void purgeHistoryRow(target.row)
@@ -295,6 +358,11 @@ function onPurge(target: TrashActionRow) {
       break
     case 'leftovers':
       void purgeLeftoverRow(target.row)
+      break
+    case 'codebooks':
+    case 'checks':
+    case 'records':
+      void purgeDataRow(target.kind, target.row)
       break
   }
 }
@@ -371,6 +439,17 @@ defineExpose({ reload })
           :image-total="images.length"
           :orphan-total="orphans.length"
           :has-query="hasQuery"
+          @restore="onRestore"
+          @purge="onPurge"
+        />
+        <TrashDataTable
+          v-else-if="dataKind"
+          :tab="dataKind"
+          :label="currentLabel"
+          :desc="currentMeta.desc"
+          :summary="summaryText"
+          :has-query="hasQuery"
+          :rows="filteredData"
           @restore="onRestore"
           @purge="onPurge"
         />

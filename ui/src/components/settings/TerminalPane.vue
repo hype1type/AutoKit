@@ -277,7 +277,9 @@ async function removeBook(book: api.TerminalBookSummary) {
     toastError('这一册正在用：先切到别的册子再删', '删除失败')
     return
   }
-  const ok = await confirmAction(`删掉代号表「${book.name}」？会把 ${book.count} 条挪进回收目录。`, {
+  const ok = await confirmAction(
+    `删掉代号表「${book.name}」？会把 ${book.count} 条挪进回收目录，可在回收站「代号册」还原。`,
+    {
     title: '删掉这一册',
     danger: true,
     confirmText: '删掉'
@@ -292,7 +294,7 @@ async function removeBook(book: api.TerminalBookSummary) {
       warnings.value = []
     }
     await reload()
-    toastOk(`已挪进回收目录：${landed}`)
+    toastOk(`已挪进回收站「代号册」：${landed}`)
   } catch (err) {
     toastError(err, '删除失败')
   } finally {

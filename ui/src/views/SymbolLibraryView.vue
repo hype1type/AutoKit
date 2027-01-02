@@ -182,7 +182,7 @@ async function onSave(symbol: SymbolDef): Promise<void> {
 async function onDelete(): Promise<void> {
   const sym = active.value
   if (!sym || !isCustom.value) return
-  const ok = await confirmAction(`删除自定义符号「${sym.name}」？删除后将从符号库移除。`, {
+  const ok = await confirmAction(`删除自定义符号「${sym.name}」？会从符号库移除，并在回收站「资料库」留一份快照，可在那里还原。`, {
     title: '删除符号',
     danger: true,
     confirmText: '删除'
@@ -191,7 +191,7 @@ async function onDelete(): Promise<void> {
   try {
     await deleteCustomSymbol(sym.id)
     customSymbols.value = customSymbols.value.filter((s) => s.id !== sym.id)
-    toastOk(`已删除符号「${sym.name}」`)
+    toastOk(`已删除符号「${sym.name}」，可在回收站「资料库」还原`)
   } catch (err) {
     toastError(err, '删除符号')
   }

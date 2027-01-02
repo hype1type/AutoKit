@@ -291,6 +291,7 @@ export const resolveMedia = (stored: string) => call<string>('resolve_media', { 
 
 export const entryTrash = () => call<EntryTrashRow[]>('entry_trash')
 export const restoreEntry = (file: string) => call<string>('restore_entry', { file })
+export const purgeEntry = (path: string) => call<void>('purge_entry', { path })
 export const purgeEntryTrash = () => call<number>('purge_entry_trash')
 export const blockKinds = () => call<string[]>('block_kinds')
 /** 组块的出厂子字段（选型 / 原理图 / 线束）。内容由 core 给，前端不另抄一份。 */

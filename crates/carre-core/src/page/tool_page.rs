@@ -71,9 +71,9 @@ pub fn create_tool_page(
 pub fn delete_tool_page(name: &str) -> Result<String, String> {
     let page = load_page(name)?;
     let template = page.template.clone();
-    // 页面 json 挪进回收站后拿到它的名字主干，图片目录**照着这个名字挪** ——
-    // 还原 / 清空全靠这个名字配对，两边各取一次时间戳能差几毫秒，就配不上了。
-    let trashed = delete_page(name)?;
+    // 页面 json、图片目录、锁定模板共用同一个时间戳：回收站还原 / 彻底删除时才配得上一批。
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S%.3f").to_string();
+    let trashed = delete_page_with_stamp(name, &stamp)?;
     let stem = trashed
         .file_stem()
         .and_then(|s| s.to_str())
@@ -84,7 +84,7 @@ pub fn delete_tool_page(name: &str) -> Result<String, String> {
         None
     } else {
         match crate::template::load_template(&template) {
-            Ok(t) if t.locked => crate::template::delete_template(&template).ok(),
+            Ok(t) if t.locked => crate::template::delete_template_with_stamp(&template, &stamp).ok(),
             _ => None,
         }
     };

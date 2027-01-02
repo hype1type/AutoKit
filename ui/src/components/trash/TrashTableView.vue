@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 回收站 · 非图片分类的列表区（线束 / 项目 / 页面 / 原理图 / 模板 / 条目 / 同步覆盖 / 历史遗留 / 解析历史）。
+ * 回收站 · 非图片 / 非资料与库分类的列表区（线束 / 项目 / 页面 / 原理图 / 模板 / 条目 / 同步覆盖 / 历史遗留 / 解析历史）。
  *
  * 面板头 + 表格 + 空态只在这里画；数据已由 `TrashPanel` 按当前搜索词筛好，
  * 行内动作只回传「哪一栏的哪一行」，具体调用仍归 `useTrashActions`。
@@ -19,7 +19,8 @@ import type {
 } from '../../api/maintenance'
 import type { TrashActionRow } from './trashRows'
 
-type DataTab = Exclude<TrashTab, 'images'>
+// 资料与库三栏由 TrashDataTable 画，这里不接。
+type DataTab = Exclude<TrashTab, 'images' | 'codebooks' | 'checks' | 'records'>
 
 defineProps<{
   tab: DataTab
@@ -286,7 +287,7 @@ const NO_MATCH_HINT = '换个关键词试试，或清空搜索框查看全部。
       </div>
     </template>
 
-    <!-- 条目：只提供还原，没有「彻底删除」入口 -->
+    <!-- 条目：可单条还原或彻底删除 -->
     <template v-else-if="tab === 'entries'">
       <el-table v-if="entries.length" :data="entries" size="small" height="100%">
         <el-table-column label="条目文件" min-width="200" show-overflow-tooltip>
@@ -297,7 +298,7 @@ const NO_MATCH_HINT = '换个关键词试试，或清空搜索框查看全部。
         <el-table-column prop="note" label="来自哪一页" min-width="240" show-overflow-tooltip />
         <el-table-column prop="sizeText" label="大小" width="90" align="right" />
         <el-table-column prop="time" label="删除时间" width="150" />
-        <el-table-column label="" width="90" align="right">
+        <el-table-column label="" width="176" align="right">
           <template #default="{ row }">
             <div class="row-actions">
               <el-button
@@ -307,6 +308,14 @@ const NO_MATCH_HINT = '换个关键词试试，或清空搜索框查看全部。
                 @click="emit('restore', { kind: 'entries', row })"
               >
                 还原
+              </el-button>
+              <el-button
+                link
+                type="danger"
+                :icon="Delete"
+                @click="emit('purge', { kind: 'entries', row })"
+              >
+                彻底删除
               </el-button>
             </div>
           </template>

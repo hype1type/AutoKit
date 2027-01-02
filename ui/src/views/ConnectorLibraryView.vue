@@ -509,8 +509,8 @@ async function remove(): Promise<void> {
   const impact = await harnessImpact('part', code).catch(() => null)
   const warned = needsImpactConfirm(impact)
   const message = warned
-    ? `${impactMessage(impact!, '删除接插件物料')}\n\n已经引用它的孔位不会跟着改。`
-    : `删除接插件物料「${code}」？已经引用它的孔位不会跟着改。`
+    ? `${impactMessage(impact!, '删除接插件物料')}\n\n已经引用它的孔位不会跟着改。\n删掉的物料会进回收站「资料库」（可还原）。`
+    : `删除接插件物料「${code}」？已经引用它的孔位不会跟着改。\n删掉的物料会进回收站「资料库」（可还原）。`
   if (
     !(await confirmAction(message, {
       danger: true,
@@ -533,7 +533,7 @@ async function remove(): Promise<void> {
     hosts.value = []
     clearUsage()
     await load()
-    toastOk('已删除')
+    toastOk('已删除，可在回收站「资料库」还原')
   } catch (err) {
     toastError(err, '删除接插件物料')
   }

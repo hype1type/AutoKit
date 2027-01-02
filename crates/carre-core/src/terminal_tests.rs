@@ -262,3 +262,35 @@ fn sanitize_id_keeps_ascii_only() {
     assert_eq!(sanitize_id("Bosch 2024"), "bosch-2024");
     assert_eq!(sanitize_id("中文"), "");
 }
+
+#[test]
+fn deleted_book_restores_from_trash_and_never_overwrites_an_existing_id() {
+    // 用独立目录：和 `delete_moves_to_trash_instead_of_removing` 共用同一个 tag 时
+    // 两条用例会并行读写同一个目录，谁先删掉当前册就把另一条带崩。
+    let store = store("trash-restore");
+    let (id, _) = store
+        .save(&book("custom-a", vec![entry("A1", "测试端", &[])]))
+        .expect("保存代号册");
+    store
+        .save(&book("other-b", vec![entry("B1", "另一册", &[])]))
+        .expect("保存另一册");
+    store.set_current("other-b").expect("切到另一册");
+    store.delete(&id).expect("删除代号册");
+    let items = store.trash_list();
+    assert_eq!(items.len(), 1, "删除后回收目录应有一份快照");
+    assert!(items[0].note.contains("1 条"), "回收站说明要带条目数：{}", items[0].note);
+
+    let item = items[0].clone();
+    store.restore_trash(&item).expect("还原代号册");
+    assert_eq!(store.load(&id).expect("还原后能读到").entries.len(), 1);
+    assert!(store.trash_list().is_empty(), "还原成功后快照应当清掉");
+
+    // 同 id 已被占用时拒绝覆盖，并保留快照。
+    store.delete(&id).expect("再次删除");
+    let item = store.trash_list().remove(0);
+    store
+        .save(&book(&id, vec![entry("B2", "占位", &[])]))
+        .expect("同 id 重新建一册");
+    assert!(store.restore_trash(&item).is_err(), "同 id 已存在时必须拒绝覆盖");
+    assert_eq!(store.trash_list().len(), 1, "拒绝还原后快照仍应留在回收站");
+}

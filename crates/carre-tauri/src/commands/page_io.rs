@@ -436,9 +436,13 @@ pub fn entry_trash() -> Vec<EntryTrashRow> {
 
 #[tauri::command]
 pub fn restore_entry(file: String) -> CmdResult<String> {
-    let item = page::entry_trash_list()
-        .into_iter()
-        .find(|item| item.name == file)
+    let items = page::entry_trash_list();
+    // 优先按回收站条目路径精确匹配（同名条目可能有多份），退回到按标题匹配以兼容旧调用。
+    let item = items
+        .iter()
+        .find(|item| item.path.display().to_string() == file)
+        .cloned()
+        .or_else(|| items.into_iter().find(|item| item.name == file))
         .ok_or_else(|| format!("条目回收站里没有 {file}"))?;
     page::restore_entry_from_trash(&item)
 }
@@ -452,6 +456,12 @@ pub fn purge_entry_trash() -> CmdResult<usize> {
         count += 1;
     }
     Ok(count)
+}
+
+/// 彻底删除一条条目快照（按回收站条目路径匹配，避免同名条目误删）。
+#[tauri::command]
+pub fn purge_entry(path: String) -> CmdResult<()> {
+    page::purge_entry_from_trash(&path)
 }
 
 /// 数据目录里有哪几页（给「页面列表」下拉用）。

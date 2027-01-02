@@ -63,22 +63,41 @@ fn media_trash_for(item: &crate::trash::FileItem) -> Option<PathBuf> {
     best.map(|(_, path)| path)
 }
 
-/// 把回收站里的一页还原回去（**连它的图片目录一起**）。
+/// 回收站里跟这份工具页同批次的**锁定模板**。
+///
+/// `delete_tool_page` 现在让页面与模板共用同一个时间戳后缀；旧版本数据两边时间戳
+/// 可能差几毫秒，配不上时只能把模板留在模板回收站里手动还原。
+fn template_trash_for(item: &crate::trash::FileItem) -> Option<(String, PathBuf)> {
+    let stem = item.path.file_stem().and_then(|s| s.to_str())?;
+    let stamp = crate::trash::trailing_stamp(stem)?;
+    let page = load_page_from(&item.path).ok()?;
+    let template = page.template.trim();
+    if template.is_empty() {
+        return None;
+    }
+    let safe = crate::template::safe_name(template).ok()?;
+    let path = crate::template::trash_dir().join(format!("{safe}-{stamp}.json"));
+    path.is_file().then_some((template.to_string(), path))
+}
+
+/// 把回收站里的一页还原回去（**连它的图片目录、锁定模板一起**）。
 ///
 /// 删页时 `pages/<页>.json` 和 `pages/media/<页>/` 是同一时刻挪走的，回收站里
-/// 两份文件名的主干一模一样；按这个配对，不用猜。
+/// 两份文件名的主干一模一样；按这个配对，不用猜。工具页锁定的模板用同一套
+/// 时间戳配对，模板已在原目录时留在回收站里并提示。
 /// 图片目录挪不动（同名的已经在了）不影响页面本身，返回里说明一句。
 pub fn restore_from_trash(
     item: &crate::trash::FileItem,
 ) -> Result<(String, Option<String>), String> {
     let media_trash = media_trash_for(item);
+    let template_trash = template_trash_for(item);
     let landed = crate::trash::restore(item, &paths::pages_dir())?;
     let name = crate::trash::landed_name(&landed);
-    let mut warn = None;
+    let mut warnings: Vec<String> = Vec::new();
     if let Some(media_trash) = media_trash.filter(|path| path.is_dir()) {
         let target = paths::pages_dir().join("media").join(&name);
         if target.exists() {
-            warn = Some(format!(
+            warnings.push(format!(
                 "页面回来了，但图片目录「{}」已经存在，图片没跟着回来（在 {}）",
                 name,
                 media_trash.display()
@@ -86,49 +105,131 @@ pub fn restore_from_trash(
         } else if let Some(parent) = target.parent() {
             let _ = std::fs::create_dir_all(parent);
             if std::fs::rename(&media_trash, &target).is_err() {
-                warn = Some(format!(
+                warnings.push(format!(
                     "页面回来了，图片目录没挪回来（在 {}）",
                     media_trash.display()
                 ));
             }
         }
     }
+    if let Some((template, tpl_trash)) = template_trash.filter(|(_, path)| path.is_file()) {
+        match crate::template::template_path(&template) {
+            Ok(target) if target.exists() => warnings.push(format!(
+                "锁定模板「{template}」已存在，模板快照仍留在模板回收站"
+            )),
+            Ok(target) => {
+                if let Some(parent) = target.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                if std::fs::rename(&tpl_trash, &target).is_ok() {
+                    warnings.push(format!("锁定模板「{template}」也一起还原了"));
+                } else {
+                    warnings.push(format!(
+                        "页面回来了，但锁定模板「{template}」没挪回来（在 {}）",
+                        tpl_trash.display()
+                    ));
+                }
+            }
+            Err(err) => warnings.push(format!("锁定模板「{template}」无法还原：{err}")),
+        }
+    }
+    let warn = if warnings.is_empty() {
+        None
+    } else {
+        Some(warnings.join("；"))
+    };
     Ok((name, warn))
 }
 
-/// 永久删除回收站里的一页：页面 json 和它那批图片目录一起删。
+/// 永久删除回收站里的一页：页面 json、它那批图片目录和同批次的锁定模板一起删。
 ///
 /// 这是**不可恢复**的 —— 界面上要先确认。图片目录按 `<页名>-<时间戳>` 配对，
 /// 跟还原用的是同一套规则。
 pub fn purge_from_trash(item: &crate::trash::FileItem) -> Result<(), String> {
-    // 先找图片目录再删 json：配对要用到文件名。
+    // 先找图片目录和模板再删 json：配对要用到文件名和页面内容。
     let media_trash = media_trash_for(item);
+    let template_trash = template_trash_for(item).map(|(_, path)| path);
     crate::trash::purge(item)?;
+    // 页面 json 已经永久删了：图片目录和同批次模板快照要各自尝试清理，
+    // 一边失败不能把另一边留在回收站里变成看不见的孤儿。
+    let mut errors: Vec<String> = Vec::new();
     if let Some(media_trash) = media_trash.filter(|path| path.is_dir()) {
-        std::fs::remove_dir_all(&media_trash)
-            .map_err(|e| format!("页面删了，图片目录删不掉（{}）：{e}", media_trash.display()))?;
+        if let Err(err) = std::fs::remove_dir_all(&media_trash) {
+            errors.push(format!(
+                "页面删了，图片目录删不掉（{}）：{err}",
+                media_trash.display()
+            ));
+        }
     }
-    Ok(())
+    if let Some(tpl_path) = template_trash.filter(|path| path.is_file()) {
+        if let Err(err) = crate::trash::purge(&crate::trash::FileItem {
+            path: tpl_path.clone(),
+            name: String::new(),
+            time: String::new(),
+            size: 0,
+            note: String::new(),
+        }) {
+            errors.push(format!(
+                "页面删了，锁定模板快照删不掉（{}）：{err}",
+                tpl_path.display()
+            ));
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("；"))
+    }
 }
 
-/// 清空工具页回收站：页面 json + 挪过去的图片一起删。返回（页数, 字节）。
+/// 清空工具页回收站：页面 json + 挪过去的图片 + 同批次锁定模板一起删。
+/// 返回（页数, 字节）。
 ///
 /// `media/.trash/` 里的**目录**都是删页时整目录挪进来的、散**文件**是「清理未引用
 /// 图片」挪进来的单张；两者都只属于这一栏，所以一起清掉，别留一堆看不见的残渣。
 pub fn purge_all() -> Result<(usize, u64), String> {
+    let paired_templates: Vec<PathBuf> = crate::trash::list(&trash_dir())
+        .iter()
+        .filter_map(template_trash_for)
+        .map(|(_, path)| path)
+        .collect();
     let (count, bytes) = crate::trash::purge_dir(&trash_dir())?;
     let media_trash = paths::pages_dir().join("media").join(".trash");
     let failed = purge_media_trash(&media_trash);
-    if failed.is_empty() {
-        return Ok((count, bytes));
+    let mut template_failed: Vec<String> = Vec::new();
+    for path in paired_templates {
+        if path.is_file() {
+            if let Err(err) = crate::trash::purge(&crate::trash::FileItem {
+                path: path.clone(),
+                name: String::new(),
+                time: String::new(),
+                size: 0,
+                note: String::new(),
+            }) {
+                template_failed.push(err);
+            }
+        }
     }
-    // 以前这里是 `let _ = remove_*`：图片还占着几百兆，界面照样弹「已清空」。
-    // 清不掉的必须说出来 —— 用户据此才知道是文件被占用、还是该重开程序。
-    Err(format!(
-        "清空了 {count} 份，但图片回收目录还有 {} 项删不掉（{}）",
-        failed.len(),
-        failed.join("；")
-    ))
+    match (failed.is_empty(), template_failed.is_empty()) {
+        (true, true) => Ok((count, bytes)),
+        (false, true) => Err(format!(
+            // 以前这里是 `let _ = remove_*`：图片还占着几百兆，界面照样弹「已清空」。
+            // 清不掉的必须说出来 —— 用户据此才知道是文件被占用、还是该重开程序。
+            "清空了 {count} 份，但图片回收目录还有 {} 项删不掉（{}）",
+            failed.len(),
+            failed.join("；")
+        )),
+        (true, false) => Err(format!(
+            "清空了 {count} 份，但锁定的模板快照还有删不掉的（{}）",
+            template_failed.join("；")
+        )),
+        (false, false) => Err(format!(
+            "清空了 {count} 份，但图片回收目录还有 {} 项删不掉（{}），锁定的模板快照还有删不掉的（{}）",
+            failed.len(),
+            failed.join("；"),
+            template_failed.join("；")
+        )),
+    }
 }
 
 /// 清空 `media/.trash/`，返回删不掉的项（附原因）。
@@ -246,12 +347,16 @@ pub fn restore_entry_from_trash(item: &crate::trash::FileItem) -> Result<String,
         Ok(())
     })?;
     // 页面确实写进去了才清回收站里的那份；反过来的话写失败就等于永久删了
-    crate::trash::purge(item)?;
-    Ok(if title.trim().is_empty() {
+    let detail = if title.trim().is_empty() {
         format!("「{page_name}」里加回一条")
     } else {
         format!("「{title}」回到「{page_name}」")
-    })
+    };
+    if let Err(err) = crate::trash::purge(item) {
+        // 条目已经加回页面了，只是快照没删掉：不要报失败让用户重复还原。
+        return Ok(format!("{detail}（但回收快照没删掉：{err}）"));
+    }
+    Ok(detail)
 }
 
 /// 永久清空条目回收站。返回（条数, 字节）。
@@ -259,12 +364,26 @@ pub fn purge_entry_trash() -> Result<(usize, u64), String> {
     crate::trash::purge_dir(&entry_trash_dir())
 }
 
+/// 彻底删除条目回收站里的一条（按回收文件的真实路径定位，避免同名条目误删）。
+pub fn purge_entry_from_trash(path: &str) -> Result<(), String> {
+    let item = entry_trash_list()
+        .into_iter()
+        .find(|item| item.path.display().to_string() == path)
+        .ok_or_else(|| "条目回收站里没有这一条".to_string())?;
+    crate::trash::purge(&item)
+}
+
 /// 删页面：挪进 `pages/.trash/`。整页数据动辄几百条，直接删太狠。
 pub fn delete_page(name: &str) -> Result<PathBuf, String> {
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S%.3f").to_string();
+    delete_page_with_stamp(name, &stamp)
+}
+
+/// 按指定时间戳删页：工具页删页时页面、图片目录、锁定模板共用同一个 stamp。
+pub(crate) fn delete_page_with_stamp(name: &str, stamp: &str) -> Result<PathBuf, String> {
     let path = page_path(name)?;
     let dir = trash_dir();
     std::fs::create_dir_all(&dir).map_err(|e| format!("回收目录建不出来：{e}"))?;
-    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S%.3f").to_string();
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("页面");
     let target = dir.join(format!("{stem}-{stamp}.json"));
     std::fs::rename(&path, &target).map_err(|e| format!("页面挪进回收目录失败：{e}"))?;

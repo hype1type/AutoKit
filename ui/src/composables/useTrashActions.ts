@@ -14,7 +14,8 @@
 import { computed, ref } from 'vue'
 
 import { imageTrash, purgeTrashedImage, restoreTrashedImage, type TrashRow } from '../api/image'
-import { entryTrash, purgeEntryTrash, restoreEntry, type EntryTrashRow } from '../api/pages'
+import { entryTrash, purgeEntry, purgeEntryTrash, restoreEntry, type EntryTrashRow } from '../api/pages'
+import { useDataTrash } from './useDataTrash'
 import {
   historyTrash,
   purgeAllHistoryTrash,
@@ -72,6 +73,9 @@ export type TrashTab =
   | 'history'
   | 'sync'
   | 'leftovers'
+  | 'codebooks'
+  | 'checks'
+  | 'records'
 
 /** 线束 / 项目那两栏用的是同一种行，只是 `kind` 不同。 */
 export interface HarnessTrashView extends HarnessTrashRow {
@@ -100,6 +104,8 @@ export function useTrashActions(onChanged: () => void) {
   const syncRows = ref<SyncTrashRow[]>([])
   /** `.trash` 根部未被其他分类接管的迁移/恢复遗留条目，只能查看与彻底删除。 */
   const leftoverRows = ref<LeftoverTrashRow[]>([])
+  /** 代号册 / 校核文件 / 记录型快照（接插件物料、器件、自定义符号）。 */
+  const dataTrash = useDataTrash(onChanged)
 
   const TABS: { id: TrashTab; label: string; count: () => number }[] = [
     { id: 'harnesses', label: '线束', count: () => harnessRows.value.length },
@@ -111,7 +117,10 @@ export function useTrashActions(onChanged: () => void) {
     { id: 'entries', label: '条目', count: () => entries.value.length },
     { id: 'history', label: '解析历史', count: () => historyRows.value.length },
     { id: 'sync', label: '同步覆盖', count: () => syncRows.value.length },
-    { id: 'leftovers', label: '历史遗留', count: () => leftoverRows.value.length }
+    { id: 'leftovers', label: '历史遗留', count: () => leftoverRows.value.length },
+    { id: 'codebooks', label: '代号册', count: () => dataTrash.count('codebooks') },
+    { id: 'checks', label: '校核文件', count: () => dataTrash.count('checks') },
+    { id: 'records', label: '资料库', count: () => dataTrash.count('records') }
   ]
 
   /** 当前栏的数量（「清空这一栏」按它决定能不能点）。 */
@@ -134,7 +143,8 @@ export function useTrashActions(onChanged: () => void) {
           entryTrash().catch(() => []),
           historyTrash().catch(() => []),
           syncTrash().catch(() => []),
-          leftoverTrash().catch(() => [])
+          leftoverTrash().catch(() => []),
+          dataTrash.reload()
         ])
       const rows = dirs.map((row) => ({ ...row, sizeText: bytesText(row.bytes) }))
       harnessRows.value = rows.filter((row) => row.kind === 'harness')
@@ -295,12 +305,28 @@ export function useTrashActions(onChanged: () => void) {
 
   async function restoreEntryRow(row: EntryTrashRow) {
     try {
-      const text = await restoreEntry(row.file)
+      const text = await restoreEntry(row.path)
       await reload()
       onChanged()
       toastOk(`已还原条目：${text}`)
     } catch (err) {
       toastError(err, '还原条目失败')
+    }
+  }
+
+  async function purgeEntryRow(row: EntryTrashRow) {
+    const ok = await confirmAction(`彻底删除条目「${row.file}」？不可恢复。`, {
+      title: '彻底删除',
+      danger: true,
+      confirmText: '删除'
+    })
+    if (!ok) return
+    try {
+      await purgeEntry(row.path)
+      await reload()
+      toastOk('已彻底删除')
+    } catch (err) {
+      toastError(err, '删除失败')
     }
   }
 
@@ -410,7 +436,10 @@ export function useTrashActions(onChanged: () => void) {
       entries: '全部条目',
       history: '全部解析历史',
       sync: '全部同步覆盖快照',
-      leftovers: '全部历史遗留条目'
+      leftovers: '全部历史遗留条目',
+      codebooks: '全部代号册快照',
+      checks: '全部校核文件快照',
+      records: '全部资料库快照'
     }
     const ok = await confirmAction(
       `清空${labels[tab.value]}（${currentCount.value} 项）？不可恢复。`,
@@ -436,6 +465,12 @@ export function useTrashActions(onChanged: () => void) {
         await emptySyncTrash()
       } else if (tab.value === 'leftovers') {
         await emptyLeftoverTrash()
+      } else if (
+        tab.value === 'codebooks' ||
+        tab.value === 'checks' ||
+        tab.value === 'records'
+      ) {
+        await dataTrash.empty(tab.value)
       } else {
         await purgeAllHistoryTrash()
       }
@@ -465,6 +500,9 @@ export function useTrashActions(onChanged: () => void) {
     projectLabel,
     syncRows,
     leftoverRows,
+    codebookRows: dataTrash.codebookRows,
+    checkRows: dataTrash.checkRows,
+    recordRows: dataTrash.recordRows,
     TABS,
     currentCount,
     reload,
@@ -475,6 +513,9 @@ export function useTrashActions(onChanged: () => void) {
     restoreSchematicRow,
     purgeSchematicRow,
     restoreEntryRow,
+    purgeEntryRow,
+    restoreDataRow: dataTrash.restore,
+    purgeDataRow: dataTrash.purge,
     restoreOrphanRow,
     purgeOrphanRow,
     restoreHistoryRow,
